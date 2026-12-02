@@ -1,18 +1,20 @@
 # OpenTick packs
 
-A **pack** is one small JSON file that carries **sections** and/or **themes** from one person to another. It is the format behind
-*Settings → Sections & packs* (export, add from a file, add from pasted text, **add by code**) and the **pack library**: everything the library lists is
-one of these files.
+A **pack** is one small JSON file that carries **sections**, **themes**, **icon sets**, **extra fields for tasks and notes** and/or **quick buttons** from one person to another.
+It is the format behind *Settings → Sections & packs* (export, add from a file, add from pasted text, **add by code**) and the **pack library**: everything the library lists is
+one of these files. A **bundle** is a short list of packs that is installed with one code.
 
-- [What a pack is (and is not)](#what-a-pack-is-and-is-not) · [Format](#format) · [Sections](#sections) · [Fields](#fields) · [Entries](#entries) · [Themes](#themes) · [Limits](#limits)
-- [How the app reads a pack](#how-the-app-reads-a-pack) · [Making and sharing one](#making-and-sharing-one) · [The pack library](#the-pack-library) · [Compatibility](#compatibility)
+> **The complete guide for authors is in the pack library's documentation:** **[OpenTick-Packs/docs](https://github.com/JebbyCodes/OpenTick-Packs/blob/main/docs/README.md)** has one page for every part of a pack (sections, look, themes, task fields, buttons, icons, bundles, permissions, updates, publishing). This page is the reference for what the app itself accepts: formats 1 and 2 in full, format 3 in summary.
+
+- [What a pack is (and is not)](#what-a-pack-is-and-is-not) · [Format](#format) · [Sections](#sections) · [Fields](#fields) · [Entries](#entries) · [Themes](#themes) · [Format 3](#format-3-look-fields-buttons-icons-and-updates) · [Limits](#limits)
+- [How the app reads a pack](#how-the-app-reads-a-pack) · [Making and sharing one](#making-and-sharing-one) · [The pack library](#the-pack-library) · [Updating](#updating-a-pack) · [Compatibility](#compatibility)
 
 ## What a pack is (and is not)
 
-A pack is **data only**. It has no code, no scripts, no remote files and no CSS rules: a section is a list of named fields and some optional starter
-entries; a theme is a set of colour variables. OpenTick checks everything in a file and cuts it down to what the format knows *before* keeping anything,
-and nothing in a pack is ever run or inserted as HTML. Adding a pack only **adds** (new sections with new ids, new themes). It never changes or
-removes what you already have, never reads your data, never contacts the internet and never switches the theme you are using.
+A pack is **data only**. It has no code, no scripts and no remote files: a section is a list of named fields and some optional starter
+entries; a theme is a set of colour variables and, optionally, a little CSS that OpenTick cleans and fences in to that theme (it cannot load anything, reach outside the theme or hide the app's own controls); an icon set is drawings that OpenTick rebuilds from a short list of SVG shapes. OpenTick checks everything in a file and cuts it down to what the format knows *before* keeping anything,
+and nothing in a pack is ever run or inserted as HTML. Adding a pack only **adds** (new sections with new ids, new themes, new buttons, new icon sets). It never changes or
+removes what you already have, never reads your data, never contacts the internet and never switches the theme you are using. A pack that wants to do more than that (add buttons, add fields to every task or note, create tasks, set reminders) has to **ask**, and nothing is allowed until the person ticks it ([permissions](#permissions-permissions)). Updating a pack you already have is the one case where a pack's *own* parts are changed, in place: see [Updating a pack](#updating-a-pack).
 
 ## Format
 
@@ -35,10 +37,11 @@ removes what you already have, never reads your data, never contacts the interne
 | Key | Meaning |
 | --- | --- |
 | `opentick` | Always `"pack"`. A file without it is refused. |
-| `format` | `1` for a pack that uses only what 0.9.0 knew, `2` for a pack that uses [advanced fields](#advanced-fields-format-2), [actions, related entries, reminders or permissions](#actions-related-entries-reminders-and-permissions-format-2). Use the lowest number that holds everything in the pack (the app's *Export as a pack* does). A higher number than the app knows means a newer OpenTick is needed (the app says so). |
+| `format` | `1` for a pack that uses only what 0.9.0 knew, `2` for a pack that uses [advanced fields](#advanced-fields-format-2), [actions, related entries, reminders or permissions](#actions-related-entries-reminders-and-permissions-format-2), `3` for a pack that uses [what 0.10.0 added](#format-3-look-fields-buttons-icons-and-updates). Use the lowest number that holds everything in the pack (the app's *Export as a pack* does). An OpenTick older than the pack's format refuses it politely and says a newer OpenTick is needed; this version shows a **warning** for a format newer than it knows and reads the parts it recognises. |
+| `requires` | Optional, `{ "app": "0.10.0" }`: the OpenTick version the pack was made for. A pack that needs a newer app than yours shows a **warning** and you can still go on; it is not an error. |
 | `id` | Lower-case words joined by hyphens (40 characters at most). |
 | `name`, `description`, `author`, `version`, `license`, `homepage` | Shown when the pack is previewed. `homepage` must be `https://` or `http://`. The library asks for a semantic version (`1.2.3`) and an open licence (see [The pack library](#the-pack-library)). |
-| `sections`, `themes` | At least one of them must have something in it. |
+| `sections`, `themes`, `extends`, `buttons`, `icons` | At least one of them must have something in it. |
 
 ## Sections
 
@@ -247,9 +250,25 @@ A pack that is submitted to the [pack library](https://github.com/JebbyCodes/Ope
 
 A value is a colour (`#rgb`, `#rrggbb`, `rgb()`, `rgba()`, `hsl()`) or, for `--shadow`, a box-shadow of at most 80 characters made of letters, digits and `# ( ) , . % / -`. Anything containing `url`, `var(`, `import`, `expression` or `javascript` is refused, as is a value with unbalanced brackets. Themes are added to *Settings → Appearance → Custom themes*; the person picks one.
 
+## Format 3: look, fields, buttons, icons and updates
+
+Format 3 (OpenTick 0.10.0) adds the parts below. Each is described in full, with examples, in the library's documentation (linked); the names here are what `packClean` reads.
+
+| Key | What it is | Needs a permission? | Guide |
+| --- | --- | --- | --- |
+| `sections[].ui` | A section's own look, drawn by OpenTick from a few choices and mixed into the person's theme: `look` (`accent`, `radius`, `density`, `surface`, `font`, `size`), `header` (`tagline`, `banner`), `card` (`title`, `subtitle`, `footer`, `badge`, `meter`, `stars`, `meta`, `accent`), `summary` tiles (up to 6), a `board` (columns from a choice field), `views` and `empty`. Never CSS. | No | [look](https://github.com/JebbyCodes/OpenTick-Packs/blob/main/docs/look.md) |
+| `themes[].css` and `themes[].options` | Extra CSS for a theme, cleaned and scoped to `html:root[data-custom="<id>"]` (only `data:image/` and `data:font/` addresses; nothing that imports, loads or runs), and options the person can change: `range`, `toggle`, `choice`, `color`, which become `--opt-<id>` variables and `data-opt-<id>` attributes. | No | [themes](https://github.com/JebbyCodes/OpenTick-Packs/blob/main/docs/themes.md) |
+| `extends` | Up to 4 sets of extra fields (`target`: `tasks` or `notes`, with `key`, `name`, `fields`, `fgroups`, `row`) on every task or note, with the person's own values kept per record. | Yes: `tasks.extend_fields` or `notes.extend_fields`, asked automatically | [task-fields](https://github.com/JebbyCodes/OpenTick-Packs/blob/main/docs/task-fields.md) |
+| `buttons` | Up to 6 quick buttons (`id`, `name`, `icon`, `color`, `act`: `task`, `note`, `entry`, `timer` or `go`, with its settings in `arg`, and the starting `mode` (`sticky` or `free`), `anchor`, `ox`, `oy` and `size`). The person can move, hide or give each button a key of its own; a pack can never run a command. | Yes: `buttons.add_buttons`, asked automatically | [buttons](https://github.com/JebbyCodes/OpenTick-Packs/blob/main/docs/buttons.md) |
+| `icons` | Up to 3 icon sets (`key`, `name`, `style` `stroke`\|`fill`, `weight` 0.5–3, `round`, `viewBox`, `replace{}` for OpenTick's own icons, `add{}` for new icons named `<pack>.<name>`). Drawings are SVG shapes only, rebuilt from an allow-list; at most 6,000 characters each. | No | [icons](https://github.com/JebbyCodes/OpenTick-Packs/blob/main/docs/icons.md) |
+
+**Stable keys.** Give every section, field, starter entry, button and set of extra fields or icons a `key` and never change it once published. An update matches the new version to what the person has by these keys (see [Updating a pack](#updating-a-pack)).
+
+**Bundles** are separate files, `{ "opentick": "bundle", "format": 1, "id", "name", "version", … "packs": [{ "id", "note", "optional" }] }` with 2 to 12 packs. A bundle's code works like a pack's (it comes from the bundle's id). A bundle holds no data and asks for no permission of its own: OpenTick shows each pack in it, lets the person untick the optional ones, and installs each pack as itself, so every pack asks for its own permissions. Packs that need no permission and have no warnings are installed without extra questions. Guide: [bundles](https://github.com/JebbyCodes/OpenTick-Packs/blob/main/docs/bundles.md).
+
 ## Limits
 
-12 sections, 24 fields per section, 500 entries per section, 30 choices per field, 6 themes, 2 MB per file. If a pack is over a limit the app reads what fits and says what it left out. The library keeps packs under 400 KB.
+12 sections, 24 fields per section, 500 entries per section, 30 choices per field, 6 themes (each with up to 12 options), 4 sets of extra fields, 6 buttons, 3 icon sets, 2 MB per file. If a pack is over a limit the app reads what fits and says what it left out. The library keeps packs under 400 KB.
 
 ## How the app reads a pack
 
@@ -261,6 +280,17 @@ A value is a colour (`#rgb`, `#rrggbb`, `rgb()`, `rgba()`, `hsl()`) or, for `--s
 2. *Settings → Sections & packs → Export as a pack*. Choose the sections and whether to include the entries. Give it a name, author and licence.
 3. Send the file to someone, or share it with everyone by adding it to the [pack library](#the-pack-library) (below). The library's checks read your file the way the app does and tell you if the app would change anything in it.
 
+## Updating a pack
+
+A new version of a pack you already have replaces it **in place**; it is not added a second time. OpenTick recognises the pack by its `id` and matches the parts of the new version to the old by their stable `key`s:
+
+- sections, fields, starter entries, buttons, sets of extra fields and icon sets that keep their `key` are **updated** (names, looks, choices, formulas); what the person typed into them is kept;
+- parts that are new in the version are added, and the person's permission decisions that still apply carry over; an update that asks for a **new** permission asks again first;
+- a section or field the new version no longer lists is **kept** as the person's own, not deleted;
+- installing an **older** version over a newer one asks first.
+
+**Checking for updates is off by default** (*Settings → Sections & packs*). The daily check is a switch the person turns on; a second switch (also off) installs an update without asking only when it is by the same author and leaves nothing to decide (no new or wider permission, no warnings); *Update all…* shows what each update changes. A check asks the library for its public `index.json` and compares version numbers on the device: nothing about the person, their packs or their data is sent, and there is no telemetry. Installed packs and what they changed sync with the account, encrypted with it.
+
 ## The pack library
 
 The library is its own repository, **[OpenTick-Packs](https://github.com/JebbyCodes/OpenTick-Packs)**, and its website lists every pack with a preview, a download button and a **code**.
@@ -268,7 +298,7 @@ The library is its own repository, **[OpenTick-Packs](https://github.com/JebbyCo
 **Using it, in the app.** *Settings → Sections & packs → Pack library* (or the command palette, or *New section → By code…*):
 
 - **Type a code.** Every pack has a code like `K7QM-3XRD` (8 letters and digits, no I, L, O or U, so nothing looks like anything else). Type it in any case, with or without the dash. OpenTick finds the pack, shows what is in it, and adds it when you say so.
-- **Browse.** Search by name, author, topic or code, filter by sections or themes, and open any pack to look inside before adding it.
+- **Browse.** Search by name, author, topic or code, filter by kind (sections, themes, icons, fields, buttons, bundles), and open any pack to look inside before adding it.
 - **From the website.** Each pack on the website has the same code, a Download button (the plain file, which *Add a pack…* reads) and an *Open in OpenTick* link for the web app.
 
 OpenTick contacts the library only when you press one of those buttons. It sends nothing about you or your data. (The one optional exception, [pack usage counts](#pack-usage-counts-optional-off-by-default), is off until you turn it on.) Everything it fetches goes through the same checks as a file from disk, and the file must match the size and SHA-256 the library's index lists.
@@ -284,7 +314,7 @@ The library's website can show "Used 1,245 times" for a pack and sort by "Most u
 
 How the service works, what it keeps (a total per pack and a hash of each code for 60 days) and how to put it online: [`usage/README.md`](https://github.com/JebbyCodes/OpenTick-Packs/blob/main/usage/README.md) in the library's repository.
 
-**Adding yours.** Open a pull request to OpenTick-Packs with one file, `packs/<id>.json` (the repository's `CONTRIBUTING.md` has the steps; the GitHub web editor is enough). Robots check it and the maintainer reviews it:
+**Adding yours.** Open a pull request to OpenTick-Packs with one file, `packs/<id>.json` (or `bundles/<id>.json`; an icon pack's drawings live in `sources/<id>/`; the repository's `CONTRIBUTING.md` has the steps and its `docs/` the format; the GitHub web editor is enough). Robots check it and the maintainer reviews it:
 
 - the app reads it **with no warnings** (nothing had to be dropped or changed);
 - its `id` matches its file name, and `version` looks like `1.2.3` (and goes up when you update a pack that is already there);
@@ -294,10 +324,10 @@ How the service works, what it keeps (a total per pack and a hash of each code f
 
 Once the pull request is merged, the library's website and index are rebuilt, and the pack's code starts working in every OpenTick within a few minutes. The code is worked out from the pack's `id`, so it never changes, and the check shows it in the pull request before it is merged.
 
-**How the library is built** (for the curious, and for forks). `index.json` has one row per pack: `code`, `id`, `file`, `name`, `version`, `author`, `description`, `license`, `sections`, `themes`, `entries`, `tags`, `size`, `sha256`, `updated`. The app (`src/js/packlib.js`) reads it from the library's website, drops any row that is not well formed, and refuses a file that does not match its row. Point `PKL.base` at your own copy to run a library of your own.
+**How the library is built** (for the curious, and for forks). `index.json` has one row per pack (and a separate `bundles` list with one row per bundle): `code`, `id`, `file`, `name`, `version`, `author`, `description`, `license`, `sections`, `themes`, `entries`, `tags`, `size`, `sha256`, `updated`, and for packs the parts it holds. The app (`src/js/packlib.js`) reads it from the library's website, drops any row that is not well formed, and refuses a file that does not match its row. Point `PKL.base` at your own copy to run a library of your own.
 
 ## Compatibility
 
-`format` only changes when old packs could no longer be read. New OpenTick versions keep reading every earlier format; a pack that uses nothing new stays `"format": 1` and works in every version that reads packs. An older OpenTick that meets a newer `format` refuses it politely instead of guessing, which is why a pack that uses advanced fields says `2` and a 0.9.0 app says it needs a newer OpenTick instead of showing a calculated field as an empty text box.
+`format` only changes when old packs could no longer be read. New OpenTick versions keep reading every earlier format; a pack that uses nothing new stays `"format": 1` and works in every version that reads packs. An older OpenTick that meets a newer `format` refuses it politely instead of guessing, which is why a pack that uses advanced fields says `2` and a 0.9.0 app says it needs a newer OpenTick instead of showing a calculated field as an empty text box. This version warns about a format newer than it knows and reads the parts it recognises.
 
-A pack that says `format: 1` but uses format 2 features is still read by this version (with a warning, so the author fixes the number). Sections made before 0.9.1 are unchanged by it: a field that has none of the new properties is stored exactly as before.
+A pack that says a lower `format` than it uses is still read by this version (with a warning, so the author fixes the number; the library refuses it). A pack whose `requires.app` is newer than the app shows a warning and the person can still add it. Sections made before 0.9.1 are unchanged by it: a field that has none of the new properties is stored exactly as before.

@@ -163,7 +163,6 @@ function tlSig(src) {
 }
 
 /* ---------- the picker: pick a tag, what to show of it ---------- */
-const TL_HELP = '![[tag:anna]]  a live list of everything with the tag #anna\n![[tag:anna.tasks]]  only its tasks (also .notes .lists .projects .people .countdowns)\n{{tag:anna.count}}  how many things have it (also .open for open tasks, .tasks .notes ...)\n{{tag:anna}}  the tag itself, as a link to everything with it';
 function tagRefPick(done) {
   const tags = tlAllTags(), st = { tag: '', as: 'embed', kind: '' };
   const row = ([g, n]) => `<button type="button" class="lprow" data-tg="${esc(g)}"><span class="lpc">${ic('hash', 14)}</span><span class="lpt">#${esc(g)}</span><small>${n} ${n === 1 ? 'item' : 'items'}</small></button>`;

@@ -216,7 +216,6 @@ function scTabHtml(tab) {
   const all = scOf('snote').sort((a, b) => (b.u || 0) - (a.u || 0)); return !all.length ? empty('sticky', 'Jot down things for class', `<button class="btn pri" data-act="scaddkind" data-kind="snote">Add a note</button>`) : `<div class="sc-cards">${all.map(n => { const s = scSubj(n.subjectId); return `<button class="sc-card note" style="--c:${s ? s.color : 'var(--acc)'}" data-act="scedit" data-id="${n.id}"><b>${esc(n.title || 'Note')}</b><p>${esc((n.body || '').slice(0, 140))}</p>${scChip(s)}</button>`; }).join('')}</div>`;
 }
 const SC_TABS = [['today', 'Today', 'sun'], ['day', 'Day', 'calendar'], ['week', 'Week', 'table'], ['exam', 'Exams', 'exam'], ['hw', 'Homework', 'homework'], ['subj', 'Subjects', 'book'], ['teach', 'Teachers', 'teacher'], ['note', 'Notes', 'sticky']];
-const SC_VIEWS = new Set(['today', 'day', 'week']);
 // in the classes layout a labelled button goes back to the Calendar (to open the classes from the Calendar, use its More menu)
 const ttModeSeg = () => (schoolOn() ? `<button class="btn" data-act="scmode" data-m="plan" title="Back to the calendar's week and day views">${ic('left', 15)} Calendar</button>` : '');
 function renderSchool() {

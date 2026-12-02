@@ -39,19 +39,28 @@ function pkIndexClean(raw) {
   if (!raw || typeof raw !== 'object' || raw.opentick !== 'pack-index') throw pkErr('The library sent something that is not a pack index.');
   const fmt = Number(raw.format);
   if (!(fmt >= 1)) throw pkErr('The library sent something that is not a pack index.');
-  if (fmt > PKL.format) throw pkErr('The library has moved to a newer format. Please update OpenTick, then try again.');
-  const out = [], seen = new Set(); let skipped = 0;
+  const newer = fmt > PKL.format; // a library that has moved on is read as far as this OpenTick understands it: what it can read is shown, with a note (0.10; it used to refuse)
+  const out = [], bundles = [], seen = new Set(); let skipped = 0;
+  const tags = e => (Array.isArray(e.tags) ? e.tags : []).map(t => pkLine(t, 24).toLowerCase()).filter(Boolean).slice(0, 6), day = e => typeof e.updated === 'string' && /^\d{4}-\d\d-\d\d$/.test(e.updated) ? e.updated : '', sha = e => typeof e.sha256 === 'string' && /^[0-9a-f]{64}$/.test(e.sha256) ? e.sha256 : '';
+  const slug = v => typeof v === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(v) && v.length <= 40 ? v : '';
   for (const e of (Array.isArray(raw.packs) ? raw.packs : []).slice(0, 5000)) {
-    const id = e && typeof e.id === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(e.id) && e.id.length <= 40 ? e.id : '', code = pkCode(e && e.code);
+    const id = e ? slug(e.id) : '', code = pkCode(e && e.code);
     if (!id || !code || e.file !== `packs/${id}.json` || seen.has(code)) { skipped++; continue; }
     seen.add(code);
     out.push({
       code, id, file: e.file, name: pkLine(e.name, 60) || id, version: pkLine(e.version, 20), author: pkLine(e.author, 60), description: pkLine(e.description, 300), license: pkLine(e.license, 40),
-      sections: pkN(e.sections), themes: pkN(e.themes), entries: pkN(e.entries), size: pkN(e.size), sha: typeof e.sha256 === 'string' && /^[0-9a-f]{64}$/.test(e.sha256) ? e.sha256 : '',
-      tags: (Array.isArray(e.tags) ? e.tags : []).map(t => pkLine(t, 24).toLowerCase()).filter(Boolean).slice(0, 6), updated: typeof e.updated === 'string' && /^\d{4}-\d\d-\d\d$/.test(e.updated) ? e.updated : '',
+      sections: pkN(e.sections), themes: pkN(e.themes), entries: pkN(e.entries), icons: pkN(e.icons), extras: pkN(e.extras), buttons: pkN(e.buttons), size: pkN(e.size), sha: sha(e), tags: tags(e), updated: day(e),
     });
   }
-  return { packs: out, skipped, updated: typeof raw.updated === 'string' && /^\d{4}-\d\d-\d\d/.test(raw.updated) ? raw.updated.slice(0, 10) : '', usage: typeof pkstUrlOk === 'function' ? pkstUrlOk(raw.usage) : '' }; // usage: where the optional, opt-in usage counts go (packstats.js); '' when the library publishes none
+  // bundles (0.10): a collection of packs with one code of its own; older versions of OpenTick do not know the key and simply do not list them
+  for (const e of (Array.isArray(raw.bundles) ? raw.bundles : []).slice(0, 500)) {
+    const id = e ? slug(e.id) : '', code = pkCode(e && e.code);
+    if (!id || !code || e.file !== `bundles/${id}.json` || seen.has(code)) { skipped++; continue; }
+    seen.add(code);
+    bundles.push({ kind: 'bundle', code, id, file: e.file, name: pkLine(e.name, 60) || id, version: pkLine(e.version, 20), author: pkLine(e.author, 60), description: pkLine(e.description, 300), license: pkLine(e.license, 40),
+      packs: (Array.isArray(e.packs) ? e.packs : []).map(slug).filter(Boolean).slice(0, 12), sections: 0, themes: 0, entries: 0, size: pkN(e.size), sha: sha(e), tags: tags(e), updated: day(e) });
+  }
+  return { packs: out, bundles, skipped, newer, updated: typeof raw.updated === 'string' && /^\d{4}-\d\d-\d\d/.test(raw.updated) ? raw.updated.slice(0, 10) : '', usage: typeof pkstUrlOk === 'function' ? pkstUrlOk(raw.usage) : '' }; // usage: where the optional, opt-in usage counts go (packstats.js); '' when the library publishes none
 }
 
 // ---------- asking the library ----------
@@ -77,8 +86,9 @@ async function pkIndex(force) {
 }
 // the row for a code, or null. A pack that was published a minute ago is not in a copy that is a few minutes old, so a miss looks again once.
 async function pkFind(code) {
-  let idx = await pkIndex(), hit = idx.packs.find(p => p.code === code);
-  if (!hit && Date.now() - PKL.at > 30000) { idx = await pkIndex(true); hit = idx.packs.find(p => p.code === code); }
+  const look = i => i.packs.find(p => p.code === code) || i.bundles.find(p => p.code === code);
+  let idx = await pkIndex(), hit = look(idx);
+  if (!hit && Date.now() - PKL.at > 30000) { idx = await pkIndex(true); hit = look(idx); }
   return hit || null;
 }
 async function pkFetchPack(entry, retried) {
@@ -97,6 +107,7 @@ async function pkFetchPack(entry, retried) {
 
 // ---------- what is already here ----------
 function pkInstalled(e) {
+  if (e.kind === 'bundle') return null; // (a bundle is not kept: its packs are)
   const have = (S.csections || []).filter(s => s.packId === e.id), done = (S.settings.packsDone || {})[e.id], rec = typeof pksRec === 'function' ? pksRec(e.id) : null;
   if (rec && rec.state === 'removed') return null; // removed on any device: not installed (the sections it made are the person's own now)
   if (!have.length && !done && !rec) return null;
@@ -104,7 +115,6 @@ function pkInstalled(e) {
   let ver = ''; for (const v of vers) if (!ver || updNewer(v, ver)) ver = v;
   return { ver, newer: !!ver && updNewer(e.version, ver) };
 }
-const pkOpenOk = u => typeof u === 'string' && (u === PKL.base || u.startsWith(`https://github.com/${PKL.repo}/`));
 
 // ---------- looking at one pack, and getting it ----------
 function pkProblem(message, retry, again) {
@@ -138,7 +148,7 @@ function packCodeOpen(prefill, again) {
       try {
         const hit = await pkFind(code); if (!m.isConnected && !$('#pkl-c')) return;
         if (!hit) { say('No pack has the code ' + code + '. Check it and try again.', true); return; }
-        closeModal(); packOpenEntry(hit, () => packCodeOpen(code, again));
+        closeModal(); (hit.kind === 'bundle' ? bundleOpenEntry : packOpenEntry)(hit, () => packCodeOpen(code, again));
       } catch (e) { say(e && e.pk ? e.message : 'Something went wrong. Try again.', true); }
       finally { busy = false; ok.disabled = false; }
     };
@@ -153,14 +163,14 @@ function packCodeOpen(prefill, again) {
 
 // ---------- the browser ----------
 function pkMatches(p, ui) {
-  if (ui.kind === 'sections' && !p.sections) return false; if (ui.kind === 'themes' && !p.themes) return false; if (ui.tag && !p.tags.includes(ui.tag)) return false;
+  if (ui.kind === 'sections' && !p.sections) return false; if (ui.kind === 'themes' && !p.themes) return false; if (ui.kind === 'icons' && !p.icons) return false; if (ui.kind === 'bundles' && p.kind !== 'bundle') return false; if (ui.tag && !p.tags.includes(ui.tag)) return false;
   const q = ui.q.trim().toLowerCase(); if (!q) return true;
   const hay = [p.name, p.id, p.author, p.description, p.code, p.tags.join(' ')].join(' ').toLowerCase();
   return q.split(/\s+/).every(w => hay.includes(w) || (pkCode(w) && p.code === pkCode(w)));
 }
 function pkRowHtml(p) {
-  const have = pkInstalled(p), counts = [p.sections ? plural(p.sections, 'section') : '', p.themes ? plural(p.themes, 'theme') : '', p.entries ? plural(p.entries, 'entry').replace('entrys', 'entries') : ''].filter(Boolean).join(' · ');
-  return `<button type="button" class="pkl-row" data-code="${esc(p.code)}"><span class="pkl-ic">${ic(p.themes && !p.sections ? 'palette' : 'layers', 18)}</span><span class="pkl-n"><span class="pkl-t"><b>${esc(p.name)}</b>${p.version ? ` <em>v${esc(p.version)}</em>` : ''}${have ? `<span class="pkl-badge">${have.newer ? 'Update ' + esc(p.version) : 'Installed'}</span>` : ''}</span>${p.description ? `<small class="pkl-d">${esc(p.description)}</small>` : ''}<small class="pkl-m">${[p.author ? 'by ' + esc(p.author) : '', esc(counts)].filter(Boolean).join(' · ')}</small></span><code class="pkl-cc">${esc(p.code)}</code></button>`;
+  const have = pkInstalled(p), counts = p.kind === 'bundle' ? ['Bundle', plural(p.packs.length, 'pack')].join(' · ') : [p.sections ? plural(p.sections, 'section') : '', p.themes ? plural(p.themes, 'theme') : '', p.icons ? plural(p.icons, 'icon set') : '', p.extras ? 'task fields' : '', p.buttons ? plural(p.buttons, 'button') : '', p.entries ? plural(p.entries, 'entry').replace('entrys', 'entries') : ''].filter(Boolean).join(' · ');
+  return `<button type="button" class="pkl-row" data-code="${esc(p.code)}"><span class="pkl-ic">${ic(p.kind === 'bundle' ? 'package' : p.themes && !p.sections ? 'palette' : p.icons && !p.sections ? 'star' : 'layers', 18)}</span><span class="pkl-n"><span class="pkl-t"><b>${esc(p.name)}</b>${p.version ? ` <em>v${esc(p.version)}</em>` : ''}${have ? `<span class="pkl-badge">${have.newer ? 'Update ' + esc(p.version) : 'Installed'}</span>` : ''}</span>${p.description ? `<small class="pkl-d">${esc(p.description)}</small>` : ''}<small class="pkl-m">${[p.author ? 'by ' + esc(p.author) : '', esc(counts)].filter(Boolean).join(' · ')}</small></span><code class="pkl-cc">${esc(p.code)}</code></button>`;
 }
 function packLibraryOpen(again) {
   const ui = PKL.ui; let state = 'loading', err = '';
@@ -172,17 +182,17 @@ function packLibraryOpen(again) {
       if (state !== 'ok') {
         chips.innerHTML = ''; list.innerHTML = state === 'loading' ? `<p class="hint pkl-wait">${ic('package', 14)} Asking the library…</p>` : `<p class="pkl-msg bad" role="alert">${esc(err)}</p><button type="button" class="btn" data-m="pkref">Try again</button>`; return;
       }
-      const all = PKL.idx.packs, tags = {}; for (const p of all) for (const t of p.tags) tags[t] = (tags[t] || 0) + 1;
+      const all = [...PKL.idx.bundles, ...PKL.idx.packs], tags = {}; for (const p of all) for (const t of p.tags) tags[t] = (tags[t] || 0) + 1;
       const top = Object.entries(tags).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, 8).map(x => x[0]);
       const chip = (k, v, label) => `<button type="button" class="pkl-chip${(k === 'kind' ? ui.kind === v : ui.tag === v) ? ' on' : ''}" data-chip="${k}" data-v="${esc(v)}" aria-pressed="${k === 'kind' ? ui.kind === v : ui.tag === v}">${esc(label)}</button>`;
-      chips.innerHTML = chip('kind', 'all', 'All') + chip('kind', 'sections', 'Sections') + chip('kind', 'themes', 'Themes') + top.map(t => chip('tag', t, '#' + t)).join('');
+      chips.innerHTML = chip('kind', 'all', 'All') + chip('kind', 'sections', 'Sections') + chip('kind', 'themes', 'Themes') + chip('kind', 'icons', 'Icons') + (PKL.idx.bundles.length ? chip('kind', 'bundles', 'Bundles') : '') + top.map(t => chip('tag', t, '#' + t)).join('');
       const hits = all.filter(p => pkMatches(p, ui)).sort((a, b) => (b.updated || '').localeCompare(a.updated || '') || (a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1));
-      list.innerHTML = hits.length ? hits.map(pkRowHtml).join('') : `<p class="hint">${all.length ? 'Nothing matches. Try fewer words, or <b>All</b>.' : 'The library has no packs yet.'}</p>`;
+      list.innerHTML = (PKL.idx.newer ? `<p class="hint">${ic('alert', 13)} This library uses a newer format than this OpenTick knows, so some packs may be missing here. Updating OpenTick shows everything.</p>` : '') + (hits.length ? hits.map(pkRowHtml).join('') : `<p class="hint">${all.length ? 'Nothing matches. Try fewer words, or <b>All</b>.' : 'The library has no packs yet.'}</p>`);
     };
     const load = async force => { state = 'loading'; paint(); try { await pkIndex(force); state = 'ok'; } catch (e) { state = 'error'; err = e && e.pk ? e.message : 'Something went wrong. Try again.'; } if ($('#pkl-list')) paint(); };
     m.onclick = e => {
       const row = e.target.closest('.pkl-row'), chip = e.target.closest('[data-chip]'), b = e.target.closest('[data-m]');
-      if (row) { const p = PKL.idx && PKL.idx.packs.find(x => x.code === row.dataset.code); if (p) { closeModal(); packOpenEntry(p, () => packLibraryOpen(again)); } return; }
+      if (row) { const p = PKL.idx && (PKL.idx.packs.find(x => x.code === row.dataset.code) || PKL.idx.bundles.find(x => x.code === row.dataset.code)); if (p) { closeModal(); (p.kind === 'bundle' ? bundleOpenEntry : packOpenEntry)(p, () => packLibraryOpen(again)); } return; }
       if (chip) { if (chip.dataset.chip === 'kind') ui.kind = chip.dataset.v; else ui.tag = ui.tag === chip.dataset.v ? '' : chip.dataset.v; paint(); return; }
       if (!b) { if (e.target.classList.contains('mback')) { closeModal(); if (again) again(); } return; }
       if (b.dataset.m === 'pkref') load(true); else if (b.dataset.m === 'pkcode') { closeModal(); packCodeOpen('', () => packLibraryOpen(again)); } else { closeModal(); if (again) again(); }

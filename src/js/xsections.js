@@ -22,17 +22,20 @@ function xsNormalise(s) {
     const type = types.includes(f.type) ? f.type : 'text', o = { id, name: xsStr(f.name, 40) || 'Field', type };
     if (type === 'select' || type === 'multiselect') o.opts = [...new Set((Array.isArray(f.opts) ? f.opts : []).map(x => xsStr(x, 40)).filter(Boolean))].slice(0, 30);
     if (type === 'calculated') o.formula = xfdFormula(f.formula);
+    if (typeof f.pk === 'string' && /^[\w-]{1,24}$/.test(f.pk)) o.pk = f.pk; // the pack's key for this field: how an update finds it again (packupd.js)
     return Object.assign(o, xfdExtras(f, type, o.opts));
   });
   const fgs = xfdGroups(s.fgroups), ids = s.fields.map(f => f.id);
   raw.forEach((r, i) => { const f = s.fields[i]; if (typeof r.fg === 'string' && fgs.some(g => g.id === r.fg)) f.fg = r.fg; const w = xfdCond(r.when, ids.filter(x => x !== f.id), 0); if (w) f.when = w; });
   xfdBreakLoops(s.fields); if (fgs.length) s.fgroups = fgs; else delete s.fgroups;
   const tps = xfdTemplates(s.tpls, s.fields); if (tps.length) s.tpls = tps; else delete s.tpls;
-  s.view = ['list', 'cards', 'table'].includes(s.view) ? s.view : 'list'; s.checkable = !!s.checkable;
+  s.view = ['list', 'cards', 'table', 'board'].includes(s.view) ? s.view : 'list'; s.checkable = !!s.checkable;
   const so = s.sort && typeof s.sort === 'object' ? s.sort : {}; s.sort = { f: typeof so.f === 'string' && so.f ? so.f.slice(0, 24) : 'created', dir: so.dir === 'asc' ? 'asc' : 'desc' };
   s.group = typeof s.group === 'string' && s.fields.some(f => f.id === s.group && (f.type === 'select' || f.type === 'check')) ? s.group : '';
   s.actions = pkaKeepActions(s.actions); s.related = pkaKeepRelated(s.related); if (!s.actions.length) delete s.actions; if (!s.related.length) delete s.related; // what a pack's section may do (packapi.js)
   s.reminders = pkrKeepDefs(s.reminders); if (!s.reminders.length) delete s.reminders; // the reminders it declares (packrem.js)
+  if (typeof pkuNormSection === 'function') pkuNormSection(s); // pk, pkd and the pack's own look (packupd.js, packui.js)
+  if (s.view === 'board' && !(s.ui && s.ui.board)) s.view = 'list'; // (a Board needs the pack's board field)
   s.pack = typeof s.pack === 'string' ? s.pack.slice(0, 60) : ''; s.packId = typeof s.packId === 'string' && /^[a-z0-9-]{1,40}$/.test(s.packId) ? s.packId : ''; s.packVer = typeof s.packVer === 'string' ? s.packVer.slice(0, 20) : ''; s.created = s.created || Date.now();
   return s;
 }
@@ -40,6 +43,7 @@ function xeNormalise(e) {
   e.sid = typeof e.sid === 'string' ? e.sid : ''; e.title = xsStr(e.title, 200); e.notes = typeof e.notes === 'string' ? e.notes.slice(0, 20000) : '';
   const v = e.vals && typeof e.vals === 'object' && !Array.isArray(e.vals) ? e.vals : {}, out = {};
   for (const k of Object.keys(v).slice(0, 40)) { const x = v[k]; if (typeof x === 'string') out[k] = x.slice(0, 5000); else if (typeof x === 'number' && isFinite(x)) out[k] = x; else if (typeof x === 'boolean') out[k] = x; else if (Array.isArray(x)) out[k] = x.map(y => xsStr(y, 40)).filter(Boolean).slice(0, 20); }
+  if (typeof e.pk === 'string' && /^[\w-]{1,40}$/.test(e.pk)) e.pk = e.pk; else delete e.pk; // the pack's key for this entry (packupd.js)
   e.vals = out; e.done = !!e.done; e.contactIds = ctIds(e.contactIds); e.created = e.created || Date.now();
   e.links = (Array.isArray(e.links) ? e.links : []).filter(l => l && (l.t === 'tasks' || l.t === 'notes') && typeof l.id === 'string' && l.id.length <= 60).map(l => ({ t: l.t, id: l.id })).slice(0, 20); // links to tasks / notes (what "pack-linked" means: packapi.js)
   if (!e.links.length) delete e.links;
@@ -47,7 +51,6 @@ function xeNormalise(e) {
 }
 
 const XS_TYPES = [['text', 'Text', 'A short line'], ['note', 'Long text', 'Several lines'], ['number', 'Number', 'Amounts, counts, prices'], ['date', 'Date', 'A day'], ['check', 'Tick box', 'Yes or no'], ['select', 'Choice', 'One of your own options'], ['multiselect', 'Several choices', 'Any of your own options'], ['rating', 'Rating', 'One to five stars'], ['url', 'Link', 'A web address'], ['tags', 'Tags', 'Several words'], ['calculated', 'Calculated', 'Worked out from other fields']];
-const XS_TYPE_NAME = Object.fromEntries(XS_TYPES.map(t => [t[0], t[1]]));
 const csecEntries = () => S.csections.filter(s => !pksHidden(s)).map(s => [s.id, s.name, s.icon || 'layers', [s.id]]); // what ui.js adds to SECTIONS (a switched-off pack's sections are put away: packstate.js)
 const csecOn = page => S.csections.some(s => s.id === page && !pksHidden(s));
 const xsById = id => S.csections.find(s => s.id === id) || null;
@@ -126,10 +129,12 @@ function xsAttention(s) { return xsEntries(s).filter(e => xfdProblems(s, e.vals)
 /* ---------- the page ---------- */
 const xsPeople = e => { const ps = ctOf(e); return ps.length ? `<span class="xs-pp">${ps.slice(0, 3).map(c => `<span title="${esc(c.name)}">${ctAvatar(c, 18)}</span>`).join('')}${ps.length > 3 ? `<small>+${ps.length - 3}</small>` : ''}</span>` : ''; };
 const xsFlag = (s, e, st) => { const p = xfdProblems(s, e.vals, st || undefined); return p.length ? `<span class="xs-warn" title="${esc(p.slice(0, 3).map(x => x.msg).join(' '))}" role="img" aria-label="Needs attention: ${esc(p.slice(0, 3).map(x => x.msg).join(' '))}">${ic('alert', 14)}</span>` : ''; };
-function xsEntryHtml(s, e) {
+const xsView = s => (typeof pkuView === 'function' ? pkuView(s) : s.view); // the view in use (a pack may offer only some)
+function xsEntryHtml(s, e, board) {
   const tick = s.checkable ? `<button type="button" class="chk${e.done ? ' on' : ''}" data-act="xsdone" data-id="${esc(e.id)}" aria-label="${e.done ? 'Mark as not done' : 'Mark as done'}" aria-pressed="${!!e.done}">${e.done ? ic('check', 13) : ''}</button>` : '';
   const st = xfdStateOf(s, e), flag = xfdRules(s) ? xsFlag(s, e, st) : '', vals = s.fields.map(f => [f, xsCell(s, e, f, st)]).filter(x => x[1]);
-  if (s.view === 'cards') return `<article class="xs-card${e.done ? ' fin' : ''}" style="--c:${esc(s.color)}" data-eid="${esc(e.id)}"><div class="xs-ch">${tick}<button type="button" class="xs-t" data-act="xsedit" data-id="${esc(e.id)}"><b>${esc(e.title || 'Untitled')}</b></button>${flag}${xsPeople(e)}</div>${vals.length ? `<dl class="xs-dl">${vals.map(([f, h]) => `<div><dt>${esc(f.name)}</dt><dd>${h}</dd></div>`).join('')}</dl>` : ''}${e.notes ? `<p class="xs-n">${esc(xsNoteLine(e.notes).slice(0, 160))}</p>` : ''}</article>`;
+  if (typeof pkuCard === 'function' && s.ui && (board || (xsView(s) === 'cards' && s.ui.card))) return pkuCard(s, e, tick, flag, board); // the pack's own card (packui.js)
+  if (xsView(s) === 'cards') return `<article class="xs-card${e.done ? ' fin' : ''}" style="--c:${esc(s.color)}" data-eid="${esc(e.id)}"><div class="xs-ch">${tick}<button type="button" class="xs-t" data-act="xsedit" data-id="${esc(e.id)}"><b>${esc(e.title || 'Untitled')}</b></button>${flag}${xsPeople(e)}</div>${vals.length ? `<dl class="xs-dl">${vals.map(([f, h]) => `<div><dt>${esc(f.name)}</dt><dd>${h}</dd></div>`).join('')}</dl>` : ''}${e.notes ? `<p class="xs-n">${esc(xsNoteLine(e.notes).slice(0, 160))}</p>` : ''}</article>`;
   return `<div class="xs-row${e.done ? ' fin' : ''}" data-eid="${esc(e.id)}">${tick}<button type="button" class="xs-t" data-act="xsedit" data-id="${esc(e.id)}"><b>${esc(e.title || 'Untitled')}</b><span class="xs-v">${vals.slice(0, 4).map(([f, h]) => `<span title="${esc(f.name)}">${h}</span>`).join('')}</span></button>${flag}${xsPeople(e)}</div>`;
 }
 function xsTableHtml(s, l) {
@@ -137,24 +142,25 @@ function xsTableHtml(s, l) {
   return `<div class="xs-tw"><table class="xs-tb"><thead><tr>${s.checkable ? '<th class="xs-c"></th>' : ''}<th>${esc(s.title)}</th>${s.fields.map(f => `<th>${esc(f.name)}</th>`).join('')}<th class="xs-c"></th></tr></thead><tbody>${l.map(e => { const st = xfdStateOf(s, e); return `<tr class="${e.done ? 'fin' : ''}" data-eid="${esc(e.id)}">${s.checkable ? `<td class="xs-c"><button type="button" class="chk${e.done ? ' on' : ''}" data-act="xsdone" data-id="${esc(e.id)}" aria-label="${e.done ? 'Mark as not done' : 'Mark as done'}" aria-pressed="${!!e.done}">${e.done ? ic('check', 13) : ''}</button></td>` : ''}<td><button type="button" class="xs-t" data-act="xsedit" data-id="${esc(e.id)}"><b>${esc(e.title || 'Untitled')}</b></button>${rules ? xsFlag(s, e, st) : ''}</td>${s.fields.map(f => `<td>${xsCell(s, e, f, st)}</td>`).join('')}<td class="xs-c">${xsPeople(e)}</td></tr>`; }).join('')}</tbody></table></div>`;
 }
 function xsBodyHtml(s) {
-  const l = xsVisible(s), all = xsEntries(s).length;
-  if (!l.length) return `<div class="empty">${iconAny(s.icon, 40, 'layers')}<p>${(U.xsAttn || {})[s.id] ? 'Nothing needs attention any more.' : all ? 'Nothing matches this search.' : `Nothing in ${esc(s.name)} yet.`}</p>${all ? '' : `<button class="btn pri" data-act="xsadd">${ic('plus', 15)} Add the first one</button>`}</div>`;
-  const wrap = a => (s.view === 'table' ? xsTableHtml(s, a) : `<div class="${s.view === 'cards' ? 'xs-grid' : 'xs-list'}">${a.map(e => xsEntryHtml(s, e)).join('')}</div>`), g = xsField(s, s.group);
-  if (!g) return wrap(l);
+  const l = xsVisible(s), all = xsEntries(s).length, v = xsView(s), top = all && typeof pkuSummary === 'function' ? pkuSummary(s) : '';
+  if (!l.length) return `${top}<div class="empty">${iconAny(s.icon, 40, 'layers')}<p>${(U.xsAttn || {})[s.id] ? 'Nothing needs attention any more.' : all ? 'Nothing matches this search.' : s.ui && s.ui.empty ? esc(s.ui.empty) : `Nothing in ${esc(s.name)} yet.`}</p>${all ? '' : `<button class="btn pri" data-act="xsadd">${ic('plus', 15)} Add the first one</button>`}</div>`;
+  const wrap = a => (v === 'table' ? xsTableHtml(s, a) : `<div class="${v === 'cards' ? 'xs-grid' : 'xs-list'}">${a.map(e => xsEntryHtml(s, e)).join('')}</div>`), g = xsField(s, s.group);
+  if (v === 'board') return top + pkuBoard(s, l); // one column per choice (packui.js)
+  if (!g) return top + wrap(l);
   const keys = g.type === 'check' ? [true, false] : [...g.opts, ''], lab = k => (g.type === 'check' ? (k ? g.name : 'Not ' + g.name.toLowerCase()) : k || 'No ' + g.name.toLowerCase());
   const gv = xfdAdvanced(s) ? e => xfdShown(s, e, g, xfdState(s, e.vals)) : e => e.vals[g.id], mine = l.map(e => [e, gv(e)]);
-  return keys.map(k => { const part = mine.filter(([, v]) => (g.type === 'check' ? !!v === k : (v || '') === k)).map(x => x[0]); return part.length ? `<h3 class="hh xs-h">${esc(lab(k))}<span class="fcnt">${part.length}</span></h3>${wrap(part)}` : ''; }).join('');
+  return top + keys.map(k => { const part = mine.filter(([, v]) => (g.type === 'check' ? !!v === k : (v || '') === k)).map(x => x[0]); return part.length ? `<h3 class="hh xs-h">${esc(lab(k))}<span class="fcnt">${part.length}</span></h3>${wrap(part)}` : ''; }).join('');
 }
 function renderCustomSection() {
   const s = xsById(U.page); if (!s) { U.page = 'tasks'; renderMain(); return; }
-  const views = [['list', 'List', 'list'], ['cards', 'Cards', 'grid'], ['table', 'Table', 'table']], sorts = [['created', 'Newest added'], ['title', s.title], ...s.fields.filter(f => f.type !== 'note').map(f => [f.id, f.name])];
+  const views = typeof pkuViews === 'function' ? pkuViews(s) : [['list', 'List', 'list'], ['cards', 'Cards', 'grid'], ['table', 'Table', 'table']], cur = xsView(s), sorts = [['created', 'Newest added'], ['title', s.title], ...s.fields.filter(f => f.type !== 'note').map(f => [f.id, f.name])];
   const groups = [['', 'No grouping'], ...s.fields.filter(f => f.type === 'select' || f.type === 'check').map(f => [f.id, 'Group by ' + f.name])];
   const bad = xfdRules(s) ? xsAttention(s) : 0, attnOn = !!(U.xsAttn || {})[s.id], attn = bad || attnOn ? `<button type="button" class="btn sm xs-attn${attnOn ? ' on' : ''}" data-act="xsattn" aria-pressed="${attnOn}">${ic('alert', 14)} ${bad} ${bad === 1 ? 'needs' : 'need'} attention</button>` : '';
-  const tools = `<div class="seg" role="group" aria-label="View">${views.map(([k, n, i]) => `<button type="button" class="${s.view === k ? 'on' : ''}" data-act="xsview" data-v="${k}" title="${n}" aria-label="${n}" aria-pressed="${s.view === k}">${ic(i, 15)}</button>`).join('')}</div>`
+  const tools = (views.length > 1 ? `<div class="seg" role="group" aria-label="View">${views.map(([k, n, i]) => `<button type="button" class="${cur === k ? 'on' : ''}" data-act="xsview" data-v="${k}" title="${n}" aria-label="${n}" aria-pressed="${cur === k}">${ic(i, 15)}</button>`).join('')}</div>` : '')
     + `<select data-xsf="sort" title="Sort by" aria-label="Sort by">${opts(sorts, s.sort.f)}</select><button class="ib" data-act="xsdir" title="${s.sort.dir === 'asc' ? 'Ascending' : 'Descending'}" aria-label="Reverse the order">${ic(s.sort.dir === 'asc' ? 'arrow-up' : 'arrow-down', 16)}</button>`
     + `<button class="ib" data-act="xsset" title="Edit this section" aria-label="Edit this section">${ic('sliders', 18)}</button><button class="btn pri" data-act="xsadd">${ic('plus', 16)}<span class="hide-m"> Add</span></button>`;
   $('#main').innerHTML = topHtml(esc(s.name), tools)
-    + `<div class="body xs-body"><div class="pe-filters"><div class="search hs">${ic('search', 16)}<input id="xs-q" placeholder="Search ${esc(s.name)}" autocomplete="off" value="${esc((U.xsQ || {})[s.id] || '')}"></div>${groups.length > 1 ? `<select data-xsf="group" aria-label="Group">${opts(groups, s.group)}</select>` : ''}${attn}</div><div id="xs-list">${xsBodyHtml(s)}</div></div>`;
+    + `<div class="body xs-body"${typeof pkuLookAttr === 'function' ? pkuLookAttr(s) : ''}>${typeof pkuHeader === 'function' ? pkuHeader(s) : ''}<div class="pe-filters"><div class="search hs">${ic('search', 16)}<input id="xs-q" placeholder="Search ${esc(s.name)}" autocomplete="off" value="${esc((U.xsQ || {})[s.id] || '')}"></div>${groups.length > 1 ? `<select data-xsf="group" aria-label="Group">${opts(groups, s.group)}</select>` : ''}${attn}</div><div id="xs-list">${xsBodyHtml(s)}</div></div>`;
 }
 document.addEventListener('input', e => { if (e.target && e.target.id === 'xs-q') { const s = xsById(U.page); if (!s) return; (U.xsQ = U.xsQ || {})[s.id] = e.target.value; const l = $('#xs-list'); if (l) l.innerHTML = xsBodyHtml(s); } });
 document.addEventListener('change', e => {
@@ -164,7 +170,6 @@ document.addEventListener('change', e => {
 });
 
 /* ---------- an entry ---------- */
-const xsInput = (f, v) => xfuField(f, v, null);
 function xsReadEntry(m, s, st) {
   st.title = $('[data-k=title]', m).value; st.notes = $('[data-k=notes]', m).value; st.vals = xfuReadVals(m, s);
   st.contactIds = $$('[data-cp]:checked', m).map(x => x.dataset.cp); st.done = $('[data-k=done]', m) ? $('[data-k=done]', m).checked : st.done;
@@ -279,7 +284,7 @@ const XS_ACT = {
   xsedit: el => { const e = xsEntryById(el.dataset.id), s = e && xsById(e.sid); if (s) xsEditEntry(s, e); },
   xsdone: el => { const e = xsEntryById(el.dataset.id); if (e) { e.done = !e.done; save(); sfx(e.done ? 'done' : 'tick'); renderMain(); pkstSection(xsById(e.sid)); } },
   xsset: () => { const s = xsById(U.page); if (s) xsEditSection(s); },
-  xsview: el => { const s = xsById(U.page); if (s) { s.view = el.dataset.v; save(); renderMain(); } },
+  xsview: el => { const s = xsById(U.page); if (s && (typeof pkuViews === 'function' ? pkuViews(s) : [['list'], ['cards'], ['table']]).some(v => v[0] === el.dataset.v)) { s.view = el.dataset.v; save(); renderMain(); } },
   xsattn: () => { const s = xsById(U.page); if (s) { (U.xsAttn = U.xsAttn || {})[s.id] = !(U.xsAttn || {})[s.id]; renderMain(); } },
   xsdir: () => { const s = xsById(U.page); if (s) { s.sort = { ...s.sort, dir: s.sort.dir === 'asc' ? 'desc' : 'asc' }; save(); renderMain(); } },
 };

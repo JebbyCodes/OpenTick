@@ -120,5 +120,3 @@ function checkReminders() {
   if (typeof pkrGc === 'function' && pkrGc()) changed = true;
   if (changed) save();
 }
-// kept for older callers: lessons are part of checkReminders now
-const schoolRemind = () => false;

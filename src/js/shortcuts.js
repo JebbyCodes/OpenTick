@@ -77,6 +77,7 @@ function skDyn() {
     out.push({ id: 'sec.go.' + s.id, keys: [], label: 'Go to ' + s.name + tag, cat: 'Pack & custom sections', group: 'Sections', run: () => skGoSec(s.id) },
       { id: 'sec.new.' + s.id, keys: [], label: 'New entry in ' + s.name + tag, cat: 'Pack & custom sections', group: 'Sections', run: () => { const q = S.csections.find(x => x.id === s.id); if (!q) return; skGoSec(q.id); xsEditEntry(q, null); } });
   }
+  if (typeof qbDyn === 'function') out.push(...qbDyn()); // one action per quick button (qbtn.js)
   return out;
 }
 
@@ -159,7 +160,7 @@ function skBuild() {
   SKB.all = all; SKB.on = all.filter(b => !b.off);
 }
 function skBindings() {
-  const sig = JSON.stringify(S.shortcuts || []) + '|' + S.csections.map(s => s.id).join(',') + '|' + skPlat() + '|' + skEnv();
+  const sig = JSON.stringify(S.shortcuts || []) + '|' + S.csections.map(s => s.id).join(',') + '|' + skPlat() + '|' + skEnv() + '|' + (typeof qbDyn === 'function' ? qbDyn().map(d => d.id + ':' + d.label).join(',') : ''); // (the quick buttons are actions too)
   if (SKB.sig !== sig) { skBuild(); SKB.sig = sig; } return SKB.on;
 }
 const skAnalysis = () => { skBindings(); return SKB.all; };
@@ -228,7 +229,7 @@ function skEditorHtml(q) {
     const chips = ks.map((k, i) => `<span class="sk-ch${skAnalysis().some(b => b.s.id === s.id && b.key === k && b.off) ? ' bad' : ''}">${skKbd(k)}${fixed ? '' : `<button type="button" class="sk-x" data-ska="del" data-id="${esc(s.id)}" data-i="${i}" aria-label="Remove ${esc(skText(k))} from ${name}" title="Remove">${ic('x', 11)}</button>`}</span>`).join('') || '<span class="sk-t">no shortcut</span>';
     const act = fixed ? '<span class="sk-fx">Fixed</span>' : `<button type="button" class="btn sm" data-ska="rec" data-id="${esc(s.id)}" data-i="-1" aria-label="${ks.length ? 'Add another shortcut for' : 'Set a shortcut for'} ${name}">${ic('plus', 12)} ${ks.length ? 'Add' : 'Set'}</button>${custom ? `<button type="button" class="btn sm" data-ska="reset" data-id="${esc(s.id)}" aria-label="${platOnly && rec.keys !== null ? 'Use the shared choice for' : 'Restore the default for'} ${name}">${platOnly && rec.keys !== null ? 'Shared' : 'Default'}</button>` : ''}`;
     const note = prob ? `<div class="sk-bad" role="note">${ic('alert', 13)} Needs attention: ${esc(prob.off)} It is switched off until you choose another key. <button type="button" class="btn sm" data-ska="rec" data-id="${esc(s.id)}" data-i="${skKeysOf(s).indexOf(prob.key)}">Change it</button></div>` : '';
-    return `<div class="sk-er" role="group" aria-label="${name}" data-skrow="${esc(s.id)}"><div class="sk-en"><b>${name}</b><small>${esc(SK_DESC[s.id] || (s.id.startsWith('sec.') ? (s.id.startsWith('sec.go.') ? 'Open that section' : 'Start a new entry there') : ''))}</small></div><div class="sk-ek">${chips}${act}</div><div class="sk-df">${custom ? `Default: ${def}${platOnly ? ` · set only for ${skPlatName(plat)}` : ''}` : ''}</div>${note}<div class="sk-rec" data-skrec="${esc(s.id)}"></div></div>`;
+    return `<div class="sk-er" role="group" aria-label="${name}" data-skrow="${esc(s.id)}"><div class="sk-en"><b>${name}</b><small>${esc(SK_DESC[s.id] || s.desc || (s.id.startsWith('sec.') ? (s.id.startsWith('sec.go.') ? 'Open that section' : 'Start a new entry there') : ''))}</small></div><div class="sk-ek">${chips}${act}</div><div class="sk-df">${custom ? `Default: ${def}${platOnly ? ` · set only for ${skPlatName(plat)}` : ''}` : ''}</div>${note}<div class="sk-rec" data-skrec="${esc(s.id)}"></div></div>`;
   };
   let h = '';
   for (const g of SK_CATS) { const rows = all.filter(s => skCat(s) === g && (!q || (skLabel(s) + ' ' + (SK_DESC[s.id] || '') + ' ' + skKeysOf(s).map(skText).join(' ')).toLowerCase().includes(q))); if (rows.length) h += `<h4 class="sk-g">${esc(g)}</h4>` + rows.map(row).join(''); }

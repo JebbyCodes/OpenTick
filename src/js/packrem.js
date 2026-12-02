@@ -260,7 +260,6 @@ function pkrMethods(packId, k) {
 }
 
 /* ---------- the person's screens ---------- */
-const pkrOffsets = [[0, 'At the time'], [60, '1 hour before'], [1440, '1 day before'], [2880, '2 days before'], [10080, '1 week before']];
 const pkrWhen = at => `${fmtDate(ymd(new Date(at)))} ${fmtTime(`${String(new Date(at).getHours()).padStart(2, '0')}:${String(new Date(at).getMinutes()).padStart(2, '0')}`)}`;
 function pkrEntryBlock(s, e) {
   if (!s.packId) return '';

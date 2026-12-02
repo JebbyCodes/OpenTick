@@ -34,7 +34,6 @@ function stScopeName(scope) {
   if (scope.startsWith('l:')) { const id = scope.slice(2); return id === 'inbox' ? 'Inbox' : S.lists.some(l => l.id === id) ? listLabel(id) : 'a removed list'; }
   return '';
 }
-const stKindsOn = f => !f.kinds.size ? null : f.kinds;
 // every counted row inside the filter: fn(day, kind, action, scope, hour (-1 = unknown), count, isFocusMinutes)
 function stEach(f, fn) {
   const sc = f.scope ? stScopeSet(f.scope, f.sub) : null, days = actDays();

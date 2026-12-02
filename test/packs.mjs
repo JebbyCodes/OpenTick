@@ -80,7 +80,7 @@ const rejects = async (p, re, what) => { try { await p; } catch (e) { assert.ok(
   assert.equal(p.tags.length, 6); assert.ok(p.tags.every(t => t === t.toLowerCase() && t.length <= 24)); assert.equal(p.sha, '', 'an upper-case hash is not a hash'); assert.equal(r.packs[1].sha, '');
   assert.equal(r.updated, '2026-11-19');
   for (const bad of [null, [], 'x', {}, { opentick: 'marketplace', format: 1, packs: [] }, { opentick: 'pack-index', packs: [] }, { opentick: 'pack-index', format: 0, packs: [] }]) assert.throws(() => A.pkIndexClean(bad), e => e.pk, 'not an index: ' + JSON.stringify(bad));
-  assert.throws(() => A.pkIndexClean({ opentick: 'pack-index', format: 2, packs: [] }), /update OpenTick/, 'a newer format is refused politely');
+  assert.equal(A.pkIndexClean({ opentick: 'pack-index', format: 2, packs: [] }).newer, true, '0.10: a newer format is read as far as it can be, and said so; it is not refused'); assert.equal(A.pkIndexClean({ opentick: 'pack-index', format: 1, packs: [] }).newer, false);
   assert.deepEqual(J(A.pkIndexClean({ opentick: 'pack-index', format: 1 }).packs), [], 'no packs is fine');
   // rows are shown as text
   const html = A.pkRowHtml({ ...r.packs[0], name: '<img src=x onerror=alert(1)>', author: '"><script>x</script>', description: '<b>hi</b>', tags: [], code: 'K7QM-3XRD' });
@@ -100,7 +100,7 @@ const rejects = async (p, re, what) => { try { await p; } catch (e) { assert.ok(
   { const [l, a] = fresh(); l.fail = 503; await rejects(a.pkIndex(), /answered 503/, '503'); }
   { const [l, a] = fresh(); l.indexText = '<html>not json'; await rejects(a.pkIndex(), /not a pack index/, 'not JSON'); }
   { const [l, a] = fresh(); l.indexText = JSON.stringify({ opentick: 'pack-index', format: 1, packs: [], pad: 'x'.repeat(2.1 * 1024 * 1024) }); await rejects(a.pkIndex(), /larger than a pack/, 'a huge index'); }
-  { const [l, a] = fresh(); l.index = { opentick: 'pack-index', format: 9, packs: [] }; await rejects(a.pkIndex(), /newer format/, 'newer format'); }
+  { const [l, a] = fresh(); l.index = { opentick: 'pack-index', format: 9, packs: [] }; assert.equal((await a.pkIndex()).newer, true, 'a library on a newer format still opens'); }
   { const [l, a] = fresh(); await a.pkIndex(); l.fail = 'offline'; assert.ok((await a.pkIndex()).packs.length, 'a copy that is still fresh keeps working offline'); }
 }
 
@@ -147,7 +147,7 @@ const rejects = async (p, re, what) => { try { await p; } catch (e) { assert.ok(
   const L = library(), A = makeApp({ fetch: L.fetch }), { S, els } = A, sp = L.rows.find(r => r.id === 'study-planner'), modal = () => els['#modal'] || (els['#modal'] = {});
   const click = (m, extra = {}) => modal().onclick({ target: { closest: s => (s === '[data-m]' ? { dataset: { m } } : null), classList: { contains: () => false } }, ...extra });
   A.packCodeOpen(sp.code.toLowerCase()); await flush(); await flush(); await flush();
-  const html = modal().innerHTML; assert.ok(html.includes('Study planner') && html.includes(sp.code) && html.includes('Add to OpenTick'), 'a code that is given is looked up and the pack is shown before anything is added: ' + html.slice(0, 200));
+  const html = modal().innerHTML; assert.ok(html.includes('Study planner') && html.includes(sp.code) && html.includes('data-m="ok"'), 'a code that is given is looked up and the pack is shown before anything is added: ' + html.slice(0, 200));
   assert.equal(S.csections.length, 0, 'nothing is added until you say so'); const wasCalls = L.calls.slice();
   assert.ok(wasCalls[0].endsWith('index.json') && wasCalls[1].endsWith('packs/study-planner.json'), wasCalls.join(' '));
   click('ok'); assert.equal(S.csections.length, 1); assert.equal(S.csections[0].packId, 'study-planner');
@@ -155,7 +155,7 @@ const rejects = async (p, re, what) => { try { await p; } catch (e) { assert.ok(
   A.packCodeOpen('ZZZZ-ZZZZ'); await flush(); await flush(); await flush();
   // a pasted code in "Paste a pack" is treated as a code, and pasted JSON as a pack
   const calls0 = L.calls.length; A.packOpenText('  ' + sp.code + ' '); await flush(); await flush(); await flush(); assert.ok(L.calls.length > calls0, 'a pasted code is looked up'); assert.ok(modal().innerHTML.includes('Study planner'));
-  const calls1 = L.calls.length; A.packOpenText(read('study-planner.json')); assert.equal(L.calls.length, calls1, 'pasted pack text is read here and goes nowhere'); assert.ok(modal().innerHTML.includes('Add to OpenTick'));
+  const calls1 = L.calls.length; A.packOpenText(read('study-planner.json')); assert.equal(L.calls.length, calls1, 'pasted pack text is read here and goes nowhere'); assert.ok(modal().innerHTML.includes('data-m="ok"'), 'the pack is shown, with its button');
   // the browser opens, lists the packs and a row opens a pack
   A.packLibraryOpen(); await flush(); await flush(); assert.ok(modal().innerHTML.includes('pkl-q'));
   assert.doesNotThrow(() => A.packLibraryOpen(), 'opening it twice is fine');

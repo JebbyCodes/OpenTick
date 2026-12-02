@@ -22,7 +22,7 @@ function pksNormalise(r) {
   if (!r || typeof r !== 'object') return null;
   const packId = typeof r.packId === 'string' && /^[a-z0-9-]{1,40}$/.test(r.packId) ? r.packId : ''; if (!packId) return null;
   const str = (v, n) => String(v == null ? '' : v).trim().slice(0, n), src = r.source && typeof r.source === 'object' ? r.source : {};
-  r.id = 'pk-' + packId; r.packId = packId; r.name = str(r.name, 60) || packId; r.version = str(r.version, 20);
+  r.id = 'pk-' + packId; r.packId = packId; r.name = str(r.name, 60) || packId; r.version = str(r.version, 20); r.author = str(r.author, 60);
   r.format = Number.isInteger(r.format) && r.format >= 1 && r.format < 100 ? r.format : 1;
   r.source = { kind: src.kind === 'library' ? 'library' : 'file', code: str(src.code, 20), sha256: /^[0-9a-f]{64}$/.test(src.sha256 || '') ? src.sha256 : '', size: Number.isFinite(src.size) && src.size >= 0 ? Math.round(src.size) : 0 };
   const t = v => (Number.isFinite(v) && v > 0 ? Math.round(v) : 0);
@@ -32,6 +32,9 @@ function pksNormalise(r) {
   r.sectionIds = [...new Set((Array.isArray(r.sectionIds) ? r.sectionIds : []).filter(x => typeof x === 'string' && x.length <= 60))].sort().slice(0, 60);
   r.themes = [...new Set((Array.isArray(r.themes) ? r.themes : []).map(x => str(x, 40)).filter(Boolean))].slice(0, 12);
   r.installedAt = Number.isFinite(r.installedAt) ? r.installedAt : 0; r.dev = str(r.dev, 60);
+  r.ext = pkxNorm(r.ext); if (!r.ext.length) delete r.ext; // the extra fields it adds to tasks and notes (packext.js)
+  r.btn = qbPackNorm(r.btn); if (!r.btn.length) delete r.btn; // the quick buttons it adds (qbtn.js)
+  r.ico = icoNorm(r.ico); if (!r.ico.length) delete r.ico; // the icon sets it carries (icopack.js)
   r.perms = pkpNormManifest(r.perms); if (!r.perms) delete r.perms; // what the pack asked for, kept so every device can show it (packperm.js)
   return r;
 }
@@ -71,7 +74,7 @@ function pksAdopt() {
 function pksRecordInstall(pack, made, src = {}) {
   const now = Date.now(), dev = actDev(), id = 'pk-' + pack.id, need = typeof packFormatNeeded === 'function' ? packFormatNeeded(pack) : 1;
   let r = S.packs.find(x => x.id === id);
-  const fresh = { packId: pack.id, name: pack.name, version: pack.version, format: need, source: { kind: src.kind === 'library' ? 'library' : 'file', code: src.code || '', sha256: src.sha256 || '', size: src.size || 0 }, themes: pack.themes.map(t => t.name), perms: pack.permissions || null };
+  const fresh = { packId: pack.id, name: pack.name, version: pack.version, author: pack.author || '', format: need, source: { kind: src.kind === 'library' ? 'library' : 'file', code: src.code || '', sha256: src.sha256 || '', size: src.size || 0 }, themes: pack.themes.map(t => t.name), perms: pack.permissions || null, ext: typeof pkxExt === 'function' ? pkxExt(pack) : [], btn: typeof qbPackExt === 'function' ? qbPackExt(pack) : [], ico: typeof icoPackExt === 'function' ? icoPackExt(pack) : [] };
   if (!r) { r = pksNormalise({ ...fresh, on: 'installed', onAt: now, rm: 0, ri: now, stateDev: dev, sectionIds: made.map(s => s.id), installedAt: now, dev }); S.packs.push(r); return r; }
   Object.assign(r, fresh, { sectionIds: [...r.sectionIds, ...made.map(s => s.id)], themes: [...r.themes, ...fresh.themes], on: 'installed', onAt: Math.max(now, r.onAt + 1), ri: Math.max(now, r.rm + 1, r.ri + 1), stateDev: dev });
   return pksNormalise(r); // (adding a pack on purpose also brings back one that was removed or switched off)
@@ -89,7 +92,7 @@ async function pksRemove(packId, deleteData) {
   let key = ''; if (deleteData) { try { key = (await snapSave(true, 'before-pack-delete')) || ''; } catch (e) { key = ''; } }
   pksSetState(packId, 'removed');
   if (typeof pkpRevokeAll === 'function' && pkpRevokeAll(packId)) pkAudit({ packId, op: 'revoke-all', ok: true, cap: '' }); // what it was allowed to do ends with it: adding it again asks again
-  if (deleteData) { const ids = new Set(pksSections(packId).map(s => s.id)); S.centries = S.centries.filter(e => !ids.has(e.sid)); S.csections = S.csections.filter(s => !ids.has(s.id)); if (ids.has(U.page)) U.page = 'tasks'; save(); flush(); }
+  if (deleteData) { if (typeof pkxPurge === 'function') pkxPurge(packId); if (typeof qbPurge === 'function') qbPurge(packId); if (typeof icoPurge === 'function') icoPurge(packId); const ids = new Set(pksSections(packId).map(s => s.id)); S.centries = S.centries.filter(e => !ids.has(e.sid)); S.csections = S.csections.filter(s => !ids.has(s.id)); if (ids.has(U.page)) U.page = 'tasks'; save(); flush(); }
   return key || true;
 }
 const pksNeedsNewer = r => r.format > (typeof PACK_FORMAT !== 'undefined' ? PACK_FORMAT : 1);
@@ -101,7 +104,7 @@ function pksSettingsHtml() {
     const secs = pksSections(r.packId), n = secs.reduce((t, s) => t + xsEntries(s).length, 0), here = r.dev && r.dev === actDev();
     const badge = r.state === 'installed' ? '' : `<span class="pks-b ${r.state}">${r.state === 'disabled' ? 'Switched off' : 'Removed'}</span>`;
     const note = [r.version ? 'v' + esc(r.version) : '', plural(secs.length, 'section'), plural(n, 'entry').replace('entrys', 'entries'), r.source.kind === 'library' && r.source.code ? 'library code ' + esc(r.source.code) : 'from a file', r.dev ? (here ? 'added on this device' : 'added on another of your devices') : ''].filter(Boolean).join(' · ');
-    const warn = pksNeedsNewer(r) ? `<small class="pks-w">${ic('alert', 12)} This pack needs a newer OpenTick than this one. Its sections and entries are kept exactly as they are and still sync; update OpenTick to use it.</small>` : '';
+    const warn = pksNeedsNewer(r) ? `<small class="pks-w">${ic('alert', 12)} This pack was made for a newer version of OpenTick, so some parts of it may not show here yet. Everything you added is kept and still syncs, and it keeps working as far as this version can. Updating OpenTick gives the full experience.</small>` : '';
     const stateNote = r.state === 'removed' ? `<small>Removed${r.stateAt ? ' on ' + esc(pksWhen(r.stateAt)) : ''}. ${secs.length ? 'Its sections and entries are still yours.' : 'It has no sections here.'}</small>` : '';
     const acts = r.state === 'removed' ? (secs.length ? `<button type="button" class="btn sm" data-m="pksre" data-id="${esc(r.packId)}">Add it back</button>` : '') + `<button type="button" class="btn sm" data-m="pksdrop" data-id="${esc(r.packId)}" title="Forget that this pack was removed (so it can be added again without asking)">Forget</button>`
       : `<button type="button" class="btn sm" data-m="${r.state === 'disabled' ? 'pksen' : 'pksdis'}" data-id="${esc(r.packId)}">${r.state === 'disabled' ? 'Switch on' : 'Switch off'}</button>` + (typeof pkpPermBtn === 'function' ? pkpPermBtn(r.packId) : '') + (typeof pkrSettingsBtn === 'function' ? pkrSettingsBtn(r.packId) : '') + `<button type="button" class="btn sm danger" data-m="pksrm" data-id="${esc(r.packId)}">Remove…</button>`;

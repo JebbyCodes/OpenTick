@@ -95,7 +95,6 @@ function kbMoveStep(b, t, step) {
 function kbWipOver(b, c, n) { return c.wip > 0 && !c.done && n > c.wip; }
 
 /* ---------- the page ---------- */
-function kbScopeLabel(sc) { const o = scopeOptions().find(x => x[0] === sc); return o ? o[1].replace(/^\S+ ·  */, '') : 'Everything'; }
 function kbCardHtml(b, t, ci, n) {
   const col = b.cols[ci], tags = (t.tags || []).map(g => (typeof tagChip === 'function' ? tagChip(g) : `<span class="tg">#${esc(g)}</span>`)).join('');
   const l = t.listId !== 'inbox' && S.lists.some(x => x.id === t.listId) ? listOf(t.listId) : null, home = !b.scope || b.scope.startsWith('tag:') || b.scope.startsWith('project:') ? l : null;

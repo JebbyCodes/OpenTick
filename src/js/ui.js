@@ -228,8 +228,6 @@ function densitySetting() {
     + `<label class="a11y-r tg"><span><b>Show the details panel only when a task is picked</b><small>Gives the main view the full width the rest of the time.</small></span><input type="checkbox" data-pf="ui.autoDetail"${u.autoDetail ? ' checked' : ''}></label>`;
 }
 // the page grid shows two rows of four; the rest sit behind "More" (the page you are on is always shown)
-const PG_MAX = 8;
-function pagesGrid() { return sectionsShown().map(([k, n, i]) => [k, n, i]); }
 const pagesMoreBtn = () => '';
 // one button of the grid or the tab bar: a section or a pinned view (where = 'side' or 'bar')
 function navButtonHtml(key, where) {
@@ -316,7 +314,7 @@ function uiNavDrop(el) {
 
 /* ---------- command palette (Ctrl+Shift+P), shortcut help (?), compact density, print ---------- */
 function uiCompact(on) { const u = S.settings.ui; u.density = (on == null ? u.density !== 'compact' : on) ? 'compact' : 'roomy'; u.compact = u.density === 'compact'; save(); uiApply(); }
-function paletteItems(q) {
+function paletteItems(q, all) {
   const go = (label, hint, run) => ({ label, hint, run });
   const out = [
     ...PAGES.map(([k, n]) => go('Go to ' + n, 'View', () => { U.page = k; U.sel = null; render(); })),
@@ -339,6 +337,7 @@ function paletteItems(q) {
     go('Timeline: print / save as PDF', 'Timeline', () => { U.page = 'gantt'; render(); setTimeout(gtPrint, 100); }), go('Timeline: export…', 'Timeline', () => { U.page = 'gantt'; render(); openGtExport(); }),
     ...themeList().map(t => go('Theme: ' + t[1], 'Theme', () => { S.settings.theme = t[0]; applyTheme(); save(); })),
   ];
+  if (all === true) return out; // every command, unfiltered (a quick button runs one by its name: qbtn.js)
   q = q.toLowerCase().trim();
   const hit = out.filter(i => !q || i.label.toLowerCase().includes(q));
   const tpls = q.length > 0 ? S.templates.filter(x => (x.name + ' ' + x.tags.join(' ')).toLowerCase().includes(q)).slice(0, 6).map(x => go('Use template: ' + (x.name || 'Untitled'), 'Template', () => tplFill(x.id))) : [];

@@ -41,7 +41,6 @@ Vault.committed = !!Vault.cfg;
 Vault.locked = !!(Vault.cfg && Vault.cfg.scopes.local && vHasBlob()); // the data on this device is encrypted: nothing can be read until the key is back
 const vaultOn = () => !!Vault.cfg;
 const vaultScope = name => !!(Vault.cfg && Vault.cfg.scopes && Vault.cfg.scopes[name]);
-const vaultReady = () => !Vault.locked;
 const vaultHeader = () => Vault.cfg && { id: Vault.cfg.id, v: 1, hv: Vault.cfg.hv || 1, kdf: Vault.cfg.kdf, p: Vault.cfg.p, r: Vault.cfg.r || null };
 function vaultSaveCfg() { try { localStorage.setItem(VAULT_CFG, JSON.stringify(Vault.cfg)); Vault.committed = true; } catch (e) { throw vErr('storage', 'Could not save the encryption settings: storage is full'); } }
 // a data set with nothing in it, shown (never saved) while the vault is locked
@@ -79,7 +78,6 @@ function vRecoveryParse(text) {
   for (const c of s) { acc = (acc << 5) | V32.indexOf(c); bits += 5; if (bits >= 8) { out.push((acc >> (bits - 8)) & 255); bits -= 8; acc &= (1 << bits) - 1; } }
   return Uint8Array.from(out);
 }
-const vRecoveryOk = text => !!vRecoveryParse(text);
 
 /* ---------- a vault's header: the wrapped data key + how to unwrap it. Safe to store anywhere (it is useless without the passphrase). ---------- */
 function vHeaderCheck(h) {
@@ -225,11 +223,6 @@ const vRememberPut = async key => { try { await idb('readwrite', s => s.put({ id
 const vRememberGet = async () => { try { const r = await idb('readonly', s => s.get(VAULT_MEM)); return r && Vault.cfg && r.id === Vault.cfg.id ? r.key : null; } catch (e) { return null; } };
 const vRememberDel = async () => { try { await idb('readwrite', s => s.delete(VAULT_MEM)); } catch (e) { /* nothing was kept */ } };
 // a key that is only good if it really opens something: try it against the stored data
-async function vTryKey(key) {
-  if (!Vault.cfg || !key) return false;
-  try { if (Vault.locked) { Vault.keys.set(Vault.cfg.id, key); await vOpen(JSON.parse(localStorage.getItem(VAULT_ENC)), 'local', key); } return true; }
-  catch (e) { Vault.keys.delete(Vault.cfg.id); return false; }
-}
 /* ---------- other windows (the desktop mini-widgets) get the key from the main window, so nobody types it twice ---------- */
 let vChanObj;
 function vChan() { try { if (vChanObj === undefined) vChanObj = typeof BroadcastChannel === 'function' ? new BroadcastChannel('opentick-vault') : null; } catch (e) { vChanObj = null; } return vChanObj; }

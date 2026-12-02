@@ -34,7 +34,10 @@ function fmtDate(s) {
   if (diff === 1) return 'Tomorrow';
   if (diff === -1) return 'Yesterday';
   if (diff > 1 && diff < 7) return DAYS[d.getDay()];
-  return `${MONTHS[d.getMonth()].slice(0, 3)} ${d.getDate()}` + (d.getFullYear() !== new Date().getFullYear() ? `, ${d.getFullYear()}` : '');
+  const fm = typeof S !== 'undefined' && S && S.settings && S.settings.dateFmt, yr = d.getFullYear() !== new Date().getFullYear();
+  if (fm === 'iso') return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  if (fm === 'dmy') return `${d.getDate()} ${MONTHS[d.getMonth()].slice(0, 3)}` + (yr ? ` ${d.getFullYear()}` : '');
+  return `${MONTHS[d.getMonth()].slice(0, 3)} ${d.getDate()}` + (yr ? `, ${d.getFullYear()}` : '');
 }
 /* A repeating task is one record whose `due` moves forward. Two optional extras belong to it:
      task.until  'YYYY-MM-DD'  the last day it may happen on (after it, finishing the task finishes it for good)
@@ -232,6 +235,7 @@ const PREF_DEF = {
   a11y: { contrast: false, bold: false, dys: false, spacing: 'normal', links: false, nocol: false, gray: false, cursor: 'normal', tap: false, focus: false, labels: false, notrans: false, toast: 3, tactile: false },
   svc: { on: true, tray: true, autostart: false, persist: true, keep: true },
   tips: { on: true },
+  look: { ui: 'default', uiName: '', text: 'same', textName: '', code: 'default', codeName: '', lh: 100, snip: [] }, // fonts, line spacing and CSS snippets (looks.js)
   eink: { mode: 'auto', pager: true },
   watch: { mode: 'auto', shape: 'auto' }, // the smartwatch layout (watch.js)
   cd: { sort: 'soon', show: 'upcoming', list: '', project: '', tag: '' },
@@ -260,8 +264,8 @@ function migrate(r) {
   r.prefs = prefClean(r.prefs);
   if (typeof pkMigrate === 'function') pkMigrate(r);
   if (typeof skMigrate === 'function') skMigrate(r);
-  r.tasks.forEach(t => { if (t.contactIds != null) t.contactIds = ctIds(t.contactIds); });
-  r.notes.forEach(n => { if (n.contactIds != null) n.contactIds = ctIds(n.contactIds); });
+  r.tasks.forEach(t => { if (t.contactIds != null) t.contactIds = ctIds(t.contactIds); if (t.pf != null) { const c = pkxCleanPf(t.pf); if (c) t.pf = c; else delete t.pf; } }); // (pf: the values of the fields a pack added: packext.js)
+  r.notes.forEach(n => { if (n.contactIds != null) n.contactIds = ctIds(n.contactIds); if (n.pf != null) { const c = pkxCleanPf(n.pf); if (c) n.pf = c; else delete n.pf; } });
   migrateClasses(r);
   r.school.forEach(x => { if (x.k === 'subject' && x.contactIds != null) x.contactIds = ctIds(x.contactIds); });
   ctMigrateTeachers(r); // every teacher of the Classes timetable is also a contact (contacts.js)
@@ -270,11 +274,15 @@ function migrate(r) {
   r.settings = { theme: DEFAULT_THEME, sort: 'manual', group: 'none', weekStart: localWeekStart(), ...(r.settings || {}) };
   // 'auto' used to be the default; the default is now Gruvbox Dark (an explicit light/dark choice is kept)
   if (r.settings.themeV !== 2) { if (r.settings.theme === 'auto') r.settings.theme = DEFAULT_THEME; r.settings.themeV = 2; }
-  r.settings.customThemes = Array.isArray(r.settings.customThemes) ? r.settings.customThemes.filter(c => c && c.id && typeof c.css === 'string') : [];
+  r.settings.customThemes = Array.isArray(r.settings.customThemes) ? r.settings.customThemes.filter(c => c && c.id && typeof c.css === 'string').map(c => { const o = themeOptClean(c.opts); if (o.length) c.opts = o; else delete c.opts; return c; }) : [];
+  r.settings.themeOpts = themeOptsNorm(r.settings.themeOpts); // the value of each option of a theme (looks.js)
   if (!THEMES.some(t => t[0] === r.settings.theme) && !r.settings.customThemes.some(c => c.id === r.settings.theme)) r.settings.theme = DEFAULT_THEME;
   r.settings.gantt = { scale: 'week', mode: 'both', zoom: 1, nameW: 290, cols: ['plan', 'actual'], hatch: true, progress: true, tray: true, trayW: 220, lanes: true, ...(r.settings.gantt || {}) };
   // layout is per device: panel widths, which panels are hidden, folded sidebar sections, sidebar views
   for (const k of Object.keys(PREF_DEF)) r.settings[k] = { ...PREF_DEF[k], ...(r.settings[k] && typeof r.settings[k] === 'object' ? r.settings[k] : {}) };
+  r.settings.look = lookNorm(r.settings.look);
+  r.settings.iconSet = icoSetNorm(r.settings.iconSet); // the chosen icon set of an icon pack (icopack.js)
+  r.settings.qb = qbNorm(r.settings.qb); r.settings.qbPos = qbPosNorm(r.settings.qbPos); // the quick buttons (qbtn.js); where free ones were left is this device's own
   r.settings.ui = { sideW: 300, detailW: 380, side: true, detail: true, trayW: 236, tray: true, fold: {}, hidePages: [], pageOrder: [], scale: 1, schoolOpen: false, density: 'roomy', autoDetail: true, pins: [], navOrder: [], ...(r.settings.ui || {}) };
   // pinned views (pins.js): short keys, kept in order, each once; anything else is dropped. A layout choice, so per device and never synced.
   r.settings.ui.pins = Array.isArray(r.settings.ui.pins) ? [...new Set(r.settings.ui.pins.filter(k => typeof k === 'string' && /^(page:[a-z]{2,12}|cal:[a-z0-9]{2,8}|school(:[a-z]{2,8})?)$/.test(k)))].slice(0, 10) : [];
@@ -297,10 +305,15 @@ function migrate(r) {
   { const c = r.settings.sound.custom; r.settings.sound.custom = c && typeof c === 'object' && typeof c.name === 'string' && c.name ? { name: c.name.slice(0, 120), type: String(c.type || '').slice(0, 60), size: Math.max(0, +c.size || 0), at: +c.at || 0 } : null; } // the chosen reminder sound: a name and a size here, the audio itself only in this device's IndexedDB (csound.js)
   { const u = r.settings.upd && typeof r.settings.upd === 'object' ? r.settings.upd : {}, ver = v => (typeof v === 'string' && /^[0-9A-Za-z.+-]{1,30}$/.test(v) ? v : ''); // the update check (update.js): off unless the person turned it on
     r.settings.upd = { auto: u.auto === true, last: Number.isFinite(+u.last) && +u.last > 0 ? +u.last : 0, ok: u.ok === true, seen: ver(u.seen), found: ver(u.found) }; }
+  r.settings.pkUpd = pkuNorm(r.settings.pkUpd); // pack update checks: off unless the person turned them on (packupd.js), this device only
   { const w = r.settings.watch && typeof r.settings.watch === 'object' ? r.settings.watch : {}; r.settings.watch = { mode: ['auto', 'on', 'off'].includes(w.mode) ? w.mode : 'auto', shape: ['auto', 'round', 'square'].includes(w.shape) ? w.shape : 'auto' }; }
   if (r.settings.banners == null) r.settings.banners = true;
-  r.settings.notes = { view: 'auto', scope: '', group: false, ...(r.settings.notes || {}) };
-  r.settings.pomo = { focus: 25, short: 5, long: 15, faceDown: false, ...(r.settings.pomo || {}) };
+  r.settings.notes = { view: 'auto', scope: '', group: false, undoBtns: true, undoDepth: 200, autoList: true, spell: true, ...(r.settings.notes || {}) };
+  r.settings.notes.autoList = r.settings.notes.autoList !== false; r.settings.notes.spell = r.settings.notes.spell !== false; // (continue lists on Enter, check spelling: undo.js)
+  r.settings.notes.undoBtns = r.settings.notes.undoBtns !== false; r.settings.notes.undoDepth = [50, 200, 500, 1000].includes(r.settings.notes.undoDepth) ? r.settings.notes.undoDepth : 200; // (undo.js)
+  r.settings.pomo = { focus: 25, short: 5, long: 15, rounds: 4, auto: 'off', faceDown: false, ...(r.settings.pomo || {}) };
+  r.settings.pomo.rounds = Number.isInteger(r.settings.pomo.rounds) && r.settings.pomo.rounds >= 2 && r.settings.pomo.rounds <= 8 ? r.settings.pomo.rounds : 4; r.settings.pomo.auto = ['off', 'break', 'all'].includes(r.settings.pomo.auto) ? r.settings.pomo.auto : 'off'; // (a long break after this many focus sessions in a day; starting the next period by itself)
+  r.settings.dateFmt = ['mdy', 'dmy', 'iso'].includes(r.settings.dateFmt) ? r.settings.dateFmt : 'mdy'; // how fmtDate writes a date that is not today, tomorrow or this week
   return r;
 }
 function seed() {
@@ -350,9 +363,9 @@ function load() {
 //   shortcuts  custom keyboard shortcuts: { id 'sc-<action>', keys, … }                                                                       (keys.js)
 // A collection whose records must not be merged by "newest wins" registers its own rule in COLL_MERGE (see mergeData): permissions, for example, never
 // widen when two devices disagree.
-const COLL_PK = ['packs', 'pkperms', 'pkact', 'pkrem', 'shortcuts'];
 //   prefs      the user's preferences that follow them between devices: { id 'pf-<key>', key, value } (see "preferences" below; the rest of S.settings is about THIS device)
 //   acts       the Statistics tally, one record per device per day: { id 'ac-<device>-<day>', dev, day, k { 'task.done|<list id>|14': 3 } } (see "activity tally")
+const COLL_PK = ['packs', 'pkperms', 'pkact', 'pkrem', 'shortcuts'];
 const COLL = ['tasks', 'lists', 'habits', 'tags', 'slots', 'notes', 'projects', 'school', 'templates', 'countdowns', 'zones', 'boards', 'contacts', 'csections', 'centries', ...COLL_PK, 'acts', 'prefs'];
 const COLL_MERGE = {}; // collection -> (x, y, winner) => merged record, for records that need more than "newest wins"
 
@@ -367,7 +380,7 @@ const COLL_MERGE = {}; // collection -> (x, y, winner) => merged record, for rec
    One record per top-level key; two devices that change the SAME key at once keep the newer change (the other sub-keys of that key go with it). A key still at
    its factory value has no record until somebody changes it, so a new device never overwrites what you chose elsewhere with its defaults. */
 const PREF_SYNC = {
-  theme: null, customThemes: null, sort: null, group: null, weekStart: null,
+  theme: null, customThemes: null, themeOpts: null, look: null, iconSet: null, dateFmt: null, qb: null, sort: null, group: null, weekStart: null,
   tasks: null, quiet: null, digest: null, tips: null, keys: null, clock: null, tz: null,
   a11y: { not: ['tactile'] }, pomo: { not: ['faceDown'] }, gantt: { not: ['zoom', 'nameW', 'trayW'] },
   tt: { only: ['from', 'to', 'auto', 'weekends', 'fit', 'classes'] }, notes: { only: ['group'] },

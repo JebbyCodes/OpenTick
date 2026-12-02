@@ -1,0 +1,55 @@
+/* A pack's own look (packui.js). The pack picks a few tokens (accent, corner, density, surface, font, size); OpenTick draws all of it from the chosen theme's colours,
+   so text stays readable in every theme and nothing a pack says can hide or move the controls. */
+.xs-body{--lk:var(--acc);--lk-r:14px;--lk-pad:12px;--lk-gap:12px;--lk-fs:1}
+.xs-body[data-lk-r=none]{--lk-r:2px}.xs-body[data-lk-r=sm]{--lk-r:7px}.xs-body[data-lk-r=md]{--lk-r:12px}.xs-body[data-lk-r=lg]{--lk-r:18px}.xs-body[data-lk-r=pill]{--lk-r:26px}
+.xs-body[data-lk-d=compact]{--lk-pad:8px;--lk-gap:7px}.xs-body[data-lk-d=roomy]{--lk-pad:17px;--lk-gap:18px}
+.xs-body[data-lk-w=sm]{--lk-fs:.92}.xs-body[data-lk-w=lg]{--lk-fs:1.12}
+.xs-body[data-lk-w]{font-size:calc(1rem * var(--lk-fs))}
+.xs-body[data-lk-f=serif]{font-family:Georgia,"Iowan Old Style","Palatino Linotype",serif}
+.xs-body[data-lk-f=mono]{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.xs-body[data-lk-f=rounded]{font-family:ui-rounded,"SF Pro Rounded","Nunito","Varela Round",system-ui,sans-serif}
+/* cards and rows follow the pack's tokens */
+.xs-body[data-lk] .xs-card,.xs-body[data-lk] .xs-row,.xs-body[data-lk] .xs-tw{border-radius:var(--lk-r)}
+.xs-body[data-lk] .xs-card{padding:var(--lk-pad) var(--lk-pad) var(--lk-pad) calc(var(--lk-pad) + 3px);gap:calc(var(--lk-pad) * .65)}
+.xs-body[data-lk] .xs-grid,.xs-body[data-lk] .xs-list{gap:var(--lk-gap)}
+.xs-body[data-lk-s=flat] .xs-card{border-color:transparent;background:color-mix(in srgb,var(--lk) 6%,var(--side))}
+.xs-body[data-lk-s=soft] .xs-card,.xs-body[data-lk-s=soft] .lk-tile{box-shadow:0 1px 2px color-mix(in srgb,var(--text) 10%,transparent),0 6px 16px -8px color-mix(in srgb,var(--text) 22%,transparent)}
+.xs-body[data-lk-s=outline] .xs-card,.xs-body[data-lk-s=outline] .lk-tile{background:transparent;border:2px solid color-mix(in srgb,var(--lk) 45%,var(--line))}
+.xs-body[data-lk-s=glass] .xs-card,.xs-body[data-lk-s=glass] .lk-tile{background:color-mix(in srgb,var(--side) 62%,transparent);backdrop-filter:blur(10px) saturate(1.2);-webkit-backdrop-filter:blur(10px) saturate(1.2);border-color:color-mix(in srgb,var(--text) 14%,transparent)}
+.lk-card::before{background:var(--lk-ac,var(--c))}
+.lk-card[draggable]{cursor:grab}.lk-card[draggable]:active{cursor:grabbing}
+.lk-sub{display:block;font-weight:400;font-size:.86em;color:var(--muted);overflow-wrap:anywhere}
+.lk-badge,.lk-stars{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.lk-meter{display:block;width:100%}.lk-meter>i{background:var(--lk-ac,var(--lk))}
+.lk-foot{margin:0;font-size:.86em;color:var(--muted);overflow-wrap:anywhere}
+/* the header and the summary tiles */
+.lk-head{display:flex;align-items:center;gap:12px;padding:14px 16px;margin:0 0 14px;border:1px solid var(--line);border-radius:var(--lk-r);background:var(--side);min-width:0}
+.lk-head>svg,.lk-head>.emo{flex:none;color:var(--lk)}.lk-head b{display:block;font-size:1.15em;font-weight:700;overflow-wrap:anywhere}.lk-head small{display:block;margin-top:2px;color:var(--muted);overflow-wrap:anywhere}
+.xs-body[data-lk-b=tint] .lk-head{background:color-mix(in srgb,var(--lk) 13%,var(--side));border-color:color-mix(in srgb,var(--lk) 30%,var(--line))}
+.xs-body[data-lk-b=gradient] .lk-head{background:linear-gradient(135deg,color-mix(in srgb,var(--lk) 26%,var(--side)),color-mix(in srgb,var(--lk) 4%,var(--side)));border-color:color-mix(in srgb,var(--lk) 30%,var(--line))}
+.xs-body[data-lk-b=stripe] .lk-head{border-left:5px solid var(--lk)}
+.lk-sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:10px;margin:0 0 14px}
+.lk-tile{padding:10px 12px;border-radius:var(--lk-r);background:color-mix(in srgb,var(--lk) 8%,var(--side));border:1px solid color-mix(in srgb,var(--lk) 24%,var(--line));min-width:0}
+.lk-tile b{display:block;font-size:1.5em;line-height:1.2;font-weight:700;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.lk-tile small{display:block;color:var(--muted);font-size:.82em;margin-top:2px;overflow-wrap:anywhere}
+/* the board */
+.lk-board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(232px,1fr);gap:var(--lk-gap);align-items:start;overflow-x:auto;padding-bottom:10px;scroll-snap-type:x proximity}
+.lk-col{min-width:0;scroll-snap-align:start;padding:10px;border:1px solid var(--line);border-radius:var(--lk-r);background:color-mix(in srgb,var(--lk) 5%,var(--bg))}
+.lk-col.over{outline:2px dashed var(--lk);outline-offset:-3px}
+.lk-ch{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 2px 10px;font-size:.78em;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+.lk-cards{display:flex;flex-direction:column;gap:calc(var(--lk-gap) * .7);min-height:40px}
+.lk-none{margin:0;padding:12px;text-align:center;font-size:.85em;color:var(--muted);border:1px dashed var(--line);border-radius:calc(var(--lk-r) * .7)}
+.lk-mv{display:flex;justify-content:flex-end;gap:4px}
+@media(max-width:700px){.lk-board{grid-auto-columns:minmax(78vw,1fr)}.lk-sum{grid-template-columns:repeat(2,1fr)}}
+
+/* the fields a pack adds to a task or a note (packext.js) */
+.pkx{margin:8px 0;padding:6px 12px;border:1px solid var(--line);border-radius:12px;background:var(--side);min-width:0}
+.pkx>summary{display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px;min-height:28px}.pkx>summary b{font-weight:600}.pkx>summary small{margin-left:auto;color:var(--muted);font-size:11.5px}
+.pkx-f{padding:6px 0 8px;gap:10px}
+.pkx-c{display:inline-flex;align-items:center;gap:3px;padding:0 7px;border-radius:99px;font-size:11.5px;background:var(--hover);border:1px solid var(--line);color:var(--text);white-space:nowrap}
+/* bundles (0.10): the screen where each pack of a bundle is ticked or left out */
+.bn-list{display:flex;flex-direction:column;gap:6px;margin:12px 0}
+.bn-p{display:flex;align-items:flex-start;gap:10px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--side);cursor:pointer;min-width:0}
+.bn-p.bad{cursor:default;opacity:.8;border-style:dashed}
+.bn-p input{flex:none;margin-top:3px}
+.bn-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.bn-t b{font-weight:600;overflow-wrap:anywhere}.bn-t em{font-style:normal;color:var(--muted);font-size:12px}.bn-t small{color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.bn-opt{background:var(--hover);color:var(--muted)}

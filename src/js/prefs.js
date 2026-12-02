@@ -12,6 +12,10 @@ function prefApplied(path) {
   if (path === 'bridge.on' && typeof bridgeNative === 'function') bridgeNative(); // register (or remove) the opentick:// scheme with the system
   if (path.startsWith('ui.')) { uiApply(); if (path === 'ui.density' || path === 'ui.autoDetail') { S.settings.ui.compact = S.settings.ui.density === 'compact'; renderDetail(); } }
   else if (path.startsWith('a11y.')) { a11yApply(); if (path === 'a11y.tactile' && S.settings.a11y.tactile && typeof tactile === 'function') { if (!tactile('done')) toast('This device cannot vibrate from a web page, so there is nothing to feel here.'); } }
+  else if (path.startsWith('notes.')) { if (typeof undoApply === 'function') undoApply(); }
+  else if (path === 'dateFmt') render();
+  else if (path === 'iconSet') { if (typeof icoChanged === 'function') icoChanged(); }
+  else if (path.startsWith('look.')) { lookApply(); if (/^look\.(ui|text|code)$/.test(path)) lookRefresh(); }
   else if (path.startsWith('eink.')) { motionApply(); a11yApply(); }
   else if (path.startsWith('watch.')) watchApply();
   else if (path.startsWith('keys.')) skHintsRefresh();
@@ -129,11 +133,12 @@ function prefTabShow(m, tapped) {
 /* search: every setting is an entry (its label, the small print under it and its section's name and keywords); a result switches to the
    section and flashes the setting. The entries are read from the page each time, so they always match what is there. */
 const SET_ALIAS = {
-  general: 'start screen home week monday sunday clock time 24-hour banners sidebar views default list priority reminder tasks pin pinned views shortcuts layout sections order',
-  appearance: 'theme dark light colours colors font size zoom scale density spacing animation motion background effects e-ink eink smartwatch watch wear os round square wrist',
+  general: 'start screen home week monday sunday clock time 24-hour date format style day month iso spelling spellcheck autocorrect list continue enter banners sidebar views default list priority reminder tasks pin pinned views shortcuts layout sections order undo redo writing history steps buttons ctrl z',
+  appearance: 'icons icon set icon pack theme dark light colours colors font fonts typeface line spacing css snippet snippets options size zoom scale density spacing animation motion background effects e-ink eink smartwatch watch wear os round square wrist',
   notifications: 'reminders alerts notify notifications push banner',
   access: 'accessibility contrast reduce motion large text tap targets screen reader dyslexia tactile haptic vibration vibrate feedback buzz touch',
-  sound: 'sound volume vibrate haptic focus pomodoro timer break chime custom notification sound ringtone reminder tone audio file mp3',
+  sound: 'sound volume vibrate haptic focus pomodoro timer break long break sessions rounds automatic auto start next chime custom notification sound ringtone reminder tone audio file mp3',
+  buttons: 'quick buttons floating button add task fab plus sticky free drag move corner position shortcut key custom action command timer note entry section pack',
   keys: 'keyboard shortcuts keys hotkeys hints key caps',
   data: 'history statistics stats activity log changes heatmap data sync backup export import encryption vault passphrase delete wipe webdav git s3 restore snapshot',
   widgets: 'widgets home screen android floating window',

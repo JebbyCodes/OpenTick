@@ -14,7 +14,6 @@
    Nothing here touches the data, so nothing about sync or encryption changes: the list lives in the settings, which are sealed with the rest
    of the data when device encryption is on and are never part of the sync file. */
 const PIN_MAX = 10;
-const PIN_RE = /^(page:[a-z]{2,12}|cal:[a-z0-9]{2,8}|school(:[a-z]{2,8})?)$/;
 const PIN = { press: null, timer: 0, fired: false };
 const pinList = () => { const u = S.settings.ui; return Array.isArray(u.pins) ? u.pins : (u.pins = []); };
 const pinTouch = () => typeof ctxTouch === 'function' && ctxTouch();

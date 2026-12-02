@@ -67,7 +67,7 @@ wait(3000); await P(A).remove('reading-demo', false); A.flush();
 const yes = await P(A).ask(pack, true); assert.equal(yes.yes, true); assert.ok(/removed/.test(yes.html) && yes.html.includes('Reading demo'), 'installing a pack that was removed asks first: ' + yes.html.slice(0, 120));
 const no = await P(A).ask(pack, false); assert.equal(no.yes, false, 'and the answer no leaves it removed'); assert.equal(A.S.packs[0].state, 'removed');
 const before = A.S.csections.length; wait(2000); A.packInstall(pack, { kind: 'file' }); A.flush(); assert.equal(A.S.packs[0].state, 'installed', 'installing it on purpose brings it back'); assert.equal(A.S.packs.length, 1);
-assert.equal(A.S.csections.length, before + 1, '(as it always did, a second install makes a second copy of the sections; removing and switching are about the pack)');
+assert.equal(A.S.csections.length, before, '(0.10: adding a pack that is already here updates it in place: no second copy of its sections; removing and switching are about the pack)');
 
 /* ---- 7. concurrent changes converge on every device, in any order ---- */
 await sync(A, B, A); wait(4000);
@@ -97,7 +97,7 @@ await sync(F, G, F); assert.equal(F.S.packs.filter(r => r.packId === 'old-pack')
 
 /* ---- 10. a pack that needs a newer format is kept untouched and says so ---- */
 const H = dev('F10'); H.S.packs.push({ id: 'pk-future', packId: 'future', name: 'Future pack', version: '9.0.0', format: 99 - 1, source: { kind: 'file' }, on: 'installed', onAt: 5, rm: 0, ri: 5, sectionIds: [], themes: [], installedAt: 5, dev: 'x' }); H.flush();
-assert.equal(P(H).needsNewer(0), true); const html = P(H).html(); assert.ok(/needs a newer OpenTick/.test(html) && html.includes('Future pack'), 'the settings list says so'); assert.equal(H.S.packs[0].version, '9.0.0', 'and keeps the record as it was');
+assert.equal(P(H).needsNewer(0), true); const html = P(H).html(); assert.ok(/made for a newer version of OpenTick/.test(html) && html.includes('Future pack'), 'the settings list says so'); assert.equal(H.S.packs[0].version, '9.0.0', 'and keeps the record as it was');
 // invalid records are dropped when loaded
 H.S.packs.push({ id: 'pk-', packId: '', name: 'bad' }, { id: 'x', packId: 'Bad Id!' }); H.__run('migrate(S)'); assert.equal(H.S.packs.length, 1, 'records that are not packs are dropped');
 

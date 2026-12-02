@@ -32,7 +32,6 @@ function widgetTasks(limit = 12) {
 const widgetCount = () => S.tasks.filter(t => !t.deleted && !t.log && t.status === 'open' && t.due && t.due <= todayStr()).length;
 /* what the Android widgets show besides tasks. Each piece is small, and a failure in one leaves the others working. */
 const wgSafe = (fn, d) => { try { return fn(); } catch (e) { return d; } };
-const wgOpen = ids => S.tasks.filter(t => !t.deleted && !t.log && t.status === 'open' && ids.has(t.listId));
 function wgLists() { const td = todayStr(); return S.lists.slice(0, 9).map(l => { const ts = S.tasks.filter(t => !t.deleted && !t.log && t.status === 'open' && t.listId === l.id); return { id: l.id, n: l.name, c: cssHex(l.color, '#4772fa'), o: ts.length, l: ts.filter(t => t.due && t.due < td).length }; }); }
 function wgProjects() { const td = todayStr(); return S.projects.slice(0, 5).map(p => { const st = homeStats(scopeTasks('project:' + p.id)); return { id: p.id, n: p.name, c: cssHex(p.color, '#4772fa'), pct: st.pct, o: st.open, l: st.late }; }); }
 function wgNotes() { return [...S.notes].filter(n => !n.deleted).sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || b.updated - a.updated).slice(0, 6).map(n => ({ id: n.id, t: noteTitle(n), s: noteSnippet(n).slice(0, 90), pin: !!n.pinned })); }

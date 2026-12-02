@@ -17,7 +17,6 @@
    encryption protects behaves exactly as in the full app. Notifications are the app's own as well; a watch that mirrors its phone's
    notifications shows those too (see docs/WATCHES.md). */
 const WATCH_UA = /\b(Wear ?OS|Pixel Watch|Galaxy Watch|SM-R\d{3}|TicWatch|Fossil Gen|Tizen[^)]*Watch)\b/i;
-const WATCH_MODES = ['auto', 'on', 'off'], WATCH_SHAPES = ['auto', 'round', 'square'];
 const WATCH_PAGES = [['now', 'Now'], ['tasks', 'Tasks'], ['next', 'Next'], ['habits', 'Habits'], ['focus', 'Focus'], ['more', 'More']];
 const WT = { page: 'now', add: false, x: 0, y: 0, t: 0, timer: 0 };
 const watchCfg = () => { const s = S.settings; return s.watch && typeof s.watch === 'object' ? s.watch : (s.watch = { mode: 'auto', shape: 'auto' }); };

@@ -148,4 +148,3 @@ function taskRefInsert(ta) {
   });
 }
 // the cheat sheet for the help page and the "copy" button
-const TP_HELP = `![[task:ID]]  a live card of a task (on its own line)\n![[task:ID@2026-10-14]]  one occurrence of a repeating task\n{{task:ID.due}}  one property inside a sentence\n{{task:"Pay rent".priority}}  by title instead of id\nProperties: ${TP_PROPS.map(p => p[0]).join(', ')}`;

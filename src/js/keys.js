@@ -38,7 +38,6 @@ function skToday() {
 
 // [id, keys, label, group, when, run, legacy]. repeat: ms = holding the key keeps going, at most once every so many ms (moving through tasks or weeks);
 // without it a held key does its job once (see skHeldGuard below)
-const SK_GROUPS = ['Go to', 'Create', 'Search & commands', 'Tasks', 'Calendar & timetable', 'Focus timer', 'Panels', 'Editing', 'This window'];
 const SK = [
   ...Array.from({ length: 9 }, (_, i) => ({ id: 'go' + (i + 1), keys: [String(i + 1)], label: () => { const n = skNavLabel(i); return n ? 'Go to ' + n : 'Go to button ' + (i + 1); }, group: 'Go to', run: () => skPageGo(i), when: () => !!skNav(i) })),
   { id: 'viewnext', keys: ['v'], label: 'Next view in this section (List, Board, Matrix …)', group: 'Go to', run: () => skCycleView(1), when: () => { const s = secOf(U.page); return !!s && viewsOf(s).length > 1; } },
@@ -71,6 +70,8 @@ const SK = [
   { id: 'italic', keys: ['Mod+I'], label: 'Italic (in notes)', group: 'Editing', legacy: true },
   { id: 'link', keys: ['Mod+K'], label: 'Link (in notes)', group: 'Editing', legacy: true, alsoText: true },
   { id: 'indent', keys: ['Tab', 'Shift+Tab'], label: 'Indent or outdent a list item (in notes)', group: 'Editing', legacy: true },
+  { id: 'undo', keys: ['Mod+Z'], label: 'Undo (in a text box)', group: 'Editing', legacy: true },
+  { id: 'redo', keys: ['Mod+Shift+Z', 'Mod+Y'], label: 'Redo (in a text box)', group: 'Editing', legacy: true },
   { id: 'help', keys: ['?'], label: 'Show this list of shortcuts', group: 'This window', run: () => openShortcuts() },
   // more places to go and things to make; no key until the person chooses one (Settings → Keyboard)
   ...[['gotasks', 'tasks', 'Tasks'], ['gonotes', 'notes', 'Notes'], ['gocal', 'calendar', 'Calendar'], ['gohabits', 'habits', 'Habits'], ['goprojects', 'home', 'Projects'], ['gocontacts', 'contacts', 'Contacts'], ['gostats', 'stats', 'Statistics']].map(([id, sec, name]) => ({ id, keys: [], label: 'Go to ' + name, group: 'Go to', run: () => skGoSec(sec), when: () => (typeof secsAll === 'function' ? secsAll().some(x => x[0] === sec) : true) })),
@@ -110,7 +111,6 @@ const skAll = () => (typeof skDyn === 'function' ? SK.concat(skDyn()) : SK);
 const skById = id => skAll().find(s => s.id === id);
 // the keys an action answers to on this device: the default, or what the person chose (S.shortcuts, shortcuts.js)
 const skKeysOf = s => (typeof skEffective === 'function' ? skEffective(s) : s.keys);
-const skFirst = id => { const s = skById(id); return s ? skKeysOf(s)[0] || '' : ''; };
 // the key shown on a button: the shortest one (a single key before a chord before a sequence)
 function skHintKey(id) { const s = skById(id); if (!s) return ''; return skKeysOf(s).filter(k => skCanonSafe(k)).sort((a, b) => skWeight(a) - skWeight(b))[0] || ''; }
 const skCanonSafe = k => (typeof skCanon === 'function' ? skCanon(k) : k);
@@ -127,7 +127,7 @@ const SKQ = { cands: null, n: 0, timer: 0 };
 const skSeqReset = () => { SKQ.cands = null; SKQ.n = 0; clearTimeout(SKQ.timer); };
 const skTypingOk = step => { const c = skParse(step); return c.mod || c.alt || /^F([1-9]|1[0-2])$/.test(c.key); }; // a bare key would be a letter being typed
 const skEditing = e => { const t = e.target || {}; return !!(t.dataset && t.dataset.md !== undefined) || !!(t.closest && t.closest('.bed')); }; // a note being written
-const SK_EDITOR_OWN = ['Mod+B', 'Mod+I', 'Mod+K', 'Tab', 'Shift+Tab'];
+const SK_EDITOR_OWN = ['Mod+B', 'Mod+I', 'Mod+K', 'Tab', 'Shift+Tab', 'Mod+Z', 'Mod+Shift+Z', 'Mod+Y'];
 function skKey(e) {
   if (!skOn() || e.defaultPrevented || e.isComposing || (typeof SKR !== 'undefined' && SKR.on)) return;
   if (/^(Shift|Control|Alt|Meta|AltGraph|CapsLock|Dead)$/.test(e.key)) return;
@@ -220,10 +220,10 @@ function skHintsRefresh() { // after the setting changed: take the chips and the
 }
 
 /* ---- the window: searchable, grouped, with key caps ---- */
-const SK_CATS = ['Navigation', 'Tasks', 'Notes', 'Calendar', 'Habits', 'Projects', 'General', 'Editing', 'Pack & custom sections'];
+const SK_CATS = ['Navigation', 'Tasks', 'Notes', 'Calendar', 'Habits', 'Projects', 'General', 'Editing', 'Quick buttons', 'Pack & custom sections'];
 const SK_CAT = { viewnext: 'Navigation', viewprev: 'Navigation', gotasks: 'Navigation', gonotes: 'Navigation', gocal: 'Navigation', gohabits: 'Navigation', goprojects: 'Navigation', gocontacts: 'Navigation', gostats: 'Navigation',
   newtask: 'Tasks', newlist: 'Tasks', complete: 'Tasks', trash: 'Tasks', duetoday: 'Tasks', duetom: 'Tasks', rename: 'Tasks', next: 'Tasks', prev: 'Tasks', newnote: 'Notes', newtpl: 'Notes', prevp: 'Calendar', nextp: 'Calendar', today: 'Calendar',
-  timer: 'Habits', newproject: 'Projects', bold: 'Editing', italic: 'Editing', link: 'Editing', indent: 'Editing' };
+  timer: 'Habits', newproject: 'Projects', bold: 'Editing', italic: 'Editing', link: 'Editing', indent: 'Editing', undo: 'Editing', redo: 'Editing' };
 const skCat = s => s.cat || (/^go\d$/.test(s.id) ? 'Navigation' : SK_CAT[s.id]) || 'General';
 const skFixed = s => !!s.legacy; // handled by the editor or by the window itself (Esc, bold, italic, link, indent): shown, not changeable
 function skRowsHtml(q) {

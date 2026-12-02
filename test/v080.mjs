@@ -264,8 +264,8 @@ const base0 = () => ({ tasks: [], lists: [], tags: [], habits: [], slots: [], no
   for (const v of ['#fff', 'rgba(0, 0, 0, .3)', 'hsl(200 50% 40%)', '0 10px 30px rgba(0,0,0,.4)']) assert.notEqual(A.pkThemeVal(v), '', v);
   // refusals say what is wrong
   const no = (x, re, m) => assert.throws(() => (typeof x === 'string' ? A.packParse(x) : A.packClean(x)), re, m);
-  no('', /empty/i); no('{nope', /not a pack file/i); no('[]', /not an OpenTick pack/); no({ format: 1 }, /not an OpenTick pack/); no({ opentick: 'pack' }, /format/); no({ opentick: 'pack', format: 3, sections: [{ name: 'x' }] }, /newer OpenTick/);
-  no({ opentick: 'pack', format: 1 }, /nothing|no sections/i); no({ opentick: 'pack', format: 1, sections: [{ fields: [] }] }, /no sections or themes/); no({ opentick: 'pack', format: 1, themes: [{ name: 'T', vars: { '--bg': '#000' } }] }, /no sections or themes/, 'a theme needs --bg, --text and --acc');
+  no('', /empty/i); no('{nope', /not a pack file/i); no('[]', /not an OpenTick pack/); no({ format: 1 }, /not an OpenTick pack/); no({ opentick: 'pack' }, /format/); { const w = A.packClean({ opentick: 'pack', format: 99, sections: [{ name: 'x' }] }); assert.ok(w.warnings.some(x => /newer than this OpenTick/.test(x)), '0.10: a pack made for a newer OpenTick opens with a warning, it is not refused'); }
+  no({ opentick: 'pack', format: 1 }, /nothing|no sections/i); no({ opentick: 'pack', format: 1, sections: [{ fields: [] }] }, /nothing in it that OpenTick can use/); no({ opentick: 'pack', format: 1, themes: [{ name: 'T', vars: { '--bg': '#000' } }] }, /nothing in it that OpenTick can use/, 'a theme needs --bg, --text and --acc');
   no('x'.repeat(2 * 1024 * 1024 + 5), /too large/);
   // limits
   const big = { opentick: 'pack', format: 1, sections: Array.from({ length: 30 }, (_, i) => ({ name: 'S' + i, fields: Array.from({ length: 40 }, (_, j) => ({ name: 'f' + j })), entries: Array.from({ length: 600 }, (_, j) => ({ title: 'e' + j })) })) };
@@ -281,7 +281,7 @@ const base0 = () => ({ tasks: [], lists: [], tags: [], habits: [], slots: [], no
   const dune = S.centries.find(e => e.sid === sec.id && e.title === 'Dune'); assert.equal(dune.vals[fa.id], 'Herbert'); assert.equal(dune.vals[fr.id], 5); assert.equal(dune.notes, 'great');
   assert.equal(S.settings.theme, before.th, 'a pack never changes the theme in use'); assert.ok(S.settings.customThemes.some(t => t.name === 'Ocean'), 'but the theme is there to pick');
   { const t = S.settings.customThemes.find(x => x.name === 'Ocean'); assert.ok(t.css.includes('--bg') && !/url\(|evil/.test(t.css)); }
-  const inst2 = A.packInstall(p); assert.equal(S.csections.length, before.s + 2, 'installing twice makes a second copy and leaves the first alone'); assert.notEqual(inst2.sections[0].id, sec.id);
+  const inst2 = A.packInstall(p); assert.equal(S.csections.length, before.s + 1, '0.10: installing the same pack again updates it in place, there is no second copy'); assert.equal(inst2.sections.length, 0); assert.equal(inst2.updated[0].id, sec.id);
   assert.equal(S.centries.filter(e => e.sid === sec.id).length, 2);
   U.page = sec.id; assert.doesNotThrow(() => A.render());
   // export, and back in
@@ -294,7 +294,7 @@ const base0 = () => ({ tasks: [], lists: [], tags: [], habits: [], slots: [], no
   assert.ok(A.packsSettingsHtml().includes('Pack library') && A.packsSettingsHtml().includes('Reading')); assert.ok(A.packsImportHtml().includes('data-m="packfile"'));
   assert.equal(A.packsSettingsAct('nothing', { dataset: {} }), false);
   // none of it is device-local state that leaks: the packs themselves are ordinary synced sections
-  const snap = A.snapshot(); assert.ok(snap.csections.length >= 2 && snap.centries.length >= 4 && Array.isArray(snap.contacts));
+  const snap = A.snapshot(); assert.ok(snap.csections.length >= 1 && snap.centries.length >= 2 && Array.isArray(snap.contacts)); // (one installed copy now: 0.10 updates in place)
   const pl = JSON.parse(A.buildPayload().text); assert.equal(pl.schema, 8); for (const k of ['contacts', 'csections', 'centries']) assert.ok(Array.isArray(pl[k]), k + ' is in the sync file');
   // an older app (schema 6) sends no new collections: they stay as they are here
   const merged = A.mergeData(A.snapshot(), { ...base0() }); assert.ok(Array.isArray(merged.csections));

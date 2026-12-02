@@ -1,0 +1,10 @@
+/* fonts, line spacing and the settings that go with them (looks.js) */
+.bed,.md{font-family:var(--ot-text-font,inherit)}
+.md code,.md pre,.bed code,.bed pre{font-family:var(--ot-code-font,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace)}
+.look-sample{margin:6px 0 2px;padding:10px 12px;border:1px dashed var(--line);border-radius:10px;font-family:var(--ot-text-font,inherit);color:var(--text)}
+.a11y-r .look-rng,.look-rng{flex:none;display:inline-flex;flex-direction:row;align-items:center;gap:8px}.look-rng input{width:min(180px,38vw)}.look-rng output{min-width:3.2em;text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
+.look-sn{flex:1;min-width:0;padding:8px}.look-sn span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.look-name input{max-width:200px}
+/* icon packs (0.10): the sample strip in Settings → Appearance → Icons and the little drawings on the install screen */
+.ico-prev{display:flex;flex-wrap:wrap;gap:14px;align-items:center;padding:10px 12px;margin:4px 0 8px;border-radius:12px;background:var(--hover);color:var(--text)}
+.ico-sw{display:inline-flex;gap:3px;align-items:center;flex-wrap:wrap;max-width:76px}

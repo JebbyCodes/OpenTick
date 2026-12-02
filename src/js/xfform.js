@@ -26,11 +26,16 @@ function xfuField(f, v, st) {
   return `<div class="xs-fld" data-fld="${f.id}"${shown ? '' : ' hidden'}>${xfuControl(f, v, st && st.calc[f.id])}${f.desc ? `<small class="xs-d" id="${xfuId('xd', f)}">${esc(f.desc)}</small>` : ''}<small class="xs-er" id="${xfuId('xe', f)}" hidden></small></div>`;
 }
 // the title, the tick box, the fields (ungrouped first, then each group in its own box), and the notes: what a template or a repaint replaces
-function xfuCoreHtml(s, st) {
-  const state = xfdAdvanced(s) ? xfdState(s, st.vals) : null, fld = f => xfuField(f, st.vals[f.id], state), gs = s.fgroups || [];
+// just the fields: the ungrouped ones first, then each group in its own box (a custom section's entry, and the extra fields a pack adds to a task or note: packext.js)
+function xfuBodyHtml(s, vals) {
+  const state = xfdAdvanced(s) ? xfdState(s, vals) : null, fld = f => xfuField(f, vals[f.id], state), gs = s.fgroups || [];
   const loose = s.fields.filter(f => !f.fg || !gs.some(g => g.id === f.fg)).map(fld).join('');
   const boxes = gs.map(g => { const own = s.fields.filter(f => f.fg === g.id); if (!own.length) return ''; const any = !state || own.some(f => state.vis[f.id] !== false); return `<fieldset class="xs-fg" data-fgrp="${g.id}"${any ? '' : ' hidden'}><legend>${esc(g.name)}</legend>${g.desc ? `<small class="xs-d">${esc(g.desc)}</small>` : ''}${own.map(fld).join('')}</fieldset>`; }).join('');
-  return `<label><span>${esc(s.title)}</span><input data-k="title" value="${esc(st.title)}" autocomplete="off" maxlength="200"></label>${s.checkable ? `<label class="chkl"><input type="checkbox" data-k="done"${st.done ? ' checked' : ''}> Done</label>` : ''}${loose}${boxes}<label><span>Notes</span><textarea data-k="notes" rows="3" placeholder="Markdown works here. Mention a person with @[Name].">${esc(st.notes)}</textarea></label>`;
+  return loose + boxes;
+}
+function xfuCoreHtml(s, st) {
+  const body = xfuBodyHtml(s, st.vals);
+  return `<label><span>${esc(s.title)}</span><input data-k="title" value="${esc(st.title)}" autocomplete="off" maxlength="200"></label>${s.checkable ? `<label class="chkl"><input type="checkbox" data-k="done"${st.done ? ' checked' : ''}> Done</label>` : ''}${body}<label><span>Notes</span><textarea data-k="notes" rows="3" placeholder="Markdown works here. Mention a person with @[Name].">${esc(st.notes)}</textarea></label>`;
 }
 function xfuTemplatePicker(s) {
   const l = s.tpls || []; if (!l.length) return '';

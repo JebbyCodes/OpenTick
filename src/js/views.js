@@ -45,6 +45,8 @@ const IC = {
   'check-square': '<polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>',
   cloud: '<path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/>',
   'cloud-off': '<path d="M22.61 16.95A5 5 0 0 0 18 10h-1.26a8 8 0 0 0-7.05-6M5 5a8 8 0 0 0 4 15h9a5 5 0 0 0 1.7-.3"/><line x1="1" y1="1" x2="23" y2="23"/>',
+  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+  redo: '<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>',
   refresh: '<polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>',
   link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
   gantt: '<line x1="3" y1="6" x2="13" y2="6"/><line x1="8" y1="12" x2="20" y2="12"/><line x1="5" y1="18" x2="15" y2="18"/>',
@@ -100,13 +102,16 @@ const IC = {
   image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>',
   notes: '<path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>',
 };
-const ic = (n, s = 18) => `<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${IC[n] || ''}</svg>`;
+const ICX = { map: null }; // an icon set in use, from an icon pack (icopack.js): name -> { b inner markup, v viewBox, a attributes }
+const ic = (n, s = 18) => { const o = ICX.map && ICX.map[n]; return o ? `<svg class="ic" width="${s}" height="${s}" viewBox="${o.v}" ${o.a}>${o.b}</svg>` : `<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${IC[n] || ''}</svg>`; };
+// an icon that came from an icon pack ("pack.name") whose pack is not here any more: it is drawn as nothing, not as its name
+const icoLost = i => typeof i === 'string' && !IC[i] && /^[a-z0-9-]{1,16}\.[a-z0-9_-]{1,22}$/.test(i);
 
 // the coin from the app icon, cropped for small round spots (sidebar, About); the full square is used for favicons and app icons
 const logoHtml = (n = 28) => `<span class="logo" style="width:${n}px;height:${n}px"><img src="${esc(APP_LOGO)}" alt=""></span>`;
 // icons offered for lists and projects (an emoji can be used instead)
 const LIST_ICONS = ['list', 'inbox', 'sun', 'calendar', 'star', 'flag', 'heart', 'home', 'briefcase', 'book', 'cart', 'folder', 'target', 'zap', 'music', 'camera', 'code', 'gift', 'coffee', 'dollar', 'user', 'users', 'tool', 'globe', 'send', 'bookmark', 'bell', 'clock', 'tag', 'file-text', 'layers', 'flame'];
-const listIcon = (o, n = 18) => { const i = o && o.icon; return i && IC[i] ? ic(i, n) : i ? `<span class="emo" style="font-size:${Math.round(n * 0.9)}px">${esc(i)}</span>` : ic(o && o.listIds ? 'layers' : 'list', n); };
+const listIcon = (o, n = 18) => { const i = o && o.icon; return i && IC[i] ? ic(i, n) : i && !icoLost(i) ? `<span class="emo" style="font-size:${Math.round(n * 0.9)}px">${esc(i)}</span>` : ic(o && o.listIds ? 'layers' : 'list', n); };
 const U = { projList: {}, tagSel: [], tagMode: 'all', hist: { acts: [], kinds: [], q: '', sort: 'new', shown: 150 },  page: 'tasks', nav: 'today', q: '', sel: null, pinKey: null, calD: new Date(), fx: [], showDone: {}, drag: null, _rn: null, ttDate: null, ttTray: null, ttV: null };
 const SMART = [['inbox', 'Inbox', 'inbox'], ['today', 'Today', 'sun'], ['tomorrow', 'Tomorrow', 'sunrise'], ['week', 'Next 7 Days', 'calendar'], ['all', 'All', 'layers']];
 const PAGES = [['home', 'Projects', 'dashboard'], ['tasks', 'Tasks', 'check-circle'], ['notes', 'Notes', 'notes'], ['calendar', 'Calendar', 'calendar'], ['timetable', 'Week & day', 'table'], ['gantt', 'Timeline', 'gantt'], ['matrix', 'Matrix', 'grid'], ['habits', 'Habits', 'activity'], ['focus', 'Focus', 'clock'], ['templates', 'Templates', 'copy'], ['countdowns', 'Countdowns', 'hourglass'], ['zones', 'Time zones', 'globe'], ['kanban', 'Board', 'columns'], ['contacts', 'Contacts', 'contact'], ['stats', 'Statistics', 'chart'], ['history', 'History', 'history']];
@@ -128,7 +133,8 @@ function metaX(t) {
     + (sj ? `<span class="slb" style="--tc:${sj.color}" title="Class">${iconAny(sj.icon, 12)} ${esc(sj.name)}</span>` : '')
     + (t.tz && typeof tzValid === 'function' && tzValid(t.tz) && t.time && t.due ? `<span class="tz-badge" title="Planned in ${esc(tzCity(t.tz))} time">${ic('globe', 12)} ${esc(tzFmt(tzToUtc(t.due, t.time, tzLocal()), t.tz))} ${esc(tzCity(t.tz))}</span>` : '')
     + (t.room ? `<span title="Room">${ic('pin', 12)} ${esc(t.room)}</span>` : '')
-    + (t.dur ? `<span title="Duration">${ic('clock', 12)} ${fmtDur(t.dur)}</span>` : '') + (sl ? `<span class="slb" style="--tc:${sl.color}" title="Timetable slot">${ic('table', 12)} ${esc(sl.title)}</span>` : '');
+    + (t.dur ? `<span title="Duration">${ic('clock', 12)} ${fmtDur(t.dur)}</span>` : '') + (sl ? `<span class="slb" style="--tc:${sl.color}" title="Timetable slot">${ic('table', 12)} ${esc(sl.title)}</span>` : '')
+    + (t.pf && typeof pkxRow === 'function' ? pkxRow('tasks', t) : ''); // the fields a pack added that it wants on the line (packext.js)
 }
 const titleHtml = t => (t.title && t.title.trim() ? mdInline(t.title, true) : '<i>Untitled</i>');
 function noteBadge(t) {
@@ -270,6 +276,7 @@ function vtabsHtml() {
 const topHtml = (title, tools = '') => vtabsHtml() ? topHead(title, tools) + vtabsHtml() : topHead(title, tools);
 const topHead = (title, tools = '') => `<header class="top"><button class="ib burger" data-act="burger" aria-label="Menu">${ic('menu', 22)}</button><h1>${title}</h1><div class="tools">${tools}${typeof tbTool === 'function' ? tbTool() : ''}${typeof prTool === 'function' ? prTool() : ''}${typeof b2Tool === 'function' ? b2Tool() : ''}</div><button class="ib pt pt-det" data-act="uitoggle" data-k="detail" title="Show / hide task details  ]" aria-label="Show or hide the task details">${ic('panel-right', 20)}</button></header>`;
 function render() {
+  if (typeof icoSync === 'function') icoSync(); // an icon pack's icons and the chosen set (icopack.js): cheap unless something changed
   // a section reopens on the view you last used in it (Classes is the exception: it is not a view of the Calendar to come back to, it has its own button or pin)
   { const s = typeof secOf === 'function' ? secOf(U.page) : null; if (s && !(U.page === 'timetable' && typeof schoolOn === 'function' && schoolOn())) (U.secLast = U.secLast || {})[s] = U.page; }
   if (U.pinKey && typeof pinInfo === 'function') { const p = pinInfo(U.pinKey); if (!p || !p.active()) U.pinKey = null; } // you left the pinned view: its button stops being the lit one
@@ -281,6 +288,7 @@ function render() {
   if (U.nFull && (U.page !== 'notes' || !U.noteSel)) { U.nFull = false; document.body.classList.remove('nfull'); }
   document.body.classList.toggle('pg-notes', U.page === 'notes' || U.page === 'history' || U.page === 'stats'); // the Notes page uses the whole width: no details panel
   renderSide(); renderMain(); renderDetail(); renderTabbar();
+  if (typeof qbPaint === 'function') qbPaint(); // the quick buttons (qbtn.js)
 }
 // phone navigation: the sections and pinned views as bottom tabs (in the order they have in the sidebar), "More" opens the full menu
 function renderTabbar() {
@@ -659,7 +667,7 @@ function paintClock() {
 function notesHtml(t) {
   const mode = U.nMode || (t.notes.trim() ? 'preview' : 'write');
   const seg = (m, n) => `<button class="${mode === m ? 'on' : ''}" data-act="nmode" data-m="${m}">${n}</button>`;
-  return `<div class="notes"><div class="nbar"><div class="seg">${seg('write', 'Write')}${seg('preview', 'Preview')}</div>${mode === 'write' ? mdToolbar('') : ''}<button class="ib sm nx" data-act="nexpand" title="Open the notes in a wider editor" aria-label="Open the notes in a wider editor">${ic('fit', 15)}</button></div>`
+  return `<div class="notes"><div class="nbar"><div class="seg">${seg('write', 'Write')}${seg('preview', 'Preview')}</div>${mode === 'write' ? undoBtns('', 'n') + mdToolbar('') : ''}<button class="ib sm nx" data-act="nexpand" title="Open the notes in a wider editor" aria-label="Open the notes in a wider editor">${ic('fit', 15)}</button></div>`
     + (mode === 'write'
       ? `<textarea data-f="notes" data-md placeholder="Notes — Markdown supported">${esc(t.notes)}</textarea>`
       : `<div class="nprev md" id="nprev" data-act="nedit" title="Click to edit">${t.notes.trim() ? md(t.notes) : '<span class="hint">Nothing to preview yet</span>'}</div>`) + '</div>';
@@ -714,6 +722,7 @@ ${t.tags.length ? `<div class="chips tg">${t.tags.map(g => `<button class="tag t
 ${notesHtml(t)}
 ${linkedNotesHtml(t)}
 ${typeof ctPeopleHtml === 'function' ? ctPeopleHtml('task', t) : ''}
+${typeof pkxDetail === 'function' ? pkxDetail('tasks', t) : ''}
 ${typeof tlBlock === 'function' ? tlBlock('task', t) : ''}
 ${filesHtml('task', t.id)}
 <div class="subs lnks"><div class="fh"><b>${ic('check-square', 14)} Subtasks</b>${t.subtasks.length ? `<span class="fcnt">${t.subtasks.filter(x => x.done).length}/${t.subtasks.length}</span>` : ''}</div>${t.subtasks.map(s => `<div class="sub"><button class="chk sm${s.done ? ' on' : ''}" data-act="subtog" data-sid="${s.id}">${s.done ? ic('check', 11) : ''}</button><input data-sf="${s.id}" value="${esc(s.title)}" class="${s.done ? 'fin' : ''}">${s.start || s.due ? `<small class="sd" title="Subtask dates (shown in the Gantt view)">${esc(s.start && s.due ? fmtDate(s.start) + ' – ' + fmtDate(s.due) : fmtDate(s.start || s.due))}</small>` : ''}<button class="ib sm" data-act="subdel" data-sid="${s.id}">${ic('x', 14)}</button></div>`).join('')}<input id="d-subnew" placeholder="+ Add subtask" autocomplete="off"></div>

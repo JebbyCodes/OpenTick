@@ -13,6 +13,9 @@ function applyTheme() {
   const th = THEMES.some(t => t[0] === S.settings.theme) || customTheme(S.settings.theme) ? S.settings.theme : DEFAULT_THEME;
   document.documentElement.dataset.theme = THEMES.some(t => t[0] === th) ? th : DEFAULT_THEME;
   themeApplyCustom(); // an imported theme sits on top of its base theme
+  if (typeof lookApply === 'function') lookApply(); // fonts, line spacing and CSS snippets
+  if (typeof icoSync === 'function') icoSync(); // the chosen icon set: also after a sync brought other settings in
+  try { if (typeof qbPaint === 'function') qbPaint(); } catch (e) { /* the page is not up yet */ } // the quick buttons: also after a sync or a lock brought other settings in
   if (typeof bgApply === 'function') bgApply();
   try { const c = getComputedStyle(document.documentElement).getPropertyValue('--side').trim(), m = document.querySelector('meta[name=theme-color]'); if (c && m) m.setAttribute('content', c); } catch (e) { /* cosmetic only */ }
 }
@@ -208,7 +211,8 @@ function pDone() {
   if (wasFocus) { const fm = Math.max(1, Math.round(P.total / 60)); S.pomo.push({ ts: Date.now(), min: fm, task: P.task || null }); actFocus(fm, P.task); save(); }
   beep(); notify(wasFocus ? 'Focus session complete 🎉' : 'Break is over', wasFocus ? 'Time for a break.' : 'Ready to focus again?');
   const n = S.pomo.filter(p => ymd(new Date(p.ts)) === todayStr()).length;
-  pSet(wasFocus ? (n % 4 === 0 ? 'long' : 'short') : 'focus');
+  const po = S.settings.pomo, next = wasFocus ? (n % (po.rounds || 4) === 0 ? 'long' : 'short') : 'focus';
+  pSet(next); if (po.auto === 'all' || (po.auto === 'break' && next !== 'focus')) pToggle(); // (Settings → Sound & focus: the next period can start by itself)
   if (U.page === 'focus') renderMain();
 }
 function pTick() {
@@ -268,25 +272,29 @@ async function loadSnaps(m) {
   box.innerHTML = (list.length ? list.map(x => `<div class="snap"><span><b>${esc(fmt(x.at))}</b><small>${x.tag ? 'Before deleting everything · ' : ''}${x.tasks < 0 ? 'Encrypted' : `${x.tasks} task${x.tasks === 1 ? '' : 's'}${x.sealed ? ' · encrypted' : ''}`}</small></span><button data-snaprs="${esc(x.key)}">Restore</button><button class="ib" data-snapdl="${esc(x.key)}" title="Download this backup" aria-label="Download this backup">${ic('download', 15)}</button></div>`).join('') : '<p class="hint">The first automatic backup is made a few seconds after you open the app.</p>')
     + `<div class="snapfoot"><button data-m="snapnow">${ic('refresh', 14)} Back up now</button><span class="hint">One copy a day, the last ${SNAP_KEEP} kept, on this device only.</span></div>`;
 }
-const SET_TABS = [['general', 'General', 'sliders'], ['appearance', 'Appearance', 'sparkles'], ['notifications', 'Notifications', 'bell'], ['access', 'Accessibility', 'eye'], ['sound', 'Sound & focus', 'volume'], ['keys', 'Keyboard', 'code'], ['sections', 'Sections & packs', 'package'], ['data', 'Data & sync', 'cloud'], ['widgets', 'Widgets', 'layers'], ['integrations', 'Integrations', 'link'], ['about', 'About & privacy', 'info']];
+const SET_TABS = [['general', 'General', 'sliders'], ['appearance', 'Appearance', 'sparkles'], ['notifications', 'Notifications', 'bell'], ['access', 'Accessibility', 'eye'], ['sound', 'Sound & focus', 'volume'], ['buttons', 'Quick buttons', 'plus'], ['keys', 'Keyboard', 'code'], ['sections', 'Sections & packs', 'package'], ['data', 'Data & sync', 'cloud'], ['widgets', 'Widgets', 'layers'], ['integrations', 'Integrations', 'link'], ['about', 'About & privacy', 'info']];
 function openSettings(tab) {
   const s = S.settings; if (typeof tab === 'string') U.setTab = tab; if (!SET_TABS.some(t => t[0] === U.setTab)) U.setTab = 'general';
   const sec = (id, html) => `<section class="stab" data-tab="${id}" role="tabpanel"${U.setTab === id ? '' : ' hidden'}>${html}</section>`;
   openModal(`<div class="set-h"><h3>Settings</h3><label class="set-q">${ic('search', 15)}<input type="search" id="setq" placeholder="Search settings" aria-label="Search settings" autocomplete="off" spellcheck="false"></label></div><div class="set-b"><nav class="set-n" role="tablist" aria-label="Settings sections">${SET_TABS.map(([k, n, i]) => `<button role="tab" class="stb${U.setTab === k ? ' on' : ''}" data-stab="${k}" aria-selected="${U.setTab === k}">${ic(i, 15)}<span>${n}</span></button>`).join('')}</nav><div class="set-c" id="setc"><div id="setres" class="set-res" hidden></div>`
-    + sec('general', `<div class="form"><label>Start screen${homeSelectHtml()}</label><label>Week starts on<select data-s="weekStart">${opts([[1, 'Monday'], [0, 'Sunday'], [6, 'Saturday']], s.weekStart)}</select></label></div>
+    + sec('general', `<div class="form"><label>Start screen${homeSelectHtml()}</label><label>Week starts on<select data-s="weekStart">${opts([[1, 'Monday'], [0, 'Sunday'], [6, 'Saturday']], s.weekStart)}</select></label><label>Date style<select data-pf="dateFmt">${opts([['mdy', 'Mar 5, ' + (new Date().getFullYear() + 1)], ['dmy', '5 Mar ' + (new Date().getFullYear() + 1)], ['iso', (new Date().getFullYear() + 1) + '-03-05']], s.dateFmt)}</select></label></div>
 ${tasksSettingsHtml()}
+${typeof undoSettingsHtml === 'function' ? undoSettingsHtml() : ''}
 <h4 class="mh">Clock</h4><div class="mrow tight"><label class="chkl"><input type="checkbox" data-ck="on"${s.clock.on !== false ? ' checked' : ''}> Show date &amp; time</label><label class="chkl"><input type="checkbox" data-ck="h24"${s.clock.h24 ? ' checked' : ''}> 24-hour clock</label><label class="chkl"><input type="checkbox" data-ck="sec"${s.clock.sec ? ' checked' : ''}> Seconds</label></div><p class="hint">At the foot of the sidebar, or a small corner label when the sidebar is hidden.</p>
 <div class="mrow tight" style="margin-top:10px"><label class="chkl"><input type="checkbox" data-bnr="on"${s.banners !== false ? ' checked' : ''}> Show banners on lists and projects</label></div>
 
 <details class="gtd" style="margin-top:12px"><summary>Sidebar views</summary><div id="sbv">${uiSidebarSettings()}</div></details>
 `)
-  + sec('appearance', `<div id="thsec">${themeSectionHtml()}</div>${scaleSetting()}${densitySetting()}${typeof einkSettingsHtml === 'function' ? einkSettingsHtml() : ''}${typeof watchSettingsHtml === 'function' ? watchSettingsHtml() : ''}<div class="dgrid" style="margin-top:10px"><button data-m="bgfx">${ic('sparkles', 18)}<span><b>Background effects</b><small>${bgNorm(s.bg).on ? 'On · ' + (BG_STYLES.find(x => x[0] === bgNorm(s.bg).style) || [])[1] : 'Off'} — soft moving shapes behind the app</small></span></button></div><div class="form" style="margin-top:10px"><label>Animations<select data-sx="motion">${opts([['normal', 'Normal'], ['calm', 'Calm (subtle)'], ['off', 'Off']], s.motion || 'normal')}</select></label></div>`)
+  + sec('appearance', `<div id="thsec">${themeSectionHtml()}</div>${scaleSetting()}${densitySetting()}${lookSettingsHtml()}${typeof icoSettingsHtml === 'function' ? icoSettingsHtml() : ''}${typeof einkSettingsHtml === 'function' ? einkSettingsHtml() : ''}${typeof watchSettingsHtml === 'function' ? watchSettingsHtml() : ''}<div class="dgrid" style="margin-top:10px"><button data-m="bgfx">${ic('sparkles', 18)}<span><b>Background effects</b><small>${bgNorm(s.bg).on ? 'On · ' + (BG_STYLES.find(x => x[0] === bgNorm(s.bg).style) || [])[1] : 'Off'} — soft moving shapes behind the app</small></span></button></div><div class="form" style="margin-top:10px"><label>Animations<select data-sx="motion">${opts([['normal', 'Normal'], ['calm', 'Calm (subtle)'], ['off', 'Off']], s.motion || 'normal')}</select></label></div>`)
   + sec('notifications', notifSettingsHtml())
   + sec('access', a11ySettingsHtml())
   + sec('sound', `<h4 class="mh">Sound</h4><div class="snd"><div class="mrow tight"><label class="chkl"><input type="checkbox" data-snd="on"${s.sound.on !== false ? ' checked' : ''}> Sound effects</label><label class="chkl"><input type="checkbox" data-snd="haptic"${s.sound.haptic !== false ? ' checked' : ''}> Vibrate on phones</label></div><label class="vol">${ic('volume', 16)}<input type="range" min="0" max="1" step="0.05" data-snd="vol" value="${s.sound.vol}" aria-label="Volume"></label><div class="mrow tight">${Object.entries(SOUNDS).map(([k, v]) => `<button class="sbtn" data-play="${k}" title="Play this sound"><span class="pi">${ic('play', 13)}</span>${esc(v.label)}</button>`).join('')}</div></div>${csoundSettingsHtml()}
 <h4 class="mh">Focus timer</h4><div class="form"><label>Focus (min)<input type="number" min="1" max="180" data-p="focus" value="${s.pomo.focus}"></label>
 <label>Short break (min)<input type="number" min="1" max="60" data-p="short" value="${s.pomo.short}"></label>
-<label>Long break (min)<input type="number" min="1" max="120" data-p="long" value="${s.pomo.long}"></label></div>`)
+<label>Long break (min)<input type="number" min="1" max="120" data-p="long" value="${s.pomo.long}"></label></div>
+<div class="form"><label>Long break after<select data-pf="pomo.rounds" data-pfn="1">${opts([2, 3, 4, 5, 6, 8].map(n => [n, n + ' focus sessions']), s.pomo.rounds)}</select></label>
+<label>Next period<select data-pf="pomo.auto">${opts([['off', 'Waits for you to press Start'], ['break', 'Break starts by itself'], ['all', 'Breaks and focus start by themselves']], s.pomo.auto)}</select></label></div>`)
+  + sec('buttons', qbSettingsHtml())
   + sec('keys', keysSettingsHtml())
   + sec('sections', packsSettingsHtml())
   + sec('data', `${historySettingsHtml()}<h4 class="mh">Data, sync &amp; backup</h4><div class="dgrid">
@@ -340,6 +348,8 @@ ${privacySettingsHtml()}`)
       if (!b) { if (e.target.classList.contains('mback')) { closeModal(); render(); } return; }
       const a = b.dataset.m;
       if (typeof packsSettingsAct === 'function' && packsSettingsAct(a, b, m)) return;
+      if (lookSettingsAct(a, b, m)) return;
+      if (qbSettingsAct(a, b)) return;
       if (statsSettingsAct(a)) return;
       if (a === 'ok') { closeModal(); render(); }
       else if (a === 'vault') { closeModal(); openVault(); }
@@ -629,7 +639,7 @@ function openHabit(h) {
   }, 'wide');
 }
 // one form for a new or an existing list: name, icon (or any emoji), colour and the list it sits inside
-const isEmojiIcon = i => !!i && !IC[i];
+const isEmojiIcon = i => !!i && !IC[i] && !icoLost(i);
 function iconColourFields(d, what) {
   return `<div class="lbl">Icon<input id="pk-isearch" type="search" placeholder="Search icons" autocomplete="off" aria-label="Search icons"><div class="ic-scroll" id="pk-icons">${iconGridHtml(d.icon, d.color)}<p class="hint ic-none" hidden>No icon matches that.</p></div><label class="hb-own">or use an emoji <input id="pk-emoji" maxlength="8" value="${isEmojiIcon(d.icon) ? esc(d.icon) : ''}" placeholder="🙂" autocomplete="off"></label></div>
 <div class="lbl">Colour<div class="sw">${COLORS.map(([c, n]) => `<button type="button" style="--c:${c}" data-c="${c}" title="${n}" aria-label="${n}"></button>`).join('')}<input type="color" id="pk-cust" value="${/^#[0-9a-f]{6}$/i.test(d.color) ? d.color : '#4772fa'}" title="Custom colour"></div></div>`;
@@ -846,6 +856,7 @@ const ACT = {
     if (e.target.closest('a,input')) return; // links and checkboxes act on their own
     U.nMode = 'write'; renderDetail(); const ta = $('textarea[data-f="notes"]'); if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
   },
+  nundo: el => undoPress(el, false), nredo: el => undoPress(el, true), // the undo and redo buttons of the editors (undo.js)
   nfmt: el => { const f = el.dataset.for; if (f && /^#[nx]-ta$/.test(f) && BE.cur && BE.cur.o.pre === f[1] && $(`#${f[1]}-ed`) && $(`#${f[1]}-ed`).classList.contains('ed-blocks') && bedFormat(el.dataset.k)) return; mdFormat(el.dataset.k, f ? $(f) : null); },
   ...NOTE_ACT,
   ...RECUR_ACT,
@@ -1057,6 +1068,7 @@ document.addEventListener('keydown', e => {
 /* ---------- notes editing helpers ---------- */
 function mdFormat(kind, ta) {
   ta = ta || $('textarea[data-f="notes"]'); if (!ta) return;
+  if (typeof undoMark === 'function') undoMark(ta); // so Ctrl+Z can take this back, with the caret where it was (undo.js)
   let a = ta.selectionStart, b = ta.selectionEnd, v = ta.value;
   const sel = v.slice(a, b);
   const wrap = (l, r, ph) => { const inner = sel || ph; v = v.slice(0, a) + l + inner + r + v.slice(b); a += l.length; b = a + inner.length; };
@@ -1104,7 +1116,7 @@ function mdTab(ta, e) {
 }
 // Enter at the end of a list item continues the list (an empty item ends it)
 function mdEnter(ta, e) {
-  if (e.shiftKey || ta.selectionStart !== ta.selectionEnd) return;
+  if (e.shiftKey || ta.selectionStart !== ta.selectionEnd || (S.settings.notes || {}).autoList === false) return;
   const v = ta.value, p = ta.selectionStart, eol = v.indexOf('\n', p);
   if (eol !== -1 && eol !== p) return;
   const s0 = v.lastIndexOf('\n', p - 1) + 1, m = v.slice(s0, p).match(/^(\s*)([-*+]|(\d+)([.)]))\s+(\[[ xX]\]\s+)?(.*)$/);
