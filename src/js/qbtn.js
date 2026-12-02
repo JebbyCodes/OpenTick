@@ -169,7 +169,7 @@ function qbPlace(b, p, sz) {
 }
 function qbHtml(i, pos) {
   const b = i.b, sz = QB_PX[b.size] || 52, p = b.mode === 'free' ? pos : null, ink = qbInk(b.color), k = typeof skHintKey === 'function' ? skHintKey('qb.' + i.key) : '', title = b.name + (k && typeof skText === 'function' ? ' (' + skText(k) + ')' : '');
-  return `<button type="button" class="qb" data-qb="${esc(i.key)}" data-qm="${b.mode}" data-a="${b.anchor}" data-s="${b.size}"${p ? ' data-fp="1"' : ''} style="${qbPlace(b, p, sz)}${b.color ? `;--qbc:${b.color}${ink ? ';--qbt:' + ink : ''}` : ''}" aria-label="${esc(b.name)}" title="${esc(title)}">${qbIconHtml(b, Math.round(sz * 0.46))}</button>`;
+  return `<button type="button" class="qbn" data-qb="${esc(i.key)}" data-qm="${b.mode}" data-a="${b.anchor}" data-s="${b.size}"${p ? ' data-fp="1"' : ''} style="${qbPlace(b, p, sz)}${b.color ? `;--qbc:${b.color}${ink ? ';--qbt:' + ink : ''}` : ''}" aria-label="${esc(b.name)}" title="${esc(title)}">${qbIconHtml(b, Math.round(sz * 0.46))}</button>`;
 }
 // draws the buttons (render() calls this after every page; it does nothing when nothing changed)
 function qbPaint() {
@@ -234,7 +234,7 @@ function qbDyn() {
 /* ---------- dragging a free button ---------- */
 let QBD = null;
 function qbDown(e) {
-  const b = e.target && e.target.closest ? e.target.closest('.qb[data-qm=free]') : null; if (!b || (e.button || 0) > 0) return;
+  const b = e.target && e.target.closest ? e.target.closest('.qbn[data-qm=free]') : null; if (!b || (e.button || 0) > 0) return;
   const r = b.getBoundingClientRect(); QBD = { el: b, key: b.dataset.qb, sx: e.clientX, sy: e.clientY, l: r.left, t: r.top, w: r.width, h: r.height, moved: false, id: e.pointerId, x: 0, y: 0 };
   try { if (b.setPointerCapture) b.setPointerCapture(e.pointerId); } catch (err) { /* not supported: moving still works */ }
 }
@@ -251,15 +251,15 @@ function qbUp(e) {
   if (!d.moved) return; QB.drag = Date.now(); d.el.classList.remove('drag'); qbSetPos(d.key, d.x, d.y); QB.sig = ''; qbPaint(); // (the click that ends a drag is ignored)
 }
 function qbNudge(e) { // Alt + arrows on a focused free button: the keyboard's way of moving it
-  const b = e.target && e.target.closest ? e.target.closest('.qb[data-qm=free]') : null; if (!b || !e.altKey || !/^Arrow(Left|Right|Up|Down)$/.test(e.key)) return false;
+  const b = e.target && e.target.closest ? e.target.closest('.qbn[data-qm=free]') : null; if (!b || !e.altKey || !/^Arrow(Left|Right|Up|Down)$/.test(e.key)) return false;
   e.preventDefault(); const r = b.getBoundingClientRect(), st = e.shiftKey ? 48 : 12, W = Math.max(0, window.innerWidth - r.width), H = Math.max(0, window.innerHeight - r.height);
   const x = Math.min(W, Math.max(0, r.left + (e.key === 'ArrowLeft' ? -st : e.key === 'ArrowRight' ? st : 0))), y = Math.min(H, Math.max(0, r.top + (e.key === 'ArrowUp' ? -st : e.key === 'ArrowDown' ? st : 0)));
-  const key = b.dataset.qb; qbSetPos(key, W ? x / W : 0, H ? y / H : 0); QB.sig = ''; qbPaint(); const n = $$('#qb .qb').find(z => z.dataset.qb === key); if (n && n.focus) n.focus(); return true;
+  const key = b.dataset.qb; qbSetPos(key, W ? x / W : 0, H ? y / H : 0); QB.sig = ''; qbPaint(); const n = $$('#qb .qbn').find(z => z.dataset.qb === key); if (n && n.focus) n.focus(); return true;
 }
 if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
   document.addEventListener('pointerdown', qbDown); document.addEventListener('pointermove', qbMove); document.addEventListener('pointerup', qbUp); document.addEventListener('pointercancel', qbUp);
   document.addEventListener('click', e => {
-    const b = e.target && e.target.closest ? e.target.closest('.qb[data-qb]') : null; if (!b) return;
+    const b = e.target && e.target.closest ? e.target.closest('.qbn[data-qb]') : null; if (!b) return;
     if (Date.now() - QB.drag < 400) { e.preventDefault(); return; }
     const it = qbItems().find(i => i.key === b.dataset.qb); if (it) qbRun(it);
   });

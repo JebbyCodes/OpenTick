@@ -211,7 +211,7 @@ function packLibHtml() {
 }
 function packLibAct(a, b, m, back) {
   if (a === 'pkgo') { const v = $('#pkl-code', m); const t = v ? v.value : ''; closeModal(); packCodeOpen(t, back); return true; }
-  if (a === 'pklib') { closeModal(); packLibraryOpen(back); return true; }
+  if (a === 'pklib' || a === 'pklibi') { closeModal(); packLibraryOpen(back); return true; }
   if (a === 'pksite') { openExternal(PKL.base); return true; }
   if (a === 'pkmake') { openExternal(`https://github.com/${PKL.repo}/blob/main/CONTRIBUTING.md`); return true; }
   return false;

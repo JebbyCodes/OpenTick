@@ -43,7 +43,7 @@ def fits(pg, sel='#modal .mbox'):
 
 def add_from_library(pg, tap, pid):
     pg.evaluate("openSettings('sections')"); pg.wait_for_selector('#pkl-code'); pg.fill('#pkl-code', CODE[pid]); tap('#modal [data-m=pkgo]')
-    pg.wait_for_selector('#modal [data-m=ok]:has-text("Add to OpenTick")'); tap('#modal [data-m=ok]'); pg.wait_for_timeout(450)
+    pg.wait_for_selector('#modal .pk-list'); tap('#modal [data-m=ok]'); pg.wait_for_timeout(450)  # "Add to OpenTick", or "Apply again" for a pack that is already installed
 
 def new_entry(pg, tap, title):
     tap('[data-act=xsadd]'); pg.wait_for_selector('#modal [data-k=title]'); pg.fill('#modal [data-k=title]', title); tap('#modal [data-m=save]'); pg.wait_for_timeout(350)

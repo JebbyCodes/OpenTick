@@ -13,6 +13,8 @@ from lib import ROOT
 SHOTS = ROOT / 'scripts' / 'screenshots'
 TMP = Path(tempfile.mkdtemp(prefix='ot-shots-')); atexit.register(lambda: shutil.rmtree(TMP, ignore_errors=True))
 VERSION = json.loads((ROOT / 'package.json').read_text())['version']
+_v = [int(x) for x in VERSION.split('.')]; NEXT = f'{_v[0]}.{_v[1]}.{_v[2] + 1}'  # a later release than the current one, whatever the current one is
+OLDER = f'{_v[0]}.{max(_v[1] - 1, 0)}.0' if _v[1] else '0.0.1'
 sha = lambda b: hashlib.sha256(b).hexdigest()
 
 def py(script, *args, env=None):
@@ -201,20 +203,20 @@ r, o = publish('check', repo, rel); assert o['needed'] == 'false' and 'nothing t
 r, o = publish('check', repo, rel, None, '--force'); assert o['needed'] == 'true'
 
 # a new release where one picture changed: only that picture is written
-shots2 = mk_shots(W / 'shots2', '0.9.2', tweak=['desktop-habits.png']); rel2 = rel_json(W, '0.9.2')
-r, o = publish('check', repo, rel2); assert o['needed'] == 'true' and o['version'] == '0.9.2', r.stdout
+shots2 = mk_shots(W / 'shots2', NEXT, tweak=['desktop-habits.png']); rel2 = rel_json(W, NEXT)
+r, o = publish('check', repo, rel2); assert o['needed'] == 'true' and o['version'] == NEXT, r.stdout
 before = snap(repo); time.sleep(0.05)
 r, o = publish('apply', repo, rel2, shots2, '--pr-body', W / 'pr2.md'); assert r.returncode == 0 and o['changed'] == 'true', r.stderr
 after = snap(repo); moved = sorted(k for k in after if before.get(k, ('', 0))[1] != after[k][1])
 assert moved == sorted(['README.md', 'docs/SCREENSHOTS.md', pub.META, f'{pub.DEST}/desktop-habits.png']), ('only the changed picture, the metadata and the two pages were written', moved)
-assert json.loads((DEST / 'metadata.json').read_text())['release']['version'] == '0.9.2' and 'OpenTick 0.9.2' in (repo / 'README.md').read_text()
+assert json.loads((DEST / 'metadata.json').read_text())['release']['version'] == NEXT and 'OpenTick ' + NEXT + '' in (repo / 'README.md').read_text()
 b2 = (W / 'pr2.md').read_text(); assert 'Pictures that changed: 1 of 18 (desktop-habits.png)' in b2 and 'hand-made' not in b2, b2
 
 # an older release does not replace a newer one
-rel0 = rel_json(W, '0.9.0'); shots0 = mk_shots(W / 'shots0', '0.9.0')
+rel0 = rel_json(W, OLDER); shots0 = mk_shots(W / 'shots0', OLDER)
 r, o = publish('check', repo, rel0); assert o['needed'] == 'false' and 'newer' in r.stdout, r.stdout
-before = snap(repo); r, o = publish('apply', repo, rel0, shots0); assert r.returncode == 1 and 'newer than 0.9.0' in r.stderr and snap(repo) == before
-fr = shutil.copytree(repo, W / 'forced'); r, o = publish('apply', fr, rel0, shots0, '--force'); assert r.returncode == 0 and json.loads((fr / pub.META).read_text())['release']['version'] == '0.9.0', '--force does it'
+before = snap(repo); r, o = publish('apply', repo, rel0, shots0); assert r.returncode == 1 and 'newer than ' + OLDER + '' in r.stderr and snap(repo) == before
+fr = shutil.copytree(repo, W / 'forced'); r, o = publish('apply', fr, rel0, shots0, '--force'); assert r.returncode == 0 and json.loads((fr / pub.META).read_text())['release']['version'] == OLDER, '--force does it'
 
 # refusals, each one writing nothing
 def refuses(label, phrase, make):

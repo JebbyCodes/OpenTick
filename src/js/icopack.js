@@ -195,7 +195,7 @@ function icoSettingsHtml() {
     + (sets.length || cur ? `<label class="a11y-r"><span><b>Icon set</b><small>Redraws the icons everywhere: toolbars, lists, menus.</small></span><select data-pf="iconSet" aria-label="Icon set">${opts(have || !cur ? list : [...list, [cur, 'Not installed on this device']], cur)}</select></label>` : '')
     + (sets.length ? `<div class="ico-prev" aria-hidden="true">${ICO_SAMPLE.map(k => ic(k, 22)).join('')}</div>` : '')
     + `<p class="hint">${sets.length ? 'An icon pack can also add icons to the picker for tasks, lists and notes: they are there as soon as the pack is.' : 'Icon packs from the library (or a file of your own) redraw the icons everywhere and add new ones to the picker for tasks, lists and notes.'}${cur && !have ? ' The set you chose is not installed on this device, so OpenTick’s own icons are used here.' : ''}</p>`
-    + `<div class="ct-acts"><button type="button" class="btn sm" data-m="pklib">${ic('search', 14)} Browse packs…</button></div></div>`;
+    + `<div class="ct-acts"><button type="button" class="btn sm" data-m="pklibi">${ic('search', 14)} Browse packs…</button></div></div>`;
 }
 function icoRefresh() { const el = typeof $ === 'function' ? $('#icosec') : null; if (el && el.parentNode) { const t = document.createElement('div'); t.innerHTML = icoSettingsHtml(); el.replaceWith(t.firstElementChild); } }
 function icoChanged() { icoSync(true); if (typeof render === 'function') render(); icoRefresh(); }
