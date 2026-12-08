@@ -131,11 +131,13 @@ async function pickText(exts = ['json'], label = 'JSON', named = false) {
   return new Promise(res => { const i = document.createElement('input'); i.type = 'file'; i.accept = exts.map(x => '.' + x).join(','); i.onchange = async () => res(i.files[0] ? (named ? { text: await i.files[0].text(), name: i.files[0].name } : await i.files[0].text()) : null); i.click(); });
 }
 // With "Backups" encryption on the file is sealed (and carries the wrapped key, so the passphrase opens it on any device)
+// the text of a backup file, before any encryption: what "Export backup" saves and what the automatic backups (backup.js) save, so the two are the same format
+const exportBody = () => JSON.stringify({ ...S, _app: { name: 'OpenTick', version: APP_VERSION, schema: syncSchemaFor(S), exported: new Date().toISOString() } }, null, 1);
 async function exportData() {
   try {
-    const body = JSON.stringify({ ...S, _app: { name: 'OpenTick', version: APP_VERSION, exported: new Date().toISOString() } }, null, 1), sealed = vaultScope('backup');
+    const body = exportBody(), sealed = vaultScope('backup');
     if (sealed && !(await vaultEnsureKey(true))) return;
-    if (await saveText(`opentick-${todayStr()}${sealed ? '-encrypted' : ''}.json`, sealed ? await vFile(body, 'backup', SYNC_V) : body)) toast(sealed ? 'Exported, encrypted' : 'Exported');
+    if (await saveText(`opentick-${todayStr()}${sealed ? '-encrypted' : ''}.json`, sealed ? await vFile(body, 'backup', syncSchemaFor(S)) : body)) toast(sealed ? 'Exported, encrypted' : 'Exported');
   } catch (e) { toast('Export failed: ' + (e.message || e)); }
 }
 
@@ -272,7 +274,7 @@ async function loadSnaps(m) {
   box.innerHTML = (list.length ? list.map(x => `<div class="snap"><span><b>${esc(fmt(x.at))}</b><small>${x.tag ? 'Before deleting everything · ' : ''}${x.tasks < 0 ? 'Encrypted' : `${x.tasks} task${x.tasks === 1 ? '' : 's'}${x.sealed ? ' · encrypted' : ''}`}</small></span><button data-snaprs="${esc(x.key)}">Restore</button><button class="ib" data-snapdl="${esc(x.key)}" title="Download this backup" aria-label="Download this backup">${ic('download', 15)}</button></div>`).join('') : '<p class="hint">The first automatic backup is made a few seconds after you open the app.</p>')
     + `<div class="snapfoot"><button data-m="snapnow">${ic('refresh', 14)} Back up now</button><span class="hint">One copy a day, the last ${SNAP_KEEP} kept, on this device only.</span></div>`;
 }
-const SET_TABS = [['general', 'General', 'sliders'], ['appearance', 'Appearance', 'sparkles'], ['notifications', 'Notifications', 'bell'], ['access', 'Accessibility', 'eye'], ['sound', 'Sound & focus', 'volume'], ['buttons', 'Quick buttons', 'plus'], ['keys', 'Keyboard', 'code'], ['sections', 'Sections & packs', 'package'], ['data', 'Data & sync', 'cloud'], ['widgets', 'Widgets', 'layers'], ['integrations', 'Integrations', 'link'], ['about', 'About & privacy', 'info']];
+const SET_TABS = [['general', 'General', 'sliders'], ['appearance', 'Appearance', 'sparkles'], ['notifications', 'Notifications', 'bell'], ['access', 'Accessibility', 'eye'], ['sound', 'Sound & focus', 'volume'], ['buttons', 'Quick buttons', 'plus'], ['keys', 'Keyboard', 'code'], ['sections', 'Sections & packs', 'package'], ['data', 'Data & sync', 'cloud'], ['backups', 'Backups', 'download'], ['widgets', 'Widgets', 'layers'], ['integrations', 'Integrations', 'link'], ['about', 'About & privacy', 'info']];
 function openSettings(tab) {
   const s = S.settings; if (typeof tab === 'string') U.setTab = tab; if (!SET_TABS.some(t => t[0] === U.setTab)) U.setTab = 'general';
   const sec = (id, html) => `<section class="stab" data-tab="${id}" role="tabpanel"${U.setTab === id ? '' : ' hidden'}>${html}</section>`;
@@ -304,19 +306,23 @@ ${typeof undoSettingsHtml === 'function' ? undoSettingsHtml() : ''}
 <button data-m="impapps">${ic('upload', 18)}<span><b>Import from another app</b><small>TickTick, Todoist, Anytype, Trello…</small></span></button>
 <button data-m="import">${ic('upload', 18)}<span><b>Import a backup</b><small>Merge or replace · OpenTick JSON file</small></span></button>
 </div><h4 class="mh">Danger zone</h4><div class="dgrid"><button class="dz" data-m="wipe">${ic('trash', 18)}<span><b>Delete everything…</b><small>Tasks, lists, notes, habits and more · asks first</small></span></button></div>
-<h4 class="mh">Automatic backups</h4><div id="snaps" class="snaps"><p class="hint">Loading…</p></div>
+<h4 class="mh">Restore points on this device</h4><p class="hint">OpenTick keeps a copy inside the app once a day. Backups to a folder or a cloud account are under <b>Backups</b>.</p><div id="snaps" class="snaps"><p class="hint">Loading…</p></div>
 `)
-  + sec('widgets', `${isAndroidApp() ? `<div class="dgrid"><button data-m="widget">${ic('layers', 18)}<span><b>Home-screen widgets</b><small>Long-press the home screen → Widgets → OpenTick. There is one for tasks, lists, projects, notes, calendar, timetable, matrix, habits and focus.</small></span></button></div>` : `<div class="dgrid">${WG_KINDS.map(k => `<button data-m="widget" data-w="${k[0]}">${ic(k[2], 18)}<span><b>${k[1]}</b><small>${esc(k[3])}</small></span></button>`).join('')}</div><p class="hint">Small windows that stay on top and look like the app. They update as you work.</p>`}
+  + sec('backups', typeof backupSettingsHtml === 'function' ? backupSettingsHtml() : '')
+  + sec('widgets', `${isAndroidApp() ? `<div class="dgrid"><button data-m="widget">${ic('layers', 18)}<span><b>Home-screen widgets</b><small>Long-press the home screen → Widgets → OpenTick. There is one for tasks, lists, projects, notes, calendar, timetable, matrix, habits and focus.</small></span></button></div>` : `<div class="dgrid">${WG_KINDS.map(k => `<button data-m="widget" data-w="${k[0]}">${ic(k[2], 18)}<span><b>${k[1]}</b><small>${esc(k[3])}</small></span></button>`).join('')}</div><p class="hint">Small windows that stay on top and look like the app. They update as you work.</p><div class="dgrid"><button data-m="widget-close">${ic('x', 18)}<span><b>Close all widgets</b><small>Closes every open widget window, including one that stopped responding.</small></span></button></div>`}
 `)
   + sec('integrations', bridgeSettingsHtml())
   + sec('about', `<h4 class="mh">Help &amp; about</h4><div class="dgrid"><button data-m="help">${ic('book-open', 18)}<span><b>Help &amp; user guide</b><small>How everything works · printable</small></span></button><button data-m="aboutdlg">${ic('info', 18)}<span><b>About OpenTick</b><small>v${esc(APP_VERSION)} · source, licences &amp; credits</small></span></button></div>
 <div class="about">${logoHtml(40)}<div><b>OpenTick</b> <span class="ver">v${esc(APP_VERSION)}</span><br><span class="hint">${OTMETA.built ? 'Built ' + esc(OTMETA.built) + ' · ' : ''}Your data lives on this device. Turn on Sync to share it between devices, or export a JSON backup. Theme, sound and view settings stay per device.</span></div></div>
 ${updSettingsHtml()}
-${privacySettingsHtml()}`)
+${privacySettingsHtml()}${typeof logSettingsHtml === 'function' ? logSettingsHtml() : ''}`)
   + `</div></div><div class="mact"><button class="pri" data-m="ok">Done</button></div>`, m => { if (typeof prefTabShow === 'function') prefTabShow(m); if (!narrow(820) && $('#setq', m)) $('#setq', m).focus();
-    loadSnaps(m); scaleBind(m);
+    loadSnaps(m); scaleBind(m); if (typeof lgStatus === 'function') lgStatus(m);
     m.onchange = e => {
       const el = e.target;
+      if (typeof backupSettingsChange === 'function' && backupSettingsChange(el, m)) return;
+      if (typeof logSettingsChange === 'function' && logSettingsChange(el, m)) return;
+      if (typeof lacctChange === 'function' && lacctChange(el, m)) return;
       if (el.dataset.bnr) { S.settings.banners = el.checked; save(); return; }
       if (el.dataset.ck) { S.settings.clock[el.dataset.ck] = el.checked; save(); clockPaint(); return; }
       if (el.dataset.upd === 'auto') { updToggle(el.checked); return; }
@@ -348,6 +354,8 @@ ${privacySettingsHtml()}`)
       if (!b) { if (e.target.classList.contains('mback')) { closeModal(); render(); } return; }
       const a = b.dataset.m;
       if (typeof packsSettingsAct === 'function' && packsSettingsAct(a, b, m)) return;
+      if (typeof backupSettingsAct === 'function' && backupSettingsAct(a, b, m)) return;
+      if (typeof logSettingsAct === 'function' && logSettingsAct(a, b, m)) return;
       if (lookSettingsAct(a, b, m)) return;
       if (qbSettingsAct(a, b)) return;
       if (statsSettingsAct(a)) return;
@@ -356,6 +364,7 @@ ${privacySettingsHtml()}`)
       else if (a === 'export') exportData();
       else if (a === 'import') { closeModal(); importData(); }
       else if (a === 'widget') { if (isAndroidApp()) { widgetPush(true); toast('Long-press the home screen, choose Widgets, then OpenTick'); } else openMiniWidget(b.dataset.w || 'tasks'); }
+      else if (a === 'widget-close') closeAllWidgets().then(n => toast(n ? `Closed ${n} widget${n === 1 ? '' : 's'}` : 'No widgets are open'));
       else if (a === 'bgfx') { closeModal(); openBgSettings(); }
       else if (a === 'help') { closeModal(); openHelp(); }
       else if (a === 'aboutdlg') { closeModal(); openAbout(); }
@@ -1284,6 +1293,7 @@ document.addEventListener('touchend', e => { if (!swipe) return; const t = e.cha
 let APP_STARTED = false;
 function appStart() {
   APP_STARTED = true;
+  logI('app', WIDGET ? 'widget window started' : 'started', { version: APP_VERSION, platform: lgPlatform(), tasks: S.tasks.length, notes: S.notes.length, encrypted: !!(Vault.cfg && Vault.cfg.scopes && (Vault.cfg.scopes.local || Vault.cfg.scopes.sync)) }); // counts only, never what is in them
   if (!WIDGET) homeApply();
   motionApply(); a11yApply();
   applyTheme();
@@ -1303,6 +1313,7 @@ function appStart() {
   startSync();
   if (!WIDGET) setTimeout(() => { try { tzWatch(); } catch (e) { /* later */ } }, 600); // did the device change zone while OpenTick was closed?
   if (!WIDGET) updStart(); // does nothing unless the person turned the update check on
+  if (!WIDGET && typeof backupStart === 'function') backupStart(); // does nothing unless the person chose where backups go (Settings → Backups)
   if (!WIDGET) { setTimeout(widgetPull, 900); window.addEventListener('focus', widgetPull); widgetPush(); bgStart(); }
 }
 // the data is open again (unlocked after a lock, or switched to another vault): show it, and bring the reminders and sync back
@@ -1311,6 +1322,7 @@ function appResume() {
   motionApply(); a11yApply(); applyTheme(); applyScale(null, { quiet: true }); bgApply(); uiApply(); clockPaint(); paintDock();
   render(); checkReminders(); csoundLoad(true); widgetPush(true); bgSync(true);
   if (Sync.on) setTimeout(() => syncNow(), 400);
+  if (!WIDGET && typeof backupTick === 'function') setTimeout(backupTick, 3000); // a backup that waited for the unlock
 }
 // a change made in another window of the app (a mini widget, a second tab) arrives through storage; encrypted data is opened first
 async function storageReload() {

@@ -43,18 +43,18 @@ Pushing the tag is all it takes. The **Release** workflow works in six stages:
 | 2 | **tests** | The CI workflow (unit tests, pack library check, browser tests, Rust check). It runs *while* the builds run to save time, but step 4 refuses to make a release unless it passed. |
 | 3 | **build** | Desktop, Android, web, Docker, iOS and the smartwatch packages run side by side; Snap and the MSIX bundle wrap the desktop builds. |
 | 4 | **release** | **One** GitHub Release containing every file, `SHA256SUMS.txt`, signed build attestations, a description that starts with *what's new* and has a downloads table, and GitHub's own *What's Changed* list underneath. |
-| 5 | **publish** | Only after the release exists, each on its own: Docker registry, Snap Store, Microsoft Store, Chocolatey, Scoop, Winget. A missing secret makes a publisher skip itself with a warning. |
+| 5 | **publish** | Only after the release exists, each on its own: Docker registry, Snap Store, Microsoft Store, Chocolatey, Scoop, Homebrew, Winget. A missing secret makes a publisher skip itself with a warning. |
 | 6 | **summary** | Always runs, even after a failure. A table at the top of the run page: every stage, its result, and whether it was required or optional. Start reading there. |
 
 Required: desktop, Android, web, Docker, Snap, the MSIX bundle and the tests. Optional (the release is still made if they fail or are skipped): iOS, the smartwatch packages and every publisher.
 
 **Dry run:** Actions → Release → Run workflow, leave "publish" off. Everything is built and tested, nothing is released or pushed, and the files stay in the run's artifacts.
 
-**Pre-releases:** a tag with a dash (`v0.6.0-beta.1`) makes a GitHub pre-release. It goes to the Snap Store `beta` channel, gets only its own Docker tag (never `latest`), and is not sent to the Microsoft Store, Chocolatey, Scoop or Winget.
+**Pre-releases:** a tag with a dash (`v0.6.0-beta.1`) makes a GitHub pre-release. It goes to the Snap Store `beta` channel, gets only its own Docker tag (never `latest`), and is not sent to the Microsoft Store, Chocolatey, Scoop, Homebrew or Winget.
 
 ## The workflows
 
-Eighteen files in `.github/workflows/`, grouped by the first word of their name. Everything starts from `ci.yml`, `release.yml`, `prepare-release.yml`, `deploy-pages.yml` or `update-screenshots.yml`;
+Nineteen files in `.github/workflows/`, grouped by the first word of their name. Everything starts from `ci.yml`, `release.yml`, `prepare-release.yml`, `deploy-pages.yml` or `update-screenshots.yml`;
 the `build-*` and `publish-*` files are building blocks that Release calls (each can also be run by hand to try one piece or retry a failed one).
 
 | File | What it does | Runs on |
@@ -74,6 +74,7 @@ the `build-*` and `publish-*` files are building blocks that Release calls (each
 | `publish-microsoft-store.yml` | submits the `.msixupload` to the Microsoft Store | called by Release (stable only) |
 | `publish-chocolatey.yml` | builds the Chocolatey package, attaches it to the release, pushes it | called by Release (stable only) |
 | `publish-scoop.yml` | opens a pull request on the Scoop bucket | called by Release (stable only) |
+| `publish-homebrew.yml` | downloads the real macOS `.dmg`, hashes it, checks the hash against `SHA256SUMS.txt` and opens a pull request on the Homebrew tap ([HOMEBREW.md](HOMEBREW.md)) | called by Release (stable only) |
 | `publish-winget.yml` | opens a pull request on `microsoft/winget-pkgs` (off until configured) | called by Release (stable only) |
 | `deploy-pages.yml` | website (and `/eink/`, `/watch/` and the privacy policy) on GitHub Pages | pushes to `main` |
 | `update-screenshots.yml` | photographs the **released** web zip (verified against `SHA256SUMS.txt` and its attestation) with invented data and opens a pull request with new README pictures. Fails rather than falling back to the source; does nothing when the pictures already show that release. See [SCREENSHOTS.md](SCREENSHOTS.md). **Optional**: a failure never stops a release | called by Release (stable only), a published release, every Monday, or by hand |
@@ -111,6 +112,8 @@ The groups come from **pull request labels**. A pull request lands in the first 
 
 Pull requests labelled `skip-changelog`, `duplicate`, `invalid`, `wontfix` or `question`, and anything by `github-actions`, are left out.
 
+> **0.10.1:** some things cannot be tested without a real device, account or server (a widget window on each desktop, the tray, `opentick://` links, the log file, live cloud sign-ins, the deployed library service, the device key in each webview, Homebrew). They are listed with how to check each in [RELEASE-CHECKS-0.10.1.md](RELEASE-CHECKS-0.10.1.md).
+
 ## What CI checks
 
 `ci.yml` runs three independent jobs on every pull request and every push to `main`, and again as the first gate of every release:
@@ -134,6 +137,7 @@ Add under Settings → Secrets and variables → Actions. Nothing is ever commit
 | variable `MS_STORE_APP_ID` | Microsoft Store | the app's **Store ID** (`9P…`, Product identity). Defaults to `9PDNNTK8TZ39` |
 | `CHOCOLATEY_API_KEY` | Chocolatey | from your chocolatey.org account |
 | `OPENTICK_SCOOP_TOKEN` | Scoop | can open pull requests on `JebbyCodes/OpenTick-Scoop` |
+| `OPENTICK_HOMEBREW_TOKEN` | Homebrew | can open pull requests on `JebbyCodes/homebrew-tap` |
 | `WINGET_TOKEN` + variable `WINGET_IDENTIFIER` | Winget (optional) | the package must already exist in microsoft/winget-pkgs; `public_repo` token from an account with a fork |
 | `IOS_CERTIFICATE`, `IOS_CERTIFICATE_PASSWORD`, `IOS_MOBILE_PROVISION`, `APPLE_DEVELOPMENT_TEAM` | iOS `.ipa` (optional) | base64 `.p12` and `.mobileprovision`; see [Tauri's iOS signing guide](https://v2.tauri.app/distribute/sign/ios/) |
 | `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` | macOS signing and notarisation (optional) | without them the `.dmg` is unsigned |
@@ -214,5 +218,5 @@ Deliberately not built:
 
 - **32-bit Linux:** Tauri 2's web view (WebKitGTK 4.1) has no supported 32-bit Linux build. Use the Docker image (it has 32-bit x86 and ARMv7 variants) or the web app.
 - **Windows 7/8, macOS older than 10.15:** not supported by the web views Tauri 2 uses.
-- **Flatpak, Homebrew cask, AUR:** possible later; they need their own repositories or manifests.
+- **Flatpak, AUR:** possible later; they need their own repositories or manifests.
 - **Unsigned iOS:** Tauri cannot produce an installable unsigned `.ipa`; without Apple credentials the iOS job is skipped.

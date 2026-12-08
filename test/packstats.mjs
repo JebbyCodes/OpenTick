@@ -3,6 +3,8 @@
 // never does (a pack from a file, a removed or switched-off pack, adding a pack, downloading it); the request is exactly { pack, token } and nothing else; once per pack
 // per device; retries keep the SAME token and back off; permanent refusals are dropped; turning it off drops what waits; nothing here is synced; the address the library
 // publishes is checked; the Settings text.
+// 0.10.1: the same switch also counts INSTALLS (section 10): a pack from the library that was added, once per pack per device, { pack, version, token } to /v1/install; a pack from a file never.
+// Sections 1-9 are about USE, so A.net() leaves the install requests out; A.netAll() has everything.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { makeApp, clock } from './harness.mjs';
@@ -15,7 +17,8 @@ const dev = () => {
   A.__run('globalThis.__net = []');
   A.__run(`httpx = async (method, url, headers, body) => { __net.push({ method, url, headers, body }); const s = __reply(); if (s === 0) throw new Error('offline'); return { status: s, ok: s >= 200 && s < 300 }; }`);
   A.__run('globalThis.__reply = () => 204');
-  A.net = () => J(A.__run('__net')); A.setReply = s => A.__run(`globalThis.__reply = () => ${s}`); A.clear = () => A.__run('__net.length = 0');
+  A.netAll = () => J(A.__run('__net')); A.net = () => A.netAll().filter(r => !/\/v1\/install$/.test(r.url));
+  A.setReply = s => A.__run(`globalThis.__reply = () => ${s}`); A.clear = () => A.__run('__net.length = 0');
   return A;
 };
 const run = (A, code) => J(A.__run(code));
@@ -65,7 +68,7 @@ const sec = (A, packId) => A.S.csections.find(s => s.packId === packId);
   A.__run(`pkstSection(xsById(${q(sf.id)}))`); await settle(); assert.deepEqual(A.net(), [], 'a pack from a file is never counted (it may be a changed copy)');
   assert.equal(run(A, 'S.settings.packStats.pend') && Object.keys(run(A, 'S.settings.packStats.pend')).length, 0);
   const lib = install(A, 'home-maintenance'), sl = sec(A, lib.id);
-  assert.deepEqual(A.net(), [], 'adding a pack is not use'); // (installing already happened above with counting on)
+  assert.deepEqual(A.net(), [], 'adding a pack is not use'); // (installing already happened above with counting on; its install count is section 10's business)
   A.__run(`pksSetState(${q(lib.id)}, 'disabled')`); A.__run(`pkstSection(xsById(${q(sl.id)}))`); await settle(); assert.deepEqual(A.net(), [], 'a switched-off pack is not counted');
   A.__run(`pksSetState(${q(lib.id)}, 'removed')`); A.__run(`pkstSection(xsById(${q(sl.id)}))`); await settle(); assert.deepEqual(A.net(), [], 'a removed pack is not counted');
   A.__run(`pksSetState(${q(lib.id)}, 'installed')`); A.__run(`pkstSection(xsById(${q(sl.id)}))`); await settle(); assert.equal(A.net().length, 1, 'switched back on: the first real use counts');
@@ -168,6 +171,45 @@ const sec = (A, packId) => A.S.csections.find(s => s.packId === packId);
   assert.ok(!JSON.stringify(run(A, 'S.prefs || null')).includes('packStats'));
   // a damaged stored value never breaks anything
   for (const junk of [null, 7, 'x', [], { on: 'yes' }, { on: true, pend: [], done: 5, url: 3 }]) { A.S.settings.packStats = junk; A.__run('pkstUse("garden-journal")'); A.__run('pkstSettingsHtml()'); }
+}
+
+/* ---------- 10. installs (0.10.1): { pack, version, token } to /v1/install, once per pack per device, opt-in, never for a file ---------- */
+{
+  // off: nothing at all
+  const O = dev(); install(O, 'garden-journal'); O.__run(`pkstInstalled('garden-journal', '1.0.0')`); await settle(); assert.deepEqual(O.netAll(), [], 'off: an install is not counted and nothing is remembered');
+  assert.equal(O.S.settings.packStats, undefined);
+  const A = dev(); on(A); const pack = install(A, 'garden-journal'); await settle();
+  const n = A.netAll(); assert.equal(n.length, 1, 'adding a library pack with counting on is one request'); assert.equal(n[0].method, 'POST'); assert.equal(n[0].url, USAGE + '/v1/install');
+  assert.deepEqual(Object.keys(n[0].headers), ['Content-Type'], 'no cookie, no authorisation, no identifier');
+  const body = JSON.parse(n[0].body); assert.deepEqual(Object.keys(body).sort(), ['pack', 'token', 'version'], 'only the pack, its version and a random code');
+  assert.equal(body.pack, pack.id); assert.equal(body.version, pack.version); assert.match(body.token, /^[0-9a-f]{32}$/);
+  for (const secret of ['tomatoes', 'Garden', A.S.settings.theme]) if (secret !== body.pack) assert.ok(!n[0].body.includes(secret), 'nothing else is in it: ' + secret);
+  let st = run(A, 'S.settings.packStats'); assert.deepEqual(st.ipend, {}, 'the token is deleted once the count is received'); assert.ok(st.idone[pack.id] > 0, 'and the pack is marked as counted');
+  assert.ok(!JSON.stringify(st).includes(body.token), 'the token is not kept after it was received');
+  A.clear(); A.__run(`pkstInstalled(${q(pack.id)}, ${q(pack.version)})`); await settle(); assert.deepEqual(A.netAll(), [], 'once per pack per device');
+  // adding is not use; the use count is its own, with its own token
+  assert.deepEqual(A.net(), [], 'the install is not a use');
+  const s = sec(A, pack.id); A.__run(`pkstSection(xsById(${q(s.id)}))`); await settle(); const u = A.net(); assert.equal(u.length, 1); assert.equal(u[0].url, USAGE + '/use'); assert.notEqual(JSON.parse(u[0].body).token, body.token, 'a use and an install never share a code');
+  // a pack from a file, a pack that is not installed, a version that is not a version
+  const B = dev(); on(B); install(B, 'garden-journal', { kind: 'file' }); await settle(); assert.deepEqual(B.netAll(), [], 'a pack from a file is never counted');
+  for (const bad of [['', '1.0.0'], [7, '1.0.0'], ['no-such-pack', '1.0.0'], ['garden-journal', ''], ['garden-journal', '1.0'], ['garden-journal', '1.0.0; drop'], ['garden-journal', null]]) B.__run(`pkstInstalled(${q(bad[0])}, ${q(bad[1])})`);
+  await settle(); assert.deepEqual(B.netAll(), [], 'nothing for a pack that is not a library pack here, or a version that is not a version');
+  // no address yet: it waits on this device and goes when the library publishes one
+  const C = dev(); C.__run('pkstSetOn(true)'); C.clear(); install(C, 'garden-journal'); await settle(); assert.deepEqual(C.netAll(), []);
+  assert.ok(run(C, 'S.settings.packStats.ipend')['garden-journal'], 'waiting'); C.__run(`pkstLearn(${q(USAGE)})`); C.__run('pkstFlush()'); await settle(); assert.equal(C.netAll().length, 1); assert.equal(C.netAll()[0].url, USAGE + '/v1/install');
+  // failures keep the same code and back off; refusals drop it
+  const D = dev(); on(D); D.setReply(503); const dp = install(D, 'garden-journal'); await settle();
+  const w = run(D, 'S.settings.packStats.ipend')[dp.id]; assert.ok(w && w.next > clock.t && w.n === 1, 'kept, and not retried at once'); const tok = w.t;
+  D.clear(); D.setReply(204); D.__run('pkstFlush()'); await settle(); assert.deepEqual(D.netAll(), [], 'waiting for its time');
+  clock.t += 2 * 60e3; D.__run('pkstFlush()'); await settle(); assert.equal(D.netAll().length, 1); assert.equal(JSON.parse(D.netAll()[0].body).token, tok, 'finally sent with the very same code');
+  for (const bad of [400, 404, 413, 422]) { const E = dev(); on(E); E.setReply(bad); install(E, 'garden-journal'); await settle(); assert.equal(E.netAll().length, 1); assert.deepEqual(run(E, 'S.settings.packStats.ipend'), {}, bad + ': dropped, not retried for ever'); }
+  // turning counting off drops the waiting ones and keeps no code
+  const F = dev(); on(F); F.setReply(500); install(F, 'garden-journal'); await settle(); assert.ok(Object.keys(run(F, 'S.settings.packStats.ipend')).length);
+  F.__run('pkstSetOn(false)'); const fs = run(F, 'S.settings.packStats'); assert.deepEqual(fs.ipend, {}); assert.ok(!JSON.stringify(fs).match(/[0-9a-f]{32}/), 'no code is left on the device');
+  // never synced
+  const G = dev(); on(G); G.setReply(500); const gp = install(G, 'garden-journal'); await settle(); const gt = run(G, 'S.settings.packStats.ipend')[gp.id].t; assert.ok(!JSON.stringify(G.buildPayload()).includes(gt), 'the code is not in what sync uploads');
+  // damaged stored values never break anything
+  for (const junk of [{ on: true, ipend: [], idone: 5 }, { on: true, ipend: 'x', idone: null, url: USAGE }]) { G.S.settings.packStats = junk; G.__run(`pkstInstalled('garden-journal','1.0.0')`); G.__run('pkstSettingsHtml()'); }
 }
 
 /* ---------- 9. the text ---------- */

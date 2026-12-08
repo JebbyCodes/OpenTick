@@ -1,0 +1,120 @@
+name: Publish / Homebrew
+
+# =====================================================================================================================================
+#  Publish / Homebrew: `brew install --cask JebbyCodes/tap/opentick`
+# =====================================================================================================================================
+#  Homebrew installs casks from a "tap" (a separate GitHub repository, here JebbyCodes/homebrew-tap). This workflow downloads the macOS
+#  .dmg that the release REALLY contains, works out its SHA-256 itself, writes Casks/opentick.rb from packaging/homebrew/opentick.rb.tmpl
+#  and opens a PULL REQUEST on the tap. It never pushes straight to the tap, and a checksum is never typed by hand or guessed: the
+#  script refuses anything that is not 64 hex characters. If the .dmg is missing, nothing is proposed.
+#
+#  The .dmg may be unsigned (it is, unless the Apple signing secrets are set, see docs/RELEASING.md). The cask says so in its caveats and
+#  neither this workflow nor the documentation ever tells anyone to turn off macOS's checks (no --no-quarantine, no xattr, no spctl).
+#
+#  Secret: OPENTICK_HOMEBREW_TOKEN, a personal access token that can open pull requests on the tap. Without it this workflow skips
+#  itself with a warning.
+#  Called by: Release (stable releases only).  Retry by hand: Actions -> Publish / Homebrew -> Run workflow -> tag (for example v0.10.1).
+# =====================================================================================================================================
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag (for example v0.10.1)
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag (for example v0.10.1)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: homebrew-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  homebrew:
+    name: Update the Homebrew tap
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # ---- 1. Is there a token? -----------------------------------------------------------------------------------------------------
+      - name: Check for the tap token
+        id: gate
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.OPENTICK_HOMEBREW_TOKEN }}
+        run: |
+          if [ -n "$TOKEN" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=Homebrew skipped::Add the OPENTICK_HOMEBREW_TOKEN secret (a token that can open pull requests on JebbyCodes/homebrew-tap)."
+          fi
+
+      # ---- 2. Write the cask from the real installer ---------------------------------------------------------------------------------
+      - name: Check out this repository (for the template and the script)
+        if: steps.gate.outputs.ready == 'true'
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+          path: opentick
+
+      - name: Check out the Homebrew tap
+        if: steps.gate.outputs.ready == 'true'
+        uses: actions/checkout@v7
+        with:
+          repository: JebbyCodes/homebrew-tap
+          ref: main
+          token: ${{ secrets.OPENTICK_HOMEBREW_TOKEN }}
+          path: tap
+
+      - name: Download the .dmg and write the cask
+        if: steps.gate.outputs.ready == 'true'
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Not a stable tag: $TAG (pre-releases are not put in the tap)"; exit 1; }
+
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/OpenTick_${version}_universal.dmg"
+          curl -fsSL "$url" -o OpenTick.dmg
+          echo "Installer: $url ($(stat -c %s OpenTick.dmg) bytes)"
+          # the release also publishes SHA256SUMS.txt: the file we hashed must be the file it lists
+          curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/SHA256SUMS.txt" -o SHA256SUMS.txt
+          listed="$(awk '$2 ~ /OpenTick_.*_universal\.dmg$/ {print $1}' SHA256SUMS.txt | head -n1)"
+          actual="$(sha256sum OpenTick.dmg | cut -d' ' -f1)"
+          echo "SHA-256 (downloaded):  $actual"
+          echo "SHA-256 (SHA256SUMS):  ${listed:-<not listed>}"
+          [ -n "$listed" ] && [ "$listed" = "$actual" ] || { echo "::error::The downloaded .dmg does not match SHA256SUMS.txt. Nothing is proposed."; exit 1; }
+
+          mkdir -p tap/Casks
+          node opentick/scripts/release/homebrew-cask.mjs --version "$version" --sha256 "$actual" --out tap/Casks/opentick.rb
+          grep -q "sha256 \"$actual\"" tap/Casks/opentick.rb && grep -q "version \"$version\"" tap/Casks/opentick.rb
+
+      # ---- 3. Ask a human to review it ------------------------------------------------------------------------------------------------
+      - name: Open or update the pull request
+        if: steps.gate.outputs.ready == 'true'
+        uses: peter-evans/create-pull-request@v8
+        with:
+          token: ${{ secrets.OPENTICK_HOMEBREW_TOKEN }}
+          path: tap
+          branch: automation/update-opentick-cask
+          delete-branch: true
+          commit-message: "Update OpenTick to ${{ inputs.tag }}"
+          title: "Update OpenTick to ${{ inputs.tag }}"
+          body: |
+            Automated Homebrew cask update for OpenTick ${{ inputs.tag }}.
+
+            - `version` and `sha256` come from the macOS .dmg attached to the release, downloaded by the workflow and hashed there. The hash was also compared with the release's `SHA256SUMS.txt`.
+            - The rest of the file comes from `packaging/homebrew/opentick.rb.tmpl` in the OpenTick repository at that tag.
+            - The .dmg may be unsigned (see the cask's caveats). Nothing here turns off any macOS check.
+
+            Please look at the checksum and, if you can, install it once (`brew install --cask ./Casks/opentick.rb`) before merging.

@@ -76,6 +76,7 @@ const EXPECTED_WORKFLOWS = [
   'prepare-release.yml',
   'publish-chocolatey.yml',
   'publish-docker.yml',
+  'publish-homebrew.yml',
   'publish-microsoft-store.yml',
   'publish-scoop.yml',
   'publish-snap-store.yml',

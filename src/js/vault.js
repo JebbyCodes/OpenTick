@@ -27,7 +27,7 @@ const vErr = (code, msg) => Object.assign(new Error(msg || code), { vault: code 
 const vaultAvail = () => typeof crypto !== 'undefined' && !!crypto.subtle && typeof crypto.getRandomValues === 'function' && (typeof isSecureContext === 'undefined' || isSecureContext !== false);
 
 /* ---------- state ---------- */
-const vaultDefaults = () => ({ scopes: { local: true, backup: true, sync: true }, auto: 0, remember: false, widgets: false, hv: 1, theme: '', mig: 0 });
+const vaultDefaults = () => ({ scopes: { local: true, backup: true, sync: true }, auto: 0, remember: false, widgets: false, tray: false, hv: 1, theme: '', mig: 0 });
 function vaultReadCfg() {
   try {
     const c = JSON.parse(localStorage.getItem(VAULT_CFG));
@@ -190,7 +190,7 @@ async function vPersistRun() {
         localStorage.setItem(VAULT_ENC, JSON.stringify(env));
         if (Vault.committed) localStorage.setItem(KEY, VAULT_STUB); // only once the vault itself is saved: until then the readable copy is all there is
         if (VP.failed) { VP.failed = 0; }
-      } catch (e) { if (!VP.failed++ && typeof toast === 'function') toast(e && e.vault === 'locked' ? 'Locked: your last change was not saved' : 'Could not save — storage is full'); }
+      } catch (e) { logE('storage', 'could not save the encrypted data', { err: e, locked: !!(e && e.vault === 'locked'), failures: VP.failed + 1 }); if (!VP.failed++ && typeof toast === 'function') toast(e && e.vault === 'locked' ? 'Locked: your last change was not saved' : 'Could not save — storage is full'); }
     }
   } finally { VP.busy = false; for (const f of VP.waiters.splice(0)) f(); }
 }
@@ -200,7 +200,7 @@ function persist(quiet) {
   if (Vault.locked) return false;
   if (Vault.cfg && Vault.cfg.scopes.local) { if (!Vault.key) return false; vPersistLocal(JSON.stringify(S)); vHint(); return true; }
   try { localStorage.setItem(KEY, JSON.stringify(S)); return true; }
-  catch (e) { if (!quiet && typeof toast === 'function') toast('Could not save — storage is full'); return false; }
+  catch (e) { logE('storage', 'could not save: storage is full or unavailable', { err: e }); if (!quiet && typeof toast === 'function') toast('Could not save — storage is full'); return false; }
 }
 // the lock screen wears your theme: its name is not a secret, and it is kept beside the vault, not inside the data
 function vHint() { try { const t = S.settings && S.settings.theme; if (Vault.committed && Vault.cfg && t && Vault.cfg.theme !== t && /^[\w-]{1,40}$/.test(t)) { Vault.cfg.theme = t; localStorage.setItem(VAULT_CFG, JSON.stringify(Vault.cfg)); } } catch (e) { /* cosmetic */ } }
@@ -268,11 +268,12 @@ async function vaultEnable(pass, scopes, o = {}) {
     flush(); await vDrain(); // the encrypted copy is written first …
     vaultSaveCfg();           // … and only then is the vault itself saved: the commit point. Before it nothing has changed; after it, the data needs the key
     if (Vault.cfg.scopes.local) localStorage.setItem(KEY, VAULT_STUB);
-  } catch (e) { Vault.cfg = prev; Vault.keys.delete(header.id); Vault.key = null; Vault.committed = false; try { localStorage.removeItem(VAULT_ENC); } catch (x) { /* nothing */ } throw e; }
+  } catch (e) { logE('crypto', 'turning encryption on failed (nothing was changed)', { err: e }); Vault.cfg = prev; Vault.keys.delete(header.id); Vault.key = null; Vault.committed = false; try { localStorage.removeItem(VAULT_ENC); } catch (x) { /* nothing */ } throw e; }
   if (Vault.cfg.remember) await vRememberPut(key);
   vShareStart();
   await vaultReseal(o.progress);
   Vault.cfg.mig = 0; vaultSaveCfg();
+  logI('crypto', 'encryption turned on', { scopes: Vault.cfg.scopes, remember: !!Vault.cfg.remember });
   if (typeof Sync !== 'undefined') { Sync.cfg.encSeen = false; Sync.cfg.hdr = 0; Sync.cfg.fp = null; saveSyncCfg(); } // the next sync uploads the sealed copy
   if (typeof hooks !== 'undefined') hooks.change();
   return recovery;
@@ -288,6 +289,7 @@ async function vaultSetScopes(next, o = {}) {
     saveSyncCfg();
   }
   await vaultReseal(o.progress);
+  logI('crypto', 'what is encrypted was changed', { from: was, to: Vault.cfg.scopes });
   if (typeof hooks !== 'undefined') hooks.change();
 }
 // turn encryption off: everything is written back readable, then the vault (and any remembered key) is erased
@@ -302,6 +304,7 @@ async function vaultDisable(o = {}) {
   Vault.committed = false; await vRememberDel();
   if (typeof Sync !== 'undefined') saveSyncCfg();
   Vault.keys.set(id, key);                           // kept for this session only, so one last sync can still read the (encrypted) cloud copy and replace it
+  logI('crypto', 'encryption turned off');
   return cfg;
 }
 // another device's vault (it came with a synced or imported file): adopt it with the passphrase typed for it. Local data is merged by the caller.
@@ -309,7 +312,7 @@ async function vaultJoin(header, how, secret, o = {}) {
   vHeaderCheck(header);
   const key = await vUnlockHeader(header, how, secret), prev = Vault.cfg, d = vaultDefaults();
   Vault.keys.set(header.id, key);
-  Vault.cfg = { ...d, id: header.id, v: 1, hv: header.hv || 1, kdf: header.kdf, p: header.p, r: header.r || null, scopes: { local: o.local !== false, backup: true, sync: true }, auto: prev ? prev.auto : 0, remember: prev ? !!prev.remember : false, widgets: prev ? !!prev.widgets : false, mig: 1, theme: (S.settings && S.settings.theme) || '' };
+  Vault.cfg = { ...d, id: header.id, v: 1, hv: header.hv || 1, kdf: header.kdf, p: header.p, r: header.r || null, scopes: { local: o.local !== false, backup: true, sync: true }, auto: prev ? prev.auto : 0, remember: prev ? !!prev.remember : false, widgets: prev ? !!prev.widgets : false, tray: prev ? !!prev.tray : false, mig: 1, theme: (S.settings && S.settings.theme) || '' };
   Vault.key = key; Vault.locked = false; Vault.committed = false;
   flush(); await vDrain(); vaultSaveCfg();
   if (Vault.cfg.scopes.local) localStorage.setItem(KEY, VAULT_STUB);
@@ -317,6 +320,7 @@ async function vaultJoin(header, how, secret, o = {}) {
   vShareStart();
   await vaultReseal(o.progress);
   Vault.cfg.mig = 0; vaultSaveCfg();
+  logI('crypto', 'joined the vault of another device', { local: Vault.cfg.scopes.local });
   return key;
 }
 // the same vault, written with a newer header (another device changed the passphrase or the recovery key): keep the newest one
@@ -328,7 +332,7 @@ function vaultAdoptHeader(h) {
 async function vaultChangePass(oldSecret, how, newPass) {
   const st = vStrength(newPass); if (!st.ok) throw vErr('weak', st.tip || 'Choose a stronger passphrase');
   const h = await vRewrapPass(vaultHeader(), how, oldSecret, newPass);
-  Vault.cfg = { ...Vault.cfg, hv: h.hv, kdf: h.kdf, p: h.p }; vaultSaveCfg();
+  Vault.cfg = { ...Vault.cfg, hv: h.hv, kdf: h.kdf, p: h.p }; vaultSaveCfg(); logI('crypto', 'passphrase changed');
   if (typeof hooks !== 'undefined') hooks.change(); // the new header is part of the next sync
   return true;
 }

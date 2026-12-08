@@ -33,7 +33,8 @@ def serve(ctx, st):
     def usage(route):
         r = route.request
         if r.method == 'OPTIONS': return route.fulfill(status=204, headers=CORS)
-        st['use'].append({'method': r.method, 'url': r.url, 'body': r.post_data, 'headers': {k.lower(): v for k, v in r.headers.items()}})
+        # 0.10.1: adding a library pack is an INSTALL count (POST /v1/install, its own list); the rest of this test is about USE
+        st['inst' if r.url.endswith('/v1/install') else 'use'].append({'method': r.method, 'url': r.url, 'body': r.post_data, 'headers': {k.lower(): v for k, v in r.headers.items()}})
         route.fulfill(status=st['reply'], headers=CORS, body='')
     ctx.route(BASE + '**', lib); ctx.route(USAGE + '/**', usage)
 
@@ -52,7 +53,7 @@ def new_entry(pg, tap, title):
 def run(mobile):
     with sync_playwright() as p:
         b, ctx, pg = launch(p, mobile=mobile, w=390 if mobile else 1280, h=780 if mobile else 850)
-        st = {'lib': [], 'use': [], 'reply': 204}; serve(ctx, st)
+        st = {'lib': [], 'use': [], 'inst': [], 'reply': 204}; serve(ctx, st)
         tap = (lambda s: pg.tap(s)) if mobile else (lambda s: pg.click(s))
         # ---- off: it says so, and nothing is sent however a pack is used ----
         pg.evaluate("openSettings('sections')"); pg.wait_for_selector('#pkl-code'); pg.wait_for_timeout(150)
@@ -84,14 +85,22 @@ def run(mobile):
         new_entry(pg, tap, 'More'); pg.wait_for_timeout(300); assert len(st['use']) == 1, 'once per pack on this device'
         # ---- ticking counts for a second pack; a pack from a file is not counted ----
         pg.evaluate("S.csections.forEach(s => s.checkable = true); save()")
-        add_from_library(pg, tap, 'home-maintenance'); pg.wait_for_selector('[data-act=xsadd]'); new_entry(pg, tap, 'Check the boiler'); pg.wait_for_timeout(500)
+        assert st['inst'] == [], 'a pack added while counting was off is never counted afterwards'
+        add_from_library(pg, tap, 'home-maintenance'); pg.wait_for_timeout(500)
+        assert len(st['inst']) == 1, ('adding a library pack with counting on is one install request', st['inst']); iq = st['inst'][0]; ib = json.loads(iq['body'])
+        assert iq['method'] == 'POST' and iq['url'] == USAGE + '/v1/install' and sorted(ib) == ['pack', 'token', 'version'] and ib['pack'] == 'home-maintenance' and len(ib['token']) == 32 and ib['version'].count('.') == 2, ib
+        for h in ('cookie', 'authorization'): assert h not in iq['headers'], ('no identifying header', iq['headers'])
+        assert pg.evaluate("S.settings.packStats.ipend") == {} and 'home-maintenance' in pg.evaluate("S.settings.packStats.idone"), 'received: the code is deleted, the pack is marked'
+        assert ib['token'] not in json.dumps(pg.evaluate("[localStorage.getItem('opentick'), Object.keys(localStorage).map(k => localStorage.getItem(k))]")), 'the install code is not left on the device either'
+        pg.wait_for_selector('[data-act=xsadd]'); new_entry(pg, tap, 'Check the boiler'); pg.wait_for_timeout(500)
         assert len(st['use']) == 2 and json.loads(st['use'][1]['body'])['pack'] == 'home-maintenance', st['use']
         assert json.loads(st['use'][1]['body'])['token'] != body['token'], 'every pack has its own token'
+        assert json.loads(st['use'][1]['body'])['token'] != ib['token'], 'a use and an install of the same pack never share a code'
         pg.evaluate("packInstall(packParse(%s).pack, { kind: 'file' })" % json.dumps((FIX / 'garden-journal.json').read_text())); pg.wait_for_timeout(200)
         pg.evaluate("U.page = S.csections.find(s => s.packId === 'garden-journal').id; render()"); pg.wait_for_selector('[data-act=xsadd]')
         new_entry(pg, tap, 'Sow the beans'); pg.wait_for_timeout(400); assert len(st['use']) == 2, ('a pack from a file is never counted', st['use'])
         # ---- a colour theme from a library pack ----
-        add_from_library(pg, tap, 'calm-themes'); assert len(st['use']) == 2, 'adding a pack is not use'
+        n_inst = len(st['inst']); add_from_library(pg, tap, 'calm-themes'); assert len(st['use']) == 2, 'adding a pack is not use'; assert len(st['inst']) == n_inst + 1, 'but it is one install'
         pg.evaluate("openSettings('appearance')"); pg.wait_for_selector('#thsec .ct-sel'); tap('#thsec .ct-sel >> nth=0'); pg.wait_for_timeout(500)
         assert len(st['use']) == 3 and json.loads(st['use'][2]['body'])['pack'] == 'calm-themes', st['use']
         # ---- the setting is kept across a reload; the counted packs are not counted again ----

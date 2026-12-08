@@ -4,6 +4,11 @@
    ctxItems(target) -> [{ label, run, danger, icon, keys } | { sep: true }] or null; ctxOpen(x, y, items) draws it. */
 let CTX = null; // the open menu: { el, items, i }
 const ctxTouch = () => SK_PHONE || (typeof matchMedia === 'function' && matchMedia('(hover: none) and (pointer: coarse)').matches);
+// What was just used to press: 'mouse', 'pen' or 'touch'. A touch-screen laptop or a tablet with a mouse reports (hover: none) and (pointer: coarse), so asking the DEVICE
+// whether it is touch hid every right-click menu from the mouse there. The right-click itself says what it was; only a finger's long press (which has its own menu, pins.js) is left alone.
+const CTX_PT = { type: '', at: 0 };
+document.addEventListener('pointerdown', e => { CTX_PT.type = e.pointerType || ''; CTX_PT.at = Date.now(); }, true);
+const ctxFinger = e => (e && e.pointerType ? e.pointerType === 'touch' : CTX_PT.type && Date.now() - CTX_PT.at < 1500 ? CTX_PT.type === 'touch' : ctxTouch());
 function ctxClose() { if (CTX && CTX.el) CTX.el.remove(); CTX = null; }
 function ctxOpen(x, y, items) {
   ctxClose(); const real = items.filter(i => !i.sep); if (!real.length) return;
@@ -70,7 +75,7 @@ function ctxItems(target) {
   return null;
 }
 document.addEventListener('contextmenu', e => {
-  if (ctxTouch() || e.shiftKey || !e.target || !e.target.closest) return;
+  if (ctxFinger(e) || e.shiftKey || !e.target || !e.target.closest) return; // a finger's long press has its own menu (pins.js, batch.js); a mouse, a pen and the menu key come here
   if (e.target.closest('input,textarea,select,[contenteditable=true],a[href],.ctx,#modal')) return;
   let items = null; try { items = ctxItems(e.target); } catch (x) { items = null; }
   if (!items) return; e.preventDefault(); ctxOpen(e.clientX, e.clientY, items);
@@ -84,7 +89,7 @@ document.addEventListener('keydown', e => {
     else if (e.key === 'Tab') ctxClose();
     return;
   }
-  if ((e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) && !ctxTouch() && !skTyping(e)) {
+  if ((e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) && !SK_PHONE && !skTyping(e)) { // (a physical key: it is a keyboard, whatever the screen is)
     const f = document.activeElement || e.target, items = f && f.closest ? ctxItems(f) : null; if (!items) return;
     e.preventDefault(); const r = f.getBoundingClientRect(); ctxOpen(r.left + 24, r.top + Math.min(r.height, 40), items);
   }

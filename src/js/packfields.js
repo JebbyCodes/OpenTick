@@ -7,7 +7,7 @@
    The pack is cleaned into the app's own words (desc, ph, def, req, minLen, maxLen, int, fmt, fg, when, formula, vals), still in the pack's KEYS; installing turns
    every key into the section's own field id. A value that does not fit is cut with a warning, never kept, and nothing here is ever run: a formula is read by formula.js.
    Everything is a function declaration or a plain constant used only at run time. */
-const PKF_KNOWN = ['key', 'name', 'type', 'opts', 'formula', 'description', 'placeholder', 'default', 'required', 'min', 'max', 'minLength', 'maxLength', 'integer', 'format', 'group', 'visibleWhen'];
+const PKF_KNOWN = ['key', 'name', 'type', 'opts', 'ref', 'formula', 'description', 'placeholder', 'default', 'required', 'min', 'max', 'minLength', 'maxLength', 'integer', 'format', 'group', 'visibleWhen'];
 const PKF_PAIRS = [['desc', 'description'], ['ph', 'placeholder'], ['def', 'default'], ['req', 'required'], ['min', 'min'], ['max', 'max'], ['minLen', 'minLength'], ['maxLen', 'maxLength'], ['int', 'integer']];
 const PKF_INTERNAL = ['desc', 'ph', 'def', 'req', 'min', 'max', 'minLen', 'maxLen', 'int', 'fmt', 'fg', 'when'];
 const pkfGiven = v => v != null && v !== '' && v !== false;
@@ -54,10 +54,10 @@ function pkfSection(rs, name, fields, rawFields, warn) {
 /* ---------- installing and exporting ---------- */
 const pkfMapCond = (c, ids) => (c.all || c.any ? { [c.all ? 'all' : 'any']: (c.all || c.any).map(x => pkfMapCond(x, ids)) } : { ...c, field: ids[c.field] });
 // the section's own fields, from a cleaned pack section: every key becomes the field's id
-function pkfInstallFields(ps, ids) {
+function pkfInstallFields(ps, ids, secIds) {
   const keyed = ps.fields.map(f => ({ id: f.key, name: f.name, type: f.type }));
   return ps.fields.map(f => {
-    const o = { ...f, id: ids[f.key] }; delete o.key; if (!o.opts || !o.opts.length || (f.type !== 'select' && f.type !== 'multiselect')) delete o.opts;
+    const o = { ...f, id: ids[f.key] }; delete o.key; if (f.type === 'reference') o.ref = { to: pkuRefTo(f.ref && f.ref.to, secIds || {}), multi: !!(f.ref && f.ref.multi) }; if (!o.opts || !o.opts.length || (f.type !== 'select' && f.type !== 'multiselect')) delete o.opts;
     if (f.when) o.when = pkfMapCond(f.when, ids);
     if (f.formula) o.formula = xfRewrite(f.formula, ref => { const t = xfResolve(ref, keyed); return t ? ids[t.id] : null; });
     return o;
@@ -70,7 +70,7 @@ function pkfInstallExtras(ps, ids) { // groups and templates of a cleaned pack s
 }
 // a section's field as a pack file writes it (the key is the field's id; a formula already names ids)
 function pkfFieldOut(f) {
-  const o = { key: f.id, name: f.name, type: f.type }; if (f.type === 'select' || f.type === 'multiselect') o.opts = f.opts || []; if (f.type === 'calculated') o.formula = f.formula || '';
+  const o = { key: f.id, name: f.name, type: f.type }; if (f.type === 'select' || f.type === 'multiselect') o.opts = f.opts || []; if (f.type === 'calculated') o.formula = f.formula || ''; if (f.type === 'reference') o.ref = { to: f.ref && f.ref.to ? f.ref.to : '', ...(f.ref && f.ref.multi ? { multi: true } : {}) };
   for (const [a, b] of PKF_PAIRS) if (pkfGiven(f[a])) o[b] = f[a];
   if (f.fmt && Object.keys(f.fmt).length) o.format = pkfFmtOut(f.fmt); if (f.fg) o.group = f.fg; if (f.when) o.visibleWhen = JSON.parse(JSON.stringify(f.when)); return o;
 }

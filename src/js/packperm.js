@@ -23,8 +23,12 @@
 /* ---------- the registry of what can be asked for ---------- */
 const PKP_TARGETS = {}; // id -> { id, name, caps: { capId: { kind, title, describe(scope), fields?, defFields?, records?, scopes: [] } } }
 function pkRegisterTarget(t) { if (t && typeof t.id === 'string' && t.caps) PKP_TARGETS[t.id] = t; return t; }
-function pkpTarget(id) { // 'pack:<id>' (the sections of another pack) all share one description
+function pkpTarget(id) { // 'pack:<id>' (the sections of another pack) all share one description; 'sec:<id>' is a section as OpenTick sees it now; 'slot:<name>' is what a pack calls a section the person chooses (secaccess.js)
   if (PKP_TARGETS[id]) return PKP_TARGETS[id];
+  if (typeof saAdapter === 'function') {
+    if (/^sec:[a-z0-9-]{1,44}$/.test(id || '')) { const ad = saAdapter(id); return ad && typeof pkaSecCaps === 'function' ? { id, name: ad.name, caps: pkaSecCaps(ad) } : null; }
+    if (/^slot:[a-z0-9-]{1,24}$/.test(id || '') && PKP_TARGETS['slot:*']) return { ...PKP_TARGETS['slot:*'], id, name: 'a section you choose' };
+  }
   const m = /^pack:([a-z0-9-]{1,40})$/.exec(id || ''); if (!m || !PKP_TARGETS['pack:*']) return null;
   const o = PKP_TARGETS['pack:*'], other = typeof pksRec === 'function' ? pksRec(m[1]) : null;
   return { ...o, id, name: (other && other.name) || m[1] };
@@ -38,11 +42,14 @@ function pkpSort(a) { return [...new Set(a)].sort(); } // (function declarations
 function packPermsClean(raw, pack, warn) {
   if (raw == null) return null;
   if (typeof raw !== 'object' || Array.isArray(raw)) { warn.push('The permissions of this pack were not in a form OpenTick understands, so it asks for none.'); return null; }
-  const out = [], seen = new Set(), rs = pkpArr(raw.sections);
+  const out = [], seen = new Set(), rs = pkpArr(raw.sections), slots = pkpSlotsClean(raw.slots, warn), declared = new Set(slots.map(x => 'slot:' + x.id));
   if (rs.length > 12) warn.push('Only the first 12 permission groups were read.');
   for (const sec of rs.slice(0, 12)) {
     if (!sec || typeof sec !== 'object') continue;
-    const id = pkS(sec.id, 50), t = pkpTarget(id);
+    const id = pkS(sec.id, 50);
+    if (/^sec:/.test(id)) { warn.push('A pack cannot name one of your sections directly (“' + id.slice(0, 30) + '”). It declares a slot and you choose the section, so that request was left out.'); continue; }
+    if (/^slot:/.test(id) && !declared.has(id)) { warn.push(`This pack asks for access through “${id.slice(0, 30)}”, but it does not declare that slot, so the request was left out.`); continue; }
+    const t = pkpTarget(id);
     if (!t) { warn.push(`This pack asks for access to “${id || '?'}”, which OpenTick does not offer, so that request was left out.`); continue; }
     const caps = [];
     for (const c of pkpArr(sec.capabilities).slice(0, 24)) {
@@ -55,7 +62,18 @@ function packPermsClean(raw, pack, warn) {
     }
     if (caps.length) out.push({ id, reason: pkS(sec.reason, 200), capabilities: caps });
   }
-  return out.length ? { sections: out } : null;
+  return out.length || slots.length ? { sections: out, ...(slots.length ? { slots } : {}) } : null;
+}
+// "slots": the places a pack says it works with, which the PERSON fills with one of their sections ("the section where you keep your books"). Never chosen by the pack.
+function pkpSlotsClean(raw, warn) {
+  if (raw == null) return []; if (!Array.isArray(raw)) { warn.push('The slots of this pack were not in a form OpenTick understands, so it declares none.'); return []; }
+  if (raw.length > 4) warn.push('Only the first 4 slots were read.'); const out = [], seen = new Set();
+  for (const r of raw.slice(0, 4)) {
+    if (!r || typeof r !== 'object') continue; const id = String(r.id == null ? '' : r.id).toLowerCase();
+    if (!/^[a-z0-9-]{1,24}$/.test(id) || seen.has(id)) { warn.push(`A slot named “${pkS(r.id, 30)}” is not valid (lowercase letters, digits and dashes, up to 24) or is repeated, so it was left out.`); continue; } seen.add(id);
+    out.push({ id, name: pkS(r.name, 40) || id, reason: pkS(r.reason, 160), accepts: r.accepts === 'custom' ? 'custom' : 'any', required: r.required === true });
+  }
+  return out;
 }
 // the scope as it will be shown AND enforced: every limit is explicit (a field list, a record rule), never left to "whatever the app decides later"
 function pkpScopeClean(raw, def, t, cid, warn) {
@@ -78,13 +96,15 @@ function pkpScopeClean(raw, def, t, cid, warn) {
 
 // the structure of a manifest kept on a pack's record (the real checks were made when the pack was read); only literals and function declarations, migrate() calls it
 function pkpNormManifest(m) {
-  if (!m || !Array.isArray(m.sections)) return null; const out = [];
+  if (!m || typeof m !== 'object' || (!Array.isArray(m.sections) && !Array.isArray(m.slots))) return null; const out = [];
+  if (!Array.isArray(m.sections)) m = { ...m, sections: [] };
   for (const sec of m.sections.slice(0, 12)) {
     if (!sec || typeof sec.id !== 'string' || !/^[a-z0-9:*-]{1,50}$/.test(sec.id)) continue; const caps = [];
     for (const c of (Array.isArray(sec.capabilities) ? sec.capabilities : []).slice(0, 24)) { if (!c || typeof c.id !== 'string' || !/^[a-z_]{1,40}$/.test(c.id)) continue; caps.push({ id: c.id, scope: pkpNormCap({ gr: 1, scope: c.scope }).scope, required: c.required === true, reason: String(c.reason == null ? '' : c.reason).slice(0, 160) }); }
     if (caps.length) out.push({ id: sec.id, reason: String(sec.reason == null ? '' : sec.reason).slice(0, 200), capabilities: caps });
   }
-  return out.length ? { sections: out } : null;
+  const slots = []; for (const r of (Array.isArray(m.slots) ? m.slots : []).slice(0, 4)) if (r && typeof r.id === 'string' && /^[a-z0-9-]{1,24}$/.test(r.id) && !slots.some(x => x.id === r.id)) slots.push({ id: r.id, name: String(r.name == null ? r.id : r.name).slice(0, 40), reason: String(r.reason == null ? '' : r.reason).slice(0, 160), accepts: r.accepts === 'custom' ? 'custom' : 'any', required: r.required === true });
+  return out.length || slots.length ? { sections: out, ...(slots.length ? { slots } : {}) } : null;
 }
 function pkpDefaultScope(target, cap) { const t = pkpTarget(target), d = t && t.caps[cap], o = {}; if (!d) return o; if (d.fields) o.fields = pkpSort(d.defFields || d.fields); if (d.records) o.records = d.records[0]; return o; }
 
@@ -92,7 +112,7 @@ function pkpDefaultScope(target, cap) { const t = pkpTarget(target), d = t && t.
 function pkpNormCap(c) {
   if (!c || typeof c !== 'object') return null;
   const t = v => (Number.isFinite(v) && v > 0 ? Math.round(v) : 0), sc = c.scope && typeof c.scope === 'object' && !Array.isArray(c.scope) ? c.scope : {}, scope = {};
-  if (Array.isArray(sc.fields)) scope.fields = pkpSort(sc.fields.filter(x => typeof x === 'string' && x.length <= 30).slice(0, 12));
+  if (Array.isArray(sc.fields)) scope.fields = pkpSort(sc.fields.filter(x => typeof x === 'string' && x.length <= 30).slice(0, 26));
   if (sc.records === 'pack-created' || sc.records === 'pack-linked') scope.records = sc.records;
   if (Array.isArray(sc.relationships)) scope.relationships = pkpSort(sc.relationships.filter(x => typeof x === 'string' && x.length <= 20).slice(0, 6));
   const rv = t(c.rv), gr = t(c.gr) && t(c.e) <= rv ? t(c.gr) : 0; // (a grant that says it saw a revocation that never happened is not a grant)
@@ -165,17 +185,22 @@ function pkpConfirmDevice() { const d = pkpDevice(); d.confirmed = true; d.seen 
 // → { ok: true, scope } | { ok: false, missing: '<target>.<cap>', why }.  ctx: { fields: [..] | field: '..', recordId, relationship }
 function pkCan(packId, target, capId, ctx = {}) {
   const key = pkpKey(target, capId), no = why => ({ ok: false, missing: key, why });
-  const t = pkpTarget(target), def = t && t.caps[capId]; if (!def) return no(`OpenTick has no permission “${capId}” for ${target}.`);
+  const t = pkpTarget(target); let def = t && t.caps[capId]; if (!def) return no(`OpenTick has no permission “${capId}” for ${target}.`);
   const st = typeof pksState === 'function' ? pksState(packId) : '';
   if (st !== 'installed') return no(st === 'disabled' ? 'This pack is switched off.' : st === 'removed' ? 'This pack has been removed.' : 'This pack is not installed.');
   if (target === 'pack:' + packId && def.kind !== 'create' && def.kind !== 'modify' && def.kind !== 'delete') return { ok: true, scope: {} }; // a pack reading its own sections needs no permission
   const c = pkpCap(packId, key), s = pkpState(c);
   if (s !== 'granted') return no(s === 'denied' ? 'You said no to this when the pack was added.' : s === 'revoked' ? 'You turned this off.' : 'You have not allowed this.');
   if (pkpUnconfirmed()) return no('This device is new to your account. Review the permissions your packs have on it first (Settings → Sections and packs).');
+  let real = target; // a slot is the section the person chose for it: its capabilities, fields and records are THAT section's (nothing is allowed for a slot nobody has bound, or whose section is gone)
+  if (typeof saSlotName === 'function' && saSlotName(target)) {
+    real = saSlotTarget(packId, target); if (!real) return no(saSlotsOf(packId).some(x => x.id === saSlotName(target)) && (pksRec(packId).slots || {})[saSlotName(target)] ? 'The section you chose for this is gone. Choose another one (Settings → Sections and packs).' : 'You have not chosen which section this means yet (Settings → Sections and packs).');
+    const rt = pkpTarget(real), rd = rt && rt.caps[capId]; if (!rd) return no('That kind of section cannot do this.'); def = rd;
+  }
   const sc = c.scope || {}, want = ctx.fields || (ctx.field ? [ctx.field] : []);
   if (def.fields && want.length) { const miss = want.filter(f => !(sc.fields || []).includes(f)); if (miss.length) return no(`This permission does not include the field${miss.length > 1 ? 's' : ''} ${miss.join(', ')}.`); }
   if (def.records && ctx.recordId !== undefined) {
-    const rule = def.records.includes(sc.records) ? sc.records : def.records[0], own = typeof pkpOwns === 'function' && pkpOwns(packId, target, ctx.recordId), linked = typeof pkpLinked === 'function' && pkpLinked(packId, target, ctx.recordId);
+    const rule = def.records.includes(sc.records) ? sc.records : def.records[0], own = typeof pkpOwns === 'function' && pkpOwns(packId, real, ctx.recordId), linked = typeof pkpLinked === 'function' && pkpLinked(packId, real, ctx.recordId);
     if (!(rule === 'pack-linked' ? own || linked : own)) return no(rule === 'pack-linked' ? 'This permission only covers records this pack made or is linked to.' : 'This permission only covers records this pack made.');
   }
   if (ctx.relationship && def.relationships && !(sc.relationships || def.relationships).includes(ctx.relationship)) return no('This permission does not include that kind of link.');

@@ -2222,6 +2222,7 @@ div.pr-opt{flex-direction:column;align-items:flex-start}div.pr-opt label{display
 /* ---- 0.9.1: pack lifecycle (packstate.js) ---- */
 .pks-r.removed .pk-n b,.pks-r.disabled .pk-n b{opacity:.75}
 .pks-r{flex-wrap:wrap}.pks-r .pk-n{flex:1 1 200px;min-width:0}.pks-r .btn.sm{flex:0 0 auto}
+.pkl-links{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0}.pks-l{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}.la-box{margin:8px 0}
 .pks-b{display:inline-block;margin-left:8px;padding:1px 7px;border-radius:999px;font-size:11px;font-weight:600;background:var(--hover);color:var(--muted);vertical-align:middle}
 .pks-b.removed{background:color-mix(in srgb,var(--red) 18%,transparent);color:var(--red)}
 .pks-w{display:block;color:var(--red);margin-top:2px}

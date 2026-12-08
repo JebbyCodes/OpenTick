@@ -75,7 +75,7 @@ function xfePanel(st, f, s) {
   } else {
     if (!['check', 'rating'].includes(t)) parts.push(xfeRow('Placeholder', xfeIn('ph', f.ph, 'maxlength="60" placeholder="Shown inside the empty box"')));
     if (t !== 'check') parts.push(xfeChk('req', f.req, 'Required: an entry cannot be saved without it'));
-    parts.push(xfeLimits(f), xfeDefault(f));
+    if (t === 'reference') parts.push(srefFieldRow(st, f)); else parts.push(xfeLimits(f), xfeDefault(f)); // (a reference has no starting value or limits: it points at records)
   }
   if (xfeNumber(f)) parts.push(xfeFormat(f));
   if (gs.length) parts.push(xfeRow('Group', xfeSel('fg', [['', '(none)'], ...gs.map(g => [g.id, g.name])], f.fg || '')));
@@ -91,7 +91,7 @@ function xfeSummary(st, f) {
 }
 function xfeFieldExtras(st, f, i, s) { // what xsFieldRows adds to a row: the details button's state, a summary, the panel
   const open = xfeOpen.f.has(f.id);
-  return { btn: `<button type="button" class="ib sm${open ? ' on' : ''}" data-m="fdet" data-i="${i}" aria-expanded="${open}" title="Details of this field" aria-label="Details of ${esc(f.name || 'this field')}">${ic('sliders', 14)}</button>`, tail: open ? xfePanel(st, f, s) : xfeSummary(st, f) };
+  return { btn: `<button type="button" class="ib sm${open ? ' on' : ''}" data-m="fdet" data-i="${i}" aria-expanded="${open}" title="Details of this field" aria-label="Details of ${esc(f.name || 'this field')}">${ic('sliders', 14)}</button>`, tail: open ? xfePanel(st, f, s) : xfeSummary(st, f) + (f.type === 'reference' ? srefFieldRow(st, f) : '') }; // (a reference field always shows what it points at)
 }
 
 /* ---------- reading an open panel back ---------- */
@@ -144,6 +144,7 @@ function xfeReadGroups(m, st) {
 
 /* ---------- templates ---------- */
 function xfeMini(f, v) {
+  if (f.type === 'reference') return ''; // (a template cannot point at a record: it is not known yet)
   const lab = esc(f.name), a = `data-tv="${f.id}"`;
   if (f.type === 'check') return `<label class="chkl"><input type="checkbox" ${a}${v ? ' checked' : ''}> ${lab}</label>`;
   if (f.type === 'select') return xfeRow(lab, `<select ${a}>${opts([['', '—'], ...(f.opts || []).map(o => [o, o])], v || '')}</select>`);

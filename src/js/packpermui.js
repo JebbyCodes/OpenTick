@@ -6,8 +6,10 @@
    Plus the pieces on an entry of a pack's section: its action buttons, its "related" panel, and the picker that links an existing task or note.
    Nothing here grants anything by itself: a tick box that the person did not tick is a "no". */
 const PKP_KIND = { discover: 'Looks', read: 'Reads', create: 'Creates', modify: 'Changes', delete: 'Deletes', link: 'Links', export: 'Exports', reminder: 'Reminders' };
-const pkpScopeText = (def, sc) => [def.fields && (sc.fields || []).length ? 'Fields: ' + (sc.fields || []).map(f => f.replace('-', ' ')).join(', ') : '', def.records ? (sc.records === 'pack-linked' ? 'Records: made by this pack or linked to it' : 'Records: only ones this pack made') : ''].filter(Boolean).join(' · ');
-const pkpLine = (key, scope) => { const [t, c] = pkpSplit(key), tg = pkpTarget(t), def = tg && tg.caps[c]; return def ? { tg, def, title: def.title, text: def.describe(scope || {}), kind: PKP_KIND[def.kind] || def.kind } : null; };
+const pkpFieldName = (def, f) => (def && def.fieldName ? def.fieldName(f) : String(f).replace('-', ' ')); // (a custom section's fields have names of their own)
+const pkpScopeText = (def, sc) => [def.fields && (sc.fields || []).length ? 'Fields: ' + (sc.fields || []).map(f => pkpFieldName(def, f)).join(', ') : '', def.records ? (sc.records === 'pack-linked' ? 'Records: made by this pack or linked to it' : 'Records: only ones this pack made') : ''].filter(Boolean).join(' · ');
+// (a slot that is bound is described as the section it means; packId is needed for that)
+const pkpLine = (key, scope, packId) => { const [t, c] = pkpSplit(key), real = packId && saSlotName(t) ? saSlotTarget(packId, t) : '', tg = (real && pkpTarget(real)) || pkpTarget(t), def = tg && tg.caps[c]; return def ? { tg, def, title: def.title, text: def.describe(scope || {}), kind: PKP_KIND[def.kind] || def.kind } : null; };
 const pkpNameOf = packId => { const r = typeof pksRec === 'function' ? pksRec(packId) : null; return r ? r.name : packId || 'OpenTick'; };
 
 /* ---------- 1. the install screen ---------- */
@@ -21,24 +23,38 @@ function pkpDiff(pack) {
   }
   return { rows: out, dropped: had.filter(k => !asked.has(k)), update: !!rec && had.length > 0 };
 }
-function pkpInstallBlock(pack) {
+// "Sections it works with": the person's choice of which section each slot of the pack means (the pack never picks)
+function pkpSlotsBlock(pack, rec, suggest) {
+  const slots = (pack.permissions && pack.permissions.slots) || []; if (!slots.length) return '';
+  const targets = saTargets().filter(t => t.packId !== pack.id);
+  return `<div class="pkp-box"><h3 class="pkp-h">${ic('layers', 16)} Sections it works with</h3><p class="hint">This pack does not know your sections, so you say which of yours each of these means. It is your choice, never the pack’s, and you can change it later in Settings. “Not now” is fine: the parts that need it wait. Choosing a different section later turns off what the pack was allowed for the old one.</p>`
+    + slots.map(sl => { const cur = (rec && rec.slots ? rec.slots[sl.id] || '' : '') || (suggest && suggest[sl.id]) || '', list = [['', 'Not now'], ...targets.filter(t => sl.accepts !== 'custom' || t.kind !== 'native').map(t => [t.target, t.name + (t.kind === 'pack' ? ' (from a pack)' : t.kind === 'native' ? ' (built in)' : '')])];
+      return `<label class="xfe-r pkp-slot"><span><b>${esc(sl.name)}</b>${sl.reason ? `<small>${esc(sl.reason)}</small>` : ''}</span><select data-pkslot="${esc(sl.id)}" aria-label="Which of your sections means “${esc(sl.name)}”">${opts(list, cur)}</select></label>`; }).join('') + '</div>';
+}
+function pkpInstallBlock(pack, suggest) {
   if (!pack.permissions) return `<p class="hint">${ic('shield', 13)} This pack does not ask to use your tasks, notes or anything else. It only adds what you see above.</p>`;
   const d = pkpDiff(pack), by = {}; for (const r of d.rows) (by[r.target] = by[r.target] || []).push(r);
-  const rows = Object.keys(by).map(t => { const tg = pkpTarget(t), sec = by[t][0].sec;
-    return `<div class="pkp-g"><h4>${esc(tg ? tg.name : t)}</h4><p class="hint">${esc(sec.reason || 'The pack gave no reason.')}</p>` + by[t].map(r => {
+  const rows = Object.keys(by).map(t => { const tg = pkpTarget(t), sec = by[t][0].sec, sl = saSlotName(t) && ((pack.permissions.slots || []).find(x => x.id === saSlotName(t)) || {}).name;
+    return `<div class="pkp-g"><h4>${esc(sl ? sl + ' (the section you choose above)' : tg ? tg.name : t)}</h4><p class="hint">${esc(sec.reason || 'The pack gave no reason.')}</p>` + by[t].map(r => {
       const l = pkpLine(r.key, r.cap.scope); if (!l) return '';
       const checked = r.tag === 'same' || (r.cap.required && r.tag === 'new'), locked = r.tag === 'same';
       const badge = r.tag === 'same' ? '<span class="pkp-b ok">Already allowed</span>' : r.tag === 'wider' ? '<span class="pkp-b warn">Wider than before</span>' : d.update ? '<span class="pkp-b warn">New in this version</span>' : '';
       return `<label class="pkp-r${locked ? ' lock' : ''}"><input type="checkbox" data-pkp="${esc(r.key)}"${checked ? ' checked' : ''}${locked ? ' disabled' : ''}><span><b>${esc(l.title)}</b> <span class="pkp-k ${esc(r.cap.scope ? l.def.kind : '')}">${esc(l.kind)}</span> <span class="pkp-b">${r.cap.required ? 'Required' : 'Optional'}</span>${badge}<small>${esc(l.text)}</small>`
         + `${pkpScopeText(l.def, r.cap.scope) ? `<small class="pkp-s">${esc(pkpScopeText(l.def, r.cap.scope))}</small>` : ''}${r.cap.reason ? `<small>Why: ${esc(r.cap.reason)}</small>` : ''}</span></label>`; }).join('') + '</div>'; }).join('');
-  return `<div class="pkp-box"><h3 class="pkp-h">${ic('shield', 16)} ${d.update ? 'What changed in its permissions' : 'What it asks to be allowed to do'}</h3>`
+  return pkpSlotsBlock(pack, pksRec(pack.id), suggest) + `<div class="pkp-box"><h3 class="pkp-h">${ic('shield', 16)} ${d.update ? 'What changed in its permissions' : 'What it asks to be allowed to do'}</h3>`
     + `<p class="hint">${d.update ? 'Only the changes are shown. Anything new or wider starts switched off.' : 'Nothing is allowed unless you tick it. You can change any of these later in Settings, and take them back at any moment.'} A pack that does not get a permission still installs; the parts that need it just do not work.</p>${rows}`
     + (d.dropped.length ? `<p class="hint">${ic('alert', 13)} This version no longer asks for: ${esc(d.dropped.map(k => (pkpLine(k) || { title: k }).title).join(', '))}. Those are switched off.</p>` : '') + '</div>';
 }
 // read the tick boxes before the screen closes
 function pkpReadDecisions(m, pack) {
   if (!pack.permissions || !m || !m.querySelectorAll) return null; const dec = {};
-  m.querySelectorAll('[data-pkp]').forEach(el => { if (!el.disabled) dec[el.dataset.pkp] = !!el.checked; }); return dec;
+  m.querySelectorAll('[data-pkp]').forEach(el => { if (!el.disabled) dec[el.dataset.pkp] = !!el.checked; });
+  const sl = {}; m.querySelectorAll('[data-pkslot]').forEach(el => { sl[el.dataset.pkslot] = el.value; }); if (Object.keys(sl).length) Object.defineProperty(dec, '__slots', { value: sl, enumerable: false }); // (not a permission: which section each slot means)
+  return dec;
+}
+// after the pack's record exists: bind the slots the person chose (before the permissions are granted: choosing another section turns the old permissions off)
+function pkpApplySlots(pack, dec) {
+  const sl = dec && dec.__slots; if (!sl) return; for (const s of (pack.permissions && pack.permissions.slots) || []) if (s.id in sl) saBindSlot(pack.id, s.id, sl[s.id] || '');
 }
 function pkpApplyDecisions(pack, dec) {
   const d = pkpDiff(pack), ver = pack.version || ''; if (!pack.permissions) { for (const k of d.dropped) pkpRevoke(pack.id, k, 'r'); return; }
@@ -55,17 +71,27 @@ function pkpApplyDecisions(pack, dec) {
 const pkpPermBtn = packId => { const r = pksRec(packId); if (!r) return ''; const n = r.perms ? r.perms.sections.reduce((t, s) => t + s.capabilities.length, 0) : 0, on = pkpRec(packId) ? Object.values(pkpRec(packId).caps).filter(c => pkpState(c) === 'granted').length : 0;
   return (n || on ? `<button type="button" class="btn sm" data-m="pkpperm" data-id="${esc(packId)}">Permissions (${on}/${n})</button>` : '') + `<button type="button" class="btn sm" data-m="pkpact" data-id="${esc(packId)}">Activity</button>`; };
 const pkpStateWords = { granted: ['Allowed', 'ok'], denied: ['Not allowed', 'no'], revoked: ['Turned off', 'no'], ask: ['Not decided', ''] };
+// the slots of a pack on its manager screen: which of your sections each one means right now, and a way to change it
+function pkpSlotsManager(r) {
+  const slots = (r.perms && r.perms.slots) || []; if (!slots.length) return '';
+  const targets = saTargets().filter(t => t.packId !== r.packId);
+  return `<div class="pkp-g"><h4>Sections it works with</h4><p class="hint">Which of your sections each of these means. Choosing a different one turns off what the pack was allowed for the old one.</p>`
+    + slots.map(sl => { const cur = (r.slots || {})[sl.id] || '', ok = cur && saAdapter(cur), list = [['', 'Not chosen'], ...targets.filter(t => sl.accepts !== 'custom' || t.kind !== 'native').map(t => [t.target, t.name + (t.kind === 'pack' ? ' (from a pack)' : t.kind === 'native' ? ' (built in)' : '')])];
+      if (cur && !ok) list.push([cur, 'A section that no longer exists']);
+      return `<label class="xfe-r pkp-slot"><span><b>${esc(sl.name)}</b>${sl.reason ? `<small>${esc(sl.reason)}</small>` : ''}${cur && !ok ? '<small class="pkp-warn">The section you chose was deleted. Nothing is allowed for it until you choose another.</small>' : ''}</span><select data-pkslotm="${esc(sl.id)}" aria-label="Which of your sections means “${esc(sl.name)}”">${opts(list, cur)}</select></label>`; }).join('') + '</div>';
+}
 function pkpManagerHtml(packId) {
   const r = pksRec(packId); if (!r) return '<p>This pack is not installed.</p>'; const rec = pkpRec(packId), man = r.perms ? r.perms.sections : [];
   const seen = new Set(), groups = man.map(sec => ({ id: sec.id, reason: sec.reason, caps: sec.capabilities.map(c => ({ key: pkpKey(sec.id, c.id), ask: c.scope, required: c.required, reason: c.reason })) }));
   groups.forEach(g => g.caps.forEach(c => seen.add(c.key)));
   if (rec) for (const k of Object.keys(rec.caps)) if (!seen.has(k) && pkpState(rec.caps[k]) === 'granted') { const [t] = pkpSplit(k); let g = groups.find(x => x.id === t); if (!g) groups.push(g = { id: t, reason: '', caps: [] }); g.caps.push({ key: k, ask: rec.caps[k].scope, required: false, reason: '' }); }
-  if (!groups.length) return `<p class="hint">${esc(r.name)} does not ask for any permission.</p>`;
+  if (!groups.length && !((r.perms && r.perms.slots) || []).length) return `<p class="hint">${esc(r.name)} does not ask for any permission.</p>`;
   return (pkpUnconfirmed() ? `<p class="pkp-warn">${ic('alert', 14)} This device is new to your account, so no permission applies on it yet. <button type="button" class="btn sm" data-m="pkpconf">Confirm them on this device</button></p>` : '')
-    + groups.map(g => { const tg = pkpTarget(g.id);
-      return `<div class="pkp-g"><h4>${esc(tg ? tg.name : g.id)}</h4>${g.reason ? `<p class="hint">${esc(g.reason)}</p>` : ''}` + g.caps.map(c => {
-        const l = pkpLine(c.key, c.ask); if (!l) return ''; const cur = rec && rec.caps[c.key], st = pkpState(cur), sc = st === 'granted' ? cur.scope : c.ask, [w, cl] = pkpStateWords[st];
-        const limits = (l.def.fields && (c.ask.fields || []).length > 1 ? `<div class="pkp-lim">${(c.ask.fields || []).map(f => `<label><input type="checkbox" data-pkf="${esc(c.key)}" value="${esc(f)}"${(sc.fields || []).includes(f) ? ' checked' : ''}> ${esc(f.replace('-', ' '))}</label>`).join('')}</div>` : '')
+    + pkpSlotsManager(r) + groups.map(g => { const tg = pkpTarget(g.id), sn = saSlotName(g.id), sl = sn ? saSlotsOf(packId).find(x => x.id === sn) : null, bound = sn ? saSlotTarget(packId, g.id) : '', ba = bound && saAdapter(bound);
+      return `<div class="pkp-g"><h4>${esc(sl ? sl.name + (ba ? ' → ' + ba.name : ' (no section chosen yet)') : tg ? tg.name : g.id)}</h4>${g.reason ? `<p class="hint">${esc(g.reason)}</p>` : ''}` + g.caps.map(c => {
+        const l = pkpLine(c.key, c.ask, packId); if (!l) return ''; const cur = rec && rec.caps[c.key], st = pkpState(cur), sc = st === 'granted' ? cur.scope : c.ask, [w, cl] = pkpStateWords[st];
+        const pickFrom = sn && bound && l.def.fields ? l.def.fields : (c.ask.fields || []); // (for a slot you can offer any field of the section YOU chose; for anything else, only what the pack asked for)
+        const limits = (l.def.fields && pickFrom.length > 1 ? `<div class="pkp-lim">${pickFrom.map(f => `<label><input type="checkbox" data-pkf="${esc(c.key)}" value="${esc(f)}"${(sc.fields || []).includes(f) ? ' checked' : ''}> ${esc(pkpFieldName(l.def, f))}</label>`).join('')}</div>` : '')
           + (l.def.records && c.ask.records === 'pack-linked' ? `<div class="pkp-lim"><label><input type="checkbox" data-pkr="${esc(c.key)}"${sc.records === 'pack-linked' ? ' checked' : ''}> Also records it is linked to (not only the ones it made)</label></div>` : '');
         return `<div class="pkp-r"><span><b>${esc(l.title)}</b> <span class="pkp-k ${esc(l.def.kind)}">${esc(l.kind)}</span> <span class="pkp-b ${cl}">${w}</span>${c.required ? ' <span class="pkp-b">Required</span>' : ''}<small>${esc(l.def.describe(sc))}</small>${pkpScopeText(l.def, sc) ? `<small class="pkp-s">${esc(pkpScopeText(l.def, sc))}</small>` : ''}${c.reason ? `<small>Why: ${esc(c.reason)}</small>` : ''}${limits}</span>`
           + `<span class="pkp-bt">${st === 'granted' ? `<button type="button" class="btn sm" data-m="pkprev" data-key="${esc(c.key)}">Turn off</button>` : `<button type="button" class="btn sm pri" data-m="pkpallow" data-key="${esc(c.key)}">Allow</button>`}</span></div>`; }).join('') + '</div>'; }).join('');
@@ -75,6 +101,7 @@ function pkpManager(packId, back) {
   const draw = () => { const body = $('#pkp-body'); if (body) body.innerHTML = pkpManagerHtml(packId); };
   openModal(`<h3>${ic('shield', 18)} ${esc(r.name)}: permissions</h3><p class="hint">Each line is one thing the pack may do. Turning one off takes effect at once, on every device.</p><div id="pkp-body" class="pkp-body">${pkpManagerHtml(packId)}</div>`
     + `<div class="mact"><button type="button" class="btn danger" data-m="pkprevall">Turn everything off</button><button type="button" data-m="pkpact2">Activity</button><span class="sp"></span><button type="button" class="pri" data-m="no">Done</button></div>`, m => {
+    m.onchange = e => { const sel = e.target.closest && e.target.closest('[data-pkslotm]'); if (!sel) return; const ok = saBindSlot(packId, sel.dataset.pkslotm, sel.value); toast(ok ? (sel.value ? 'Chosen. Allow what the pack needs below.' : 'No section chosen') : 'That did not work'); draw(); };
     m.onclick = e => {
       const b = e.target.closest('[data-m]'); if (!b) { if (e.target.classList.contains('mback')) { closeModal(); if (back) back(); } return; }
       const k = b.dataset.key, ver = r.version || '';
@@ -87,7 +114,8 @@ function pkpManager(packId, back) {
         const man = r.perms ? r.perms.sections.flatMap(s => s.capabilities.map(c => [pkpKey(s.id, c.id), c.scope])) : [], asked = (man.find(x => x[0] === k) || [k, {}])[1], scope = { ...asked };
         const fs = [...m.querySelectorAll(`[data-pkf="${k}"]`)]; if (fs.length) { scope.fields = fs.filter(x => x.checked).map(x => x.value); if (!scope.fields.length) { toast('Pick at least one field'); return; } }
         const rc = m.querySelector(`[data-pkr="${k}"]`); if (rc) scope.records = rc.checked ? 'pack-linked' : 'pack-created';
-        const asked2 = prefCanon(pkpScopeAnd(scope, asked)) === prefCanon(scope); if (!asked2) { toast('That is wider than the pack asked for'); return; }
+        const sn = saSlotName(pkpSplit(k)[0]), onlyFields = sn && !!saSlotTarget(packId, pkpSplit(k)[0]), chk = onlyFields ? { ...scope, fields: asked.fields || scope.fields } : scope; // (the fields of a section you chose are yours to offer; the other limits cannot be wider than asked)
+        const asked2 = prefCanon(pkpScopeAnd(chk, asked)) === prefCanon(chk); if (!asked2) { toast('That is wider than the pack asked for'); return; }
         pkpGrant(packId, k, scope, ver); pkAudit({ packId, op: 'grant', target: pkpSplit(k)[0], ok: true, cap: k }); draw();
       }
     };
@@ -138,7 +166,7 @@ function pkpEntryBlock(s, e) {
 function pkpRelatedHtml(s, e) {
   const api = pkApi(s.packId); let out = '';
   for (const r of s.related || []) {
-    const ids = api.links(e.id, r.target), head = `<h5>${esc(r.title || (r.target === 'tasks' ? 'Linked tasks' : 'Linked notes'))}</h5>`;
+    const ids = api.links(e.id, r.target), rad = saAdapter(saConcrete(s.packId, r.target)), head = `<h5>${esc(r.title || 'Linked ' + (r.target === 'tasks' ? 'tasks' : r.target === 'notes' ? 'notes' : rad ? rad.name.toLowerCase() : 'records'))}</h5>`;
     if (!ids.ok) { out += `${head}<p class="hint">${esc(ids.why)} <button type="button" class="btn sm" data-pkpperm="${esc(s.packId)}">Review permissions</button></p>`; continue; }
     if (!ids.ids.length) { out += `${head}<p class="hint">Nothing linked yet.</p>`; continue; }
     out += head + ids.ids.map(id => { const x = api.summary(r.target, id, r.fields); if (!x.ok) return `<p class="hint">${esc(x.why)} <button type="button" class="btn sm" data-pkpperm="${esc(s.packId)}">Review permissions</button></p>`; if (!x.record) return '';
@@ -147,9 +175,9 @@ function pkpRelatedHtml(s, e) {
   return out;
 }
 function pkpPicker(s, e, a, after) {
-  const target = pkaOps()[a.op].target, api = pkApi(s.packId), need = pkaNeeds(a).map(([t, c]) => pkCan(s.packId, t, c)).find(r => !r.ok);
+  const target = a.target || pkaOps()[a.op].target, api = pkApi(s.packId), pad = saAdapter(saConcrete(s.packId, target)), tname = target === 'tasks' ? 'tasks' : target === 'notes' ? 'notes' : pad ? pad.name : 'records', need = pkaNeeds(a).map(([t, c]) => pkCan(s.packId, t, c)).find(r => !r.ok);
   if (need) { pkAudit({ packId: s.packId, op: a.op, target: s.id, rec: e.id, ok: false, cap: need.missing, why: need.why }); toast(need.why, { label: 'Review', fn: () => pkpManager(s.packId, after) }); return; }
-  openModal(`<h3>${esc(a.name)}</h3><p class="hint">Search your ${target === 'tasks' ? 'tasks' : 'notes'} by title and choose one. ${esc(s.pack || 'The pack')} only gets the link, not what is in it.</p><input id="pkp-q" class="pkl-q" type="search" placeholder="Search by title" autocomplete="off" aria-label="Search by title"><div id="pkp-res" class="pkp-list"></div><div class="mact"><span class="sp"></span><button type="button" data-m="no">Cancel</button></div>`, m => {
+  openModal(`<h3>${esc(a.name)}</h3><p class="hint">Search ${esc(tname)} by title and choose one. ${esc(s.pack || 'The pack')} only gets the link, not what is in it.</p><input id="pkp-q" class="pkl-q" type="search" placeholder="Search by title" autocomplete="off" aria-label="Search by title"><div id="pkp-res" class="pkp-list"></div><div class="mact"><span class="sp"></span><button type="button" data-m="no">Cancel</button></div>`, m => {
     const q = $('#pkp-q', m), res = $('#pkp-res', m); setTimeout(() => q.focus && q.focus(), 30);
     const run = () => { const r = api.search(target, q.value, { limit: 8 }); res.innerHTML = !r.ok ? `<p class="hint">${esc(r.why)}</p>` : r.records.length ? r.records.map(x => `<button type="button" class="pkp-pick" data-m="pick" data-id="${esc(x.id)}">${esc(x.title || 'Untitled')}</button>`).join('') : `<p class="hint">${q.value.trim() ? 'No match.' : 'Type to search.'}</p>`; };
     q.oninput = run; m.onclick = ev => { const b = ev.target.closest('[data-m]'); if (!b) { if (ev.target.classList.contains('mback')) { closeModal(); after(); } return; }
@@ -162,7 +190,7 @@ function pkpEntryClick(ev, m, s, st, stored) {
   const b = ev.target.closest('[data-pkpa]'); if (!b || !stored) return false;
   const a = (s.actions || []).find(x => x.id === b.dataset.pkpa); if (!a) return true;
   const reopen = () => { const fresh = S.centries.find(x => x.id === stored.id); closeModal(); if (fresh) xsEditEntry(s, fresh); };
-  if (a.op === 'link_task' || a.op === 'link_note') { pkpPicker(s, stored, a, reopen); return true; }
+  if (a.op === 'link_task' || a.op === 'link_note' || a.op === 'link_record') { pkpPicker(s, stored, a, reopen); return true; }
   const r = pkaRun(s, stored, a); st.links = stored.links ? JSON.parse(JSON.stringify(stored.links)) : undefined; // (the editor's copy follows what the action changed on the entry)
   if (r.ok) { toast(a.op.startsWith('create') ? 'Created and linked' : r.changed ? `Changed ${plural(r.changed, 'item')}` : 'Done'); sfx('add'); render(); pkstSection(s); const el = $('#pkp-rel', m); if (el) el.innerHTML = pkpRelatedHtml(s, stored); }
   else toast(r.why || 'Not allowed', { label: 'Review', fn: () => { closeModal(); pkpManager(s.packId, reopen); } });

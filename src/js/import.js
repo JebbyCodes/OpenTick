@@ -406,6 +406,7 @@ function importDetect(files) {
 // files + provider id ('' = detect) -> { provider, draft }
 function importParse(files, id) {
   const p = id ? IMPORTERS.find(x => x.id === id) : importDetect(files);
+  if (!p) logW('import', 'a file was not in a known format', { files: files.length });
   if (!p) throw new Error('This file is not in a format OpenTick recognises. Pick the app it came from, or use CSV for a spreadsheet.');
   return { provider: p, draft: p.parse(files) };
 }
@@ -444,7 +445,7 @@ function importApply(D, o = {}) {
   let project = null;
   if (o.project && firstLists.length) { project = { id: uid(), name: o.project, color: COLORS[(S.projects.length + 3) % COLORS.length][0], listIds: firstLists, created: now }; S.projects.push(project); }
   histNote('import', `Imported ${added} task${added === 1 ? '' : 's'}${o.source ? ' from ' + o.source : ''}`);
-  save();
+  save(); logI('import', 'import applied', { tasks: added, duplicatesSkipped: skipped, notes, lists: made.length, merge: o.merge !== false });
   return { added, skipped, notes, lists: made.length, project, first: firstLists[0] || null };
 }
 

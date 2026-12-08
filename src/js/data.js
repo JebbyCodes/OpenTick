@@ -30,6 +30,7 @@ const EMPTY_DATA = () => ({ v: 1, pomo: [], ...Object.fromEntries(COLL.map(c => 
 // Resolves to the key of the restore point (or '' when none could be written).
 async function wipeAll(o = {}) {
   let key = ''; try { key = (await snapSave(true, 'before-delete')) || ''; } catch (e) { key = ''; }
+  if (typeof lacctForget === 'function') lacctForget(); // this device is unlinked from the library account too
   const d = EMPTY_DATA(); if (!o.settings) d.settings = S.settings;
   S.history = []; S.activity = actNew(); // the log and the Statistics tally go with the data
   replaceAll(d, { wipeActs: true });
@@ -37,6 +38,7 @@ async function wipeAll(o = {}) {
   if (o.settings && typeof csoundWipe === 'function') await csoundWipe(); // the settings go back to their defaults, and so does the sound
   S.fired = {}; histNote('delete', 'Everything was deleted'); save(); flush();
   U.nav = 'today'; U.page = 'tasks'; U.sel = null; U.noteSel = null; U.q = ''; U.tagSel = []; U.bsel = null;
+  if (typeof nsClear === 'function') nsClear(); // where the person was in their notes goes with the notes
   if (typeof applyTheme === 'function') applyTheme();
   return key;
 }
@@ -87,9 +89,9 @@ async function backupParse(txt) {
   }
   return d;
 }
-async function importData() {
+async function importData(given) { // given: the text of a backup that was already read (restoring one from the backup folder); otherwise the person picks a file
   try {
-    const txt = await pickText(); if (!txt) return;
+    const txt = typeof given === 'string' ? given : await pickText(); if (!txt) return;
     const d = await backupParse(txt); if (d === null) return;
     if (d) delete d._app;
     if (!d || !Array.isArray(d.tasks) || !Array.isArray(d.lists)) throw new Error('not an OpenTick backup');

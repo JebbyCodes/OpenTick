@@ -15,13 +15,14 @@ function xsFid() { return 'f' + Math.random().toString(36).slice(2, 7); }
 function xsNormalise(s) {
   s.name = xsStr(s.name, 40) || 'Section'; s.icon = typeof s.icon === 'string' ? s.icon.slice(0, 40) : ''; s.color = typeof s.color === 'string' && s.color ? s.color.slice(0, 20) : '#4772fa';
   s.title = xsStr(s.title, 30) || 'Name';
-  const seen = {}, types = ['text', 'note', 'number', 'date', 'check', 'select', 'rating', 'url', 'tags', 'multiselect', 'calculated'];
+  const seen = {}, types = ['text', 'note', 'number', 'date', 'check', 'select', 'rating', 'url', 'tags', 'multiselect', 'calculated', 'reference'];
   const raw = (Array.isArray(s.fields) ? s.fields : []).filter(f => f && typeof f === 'object').slice(0, 24);
   s.fields = raw.map(f => {
     let id = /^[\w-]{1,24}$/.test(f.id || '') ? f.id : xsFid(); while (seen[id]) id = xsFid(); seen[id] = 1;
     const type = types.includes(f.type) ? f.type : 'text', o = { id, name: xsStr(f.name, 40) || 'Field', type };
     if (type === 'select' || type === 'multiselect') o.opts = [...new Set((Array.isArray(f.opts) ? f.opts : []).map(x => xsStr(x, 40)).filter(Boolean))].slice(0, 30);
     if (type === 'calculated') o.formula = xfdFormula(f.formula);
+    if (type === 'reference') o.ref = saRefCfg(f.ref, s.id); // which section it points at, one record or several (secaccess.js, secref.js)
     if (typeof f.pk === 'string' && /^[\w-]{1,24}$/.test(f.pk)) o.pk = f.pk; // the pack's key for this field: how an update finds it again (packupd.js)
     return Object.assign(o, xfdExtras(f, type, o.opts));
   });
@@ -42,15 +43,15 @@ function xsNormalise(s) {
 function xeNormalise(e) {
   e.sid = typeof e.sid === 'string' ? e.sid : ''; e.title = xsStr(e.title, 200); e.notes = typeof e.notes === 'string' ? e.notes.slice(0, 20000) : '';
   const v = e.vals && typeof e.vals === 'object' && !Array.isArray(e.vals) ? e.vals : {}, out = {};
-  for (const k of Object.keys(v).slice(0, 40)) { const x = v[k]; if (typeof x === 'string') out[k] = x.slice(0, 5000); else if (typeof x === 'number' && isFinite(x)) out[k] = x; else if (typeof x === 'boolean') out[k] = x; else if (Array.isArray(x)) out[k] = x.map(y => xsStr(y, 40)).filter(Boolean).slice(0, 20); }
+  for (const k of Object.keys(v).slice(0, 40)) { const x = v[k]; if (typeof x === 'string') out[k] = x.slice(0, 5000); else if (typeof x === 'number' && isFinite(x)) out[k] = x; else if (typeof x === 'boolean') out[k] = x; else if (Array.isArray(x)) out[k] = x.map(y => (saRefParse(y) || /^@[\w-]{1,40}(\/[\w-]{1,40})?$/.test(y) ? y : xsStr(y, 40))).filter(Boolean).slice(0, 30); } // (a list of record references keeps its whole text: secaccess.js)
   if (typeof e.pk === 'string' && /^[\w-]{1,40}$/.test(e.pk)) e.pk = e.pk; else delete e.pk; // the pack's key for this entry (packupd.js)
   e.vals = out; e.done = !!e.done; e.contactIds = ctIds(e.contactIds); e.created = e.created || Date.now();
-  e.links = (Array.isArray(e.links) ? e.links : []).filter(l => l && (l.t === 'tasks' || l.t === 'notes') && typeof l.id === 'string' && l.id.length <= 60).map(l => ({ t: l.t, id: l.id })).slice(0, 20); // links to tasks / notes (what "pack-linked" means: packapi.js)
+  e.links = (Array.isArray(e.links) ? e.links : []).filter(l => l && typeof l.t === 'string' && saRefParse(l.t + '/x') && typeof l.id === 'string' && l.id.length <= 60).map(l => ({ t: l.t, id: l.id })).slice(0, 20); // links to tasks / notes (what "pack-linked" means: packapi.js)
   if (!e.links.length) delete e.links;
   return e;
 }
 
-const XS_TYPES = [['text', 'Text', 'A short line'], ['note', 'Long text', 'Several lines'], ['number', 'Number', 'Amounts, counts, prices'], ['date', 'Date', 'A day'], ['check', 'Tick box', 'Yes or no'], ['select', 'Choice', 'One of your own options'], ['multiselect', 'Several choices', 'Any of your own options'], ['rating', 'Rating', 'One to five stars'], ['url', 'Link', 'A web address'], ['tags', 'Tags', 'Several words'], ['calculated', 'Calculated', 'Worked out from other fields']];
+const XS_TYPES = [['text', 'Text', 'A short line'], ['note', 'Long text', 'Several lines'], ['number', 'Number', 'Amounts, counts, prices'], ['date', 'Date', 'A day'], ['check', 'Tick box', 'Yes or no'], ['select', 'Choice', 'One of your own options'], ['multiselect', 'Several choices', 'Any of your own options'], ['rating', 'Rating', 'One to five stars'], ['url', 'Link', 'A web address'], ['tags', 'Tags', 'Several words'], ['reference', 'Reference', 'Points at a record in another section'], ['calculated', 'Calculated', 'Worked out from other fields']];
 const csecEntries = () => S.csections.filter(s => !pksHidden(s)).map(s => [s.id, s.name, s.icon || 'layers', [s.id]]); // what ui.js adds to SECTIONS (a switched-off pack's sections are put away: packstate.js)
 const csecOn = page => S.csections.some(s => s.id === page && !pksHidden(s));
 const xsById = id => S.csections.find(s => s.id === id) || null;
@@ -81,8 +82,9 @@ const xsHost = u => { try { return new URL(/^[a-z]+:/i.test(u) ? u : 'https://' 
 // a note as one line of plain text (for a card): Markdown marks and @[mention] brackets are taken out
 const xsNoteLine = t => String(t || '').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/@\[([^\]]+)\]/g, '@$1').replace(/[*_`~>#]+/g, '').replace(/\s+/g, ' ').trim();
 const xsHref = u => { const x = /^[a-z][a-z0-9+.-]*:/i.test(u) ? u : 'https://' + u; return /^https?:\/\//i.test(x) ? x : ''; };
-function xsShow(f, v) {
+function xsShow(f, v, live) {
   if (v == null || v === '' || (Array.isArray(v) && !v.length)) return '';
+  if (f.type === 'reference') return srefShow(v, live); // the records' titles as they are now; clickable only where it is not inside a button (secref.js)
   if (f.type === 'check') return v ? `<span class="xs-ok">${ic('check', 14)}</span>` : '';
   if (f.type === 'rating') return `<span class="xs-st" role="img" aria-label="${+v} out of 5">${xsStars(Math.max(0, Math.min(5, +v || 0)))}</span>`;
   if (f.type === 'date') return /^\d{4}-\d\d-\d\d$/.test(v) ? esc(xfdText(f, v)) : esc(v);
@@ -98,11 +100,11 @@ function xsShow(f, v) {
   return esc(v);
 }
 // one cell of an entry as the screen shows it: what the field is worth now (hidden: nothing; calculated: the result, or a flag when its formula does not work)
-function xsCell(s, e, f, st) {
+function xsCell(s, e, f, st, live) {
   if (f.type === 'calculated') { const c = st && st.calc[f.id]; if (c && c.err && st.vis[f.id]) return `<span class="xs-cerr" title="${esc(c.err)}" aria-label="Formula problem: ${esc(c.err)}">${ic('alert', 13)}</span>`; }
-  return xsShow(f, xfdShown(s, e, f, st));
+  return xsShow(f, xfdShown(s, e, f, st), live);
 }
-const xsPlain = (f, v) => (f.type === 'check' ? (v ? 'Yes' : '') : Array.isArray(v) ? v.join(' ') : v == null ? '' : String(v));
+const xsPlain = (f, v) => (f.type === 'check' ? (v ? 'Yes' : '') : f.type === 'reference' ? xfdText(f, v) : Array.isArray(v) ? v.join(' ') : v == null ? '' : String(v));
 // compare two entries on a field (empty values always sort last). `val(e, id)` reads a field the way the screen sees it (a calculated field, a hidden one).
 function xsCmp(s, a, b, val) {
   const k = s.sort.f, dir = s.sort.dir === 'asc' ? 1 : -1, rd = val || ((e, id) => e.vals[id]);
@@ -110,7 +112,7 @@ function xsCmp(s, a, b, val) {
   if (k === 'created') { x = a.created; y = b.created; } else if (k === 'title') { x = a.title.toLowerCase(); y = b.title.toLowerCase(); } else {
     const f = xsField(s, k); if (!f) return 0; x = rd(a, k); y = rd(b, k); empty = v => v == null || v === '' || (Array.isArray(v) && !v.length);
     if (empty(x) !== empty(y)) return empty(x) ? 1 : -1; if (empty(x)) return 0;
-    if (f.type === 'select') { x = f.opts.indexOf(x); y = f.opts.indexOf(y); } else if (f.type === 'check') { x = x ? 1 : 0; y = y ? 1 : 0; } else if (Array.isArray(x)) { x = x.join(' '); y = (Array.isArray(y) ? y : [y]).join(' '); } else if (typeof x === 'string') { x = x.toLowerCase(); y = String(y).toLowerCase(); }
+    if (f.type === 'select') { x = f.opts.indexOf(x); y = f.opts.indexOf(y); } else if (f.type === 'check') { x = x ? 1 : 0; y = y ? 1 : 0; } else if (f.type === 'reference') { x = xfdText(f, x).toLowerCase(); y = xfdText(f, y).toLowerCase(); } else if (Array.isArray(x)) { x = x.join(' '); y = (Array.isArray(y) ? y : [y]).join(' '); } else if (typeof x === 'string') { x = x.toLowerCase(); y = String(y).toLowerCase(); }
   }
   return x < y ? -dir : x > y ? dir : 0;
 }
@@ -134,12 +136,12 @@ function xsEntryHtml(s, e, board) {
   const tick = s.checkable ? `<button type="button" class="chk${e.done ? ' on' : ''}" data-act="xsdone" data-id="${esc(e.id)}" aria-label="${e.done ? 'Mark as not done' : 'Mark as done'}" aria-pressed="${!!e.done}">${e.done ? ic('check', 13) : ''}</button>` : '';
   const st = xfdStateOf(s, e), flag = xfdRules(s) ? xsFlag(s, e, st) : '', vals = s.fields.map(f => [f, xsCell(s, e, f, st)]).filter(x => x[1]);
   if (typeof pkuCard === 'function' && s.ui && (board || (xsView(s) === 'cards' && s.ui.card))) return pkuCard(s, e, tick, flag, board); // the pack's own card (packui.js)
-  if (xsView(s) === 'cards') return `<article class="xs-card${e.done ? ' fin' : ''}" style="--c:${esc(s.color)}" data-eid="${esc(e.id)}"><div class="xs-ch">${tick}<button type="button" class="xs-t" data-act="xsedit" data-id="${esc(e.id)}"><b>${esc(e.title || 'Untitled')}</b></button>${flag}${xsPeople(e)}</div>${vals.length ? `<dl class="xs-dl">${vals.map(([f, h]) => `<div><dt>${esc(f.name)}</dt><dd>${h}</dd></div>`).join('')}</dl>` : ''}${e.notes ? `<p class="xs-n">${esc(xsNoteLine(e.notes).slice(0, 160))}</p>` : ''}</article>`;
+  if (xsView(s) === 'cards') return `<article class="xs-card${e.done ? ' fin' : ''}" style="--c:${esc(s.color)}" data-eid="${esc(e.id)}"><div class="xs-ch">${tick}<button type="button" class="xs-t" data-act="xsedit" data-id="${esc(e.id)}"><b>${esc(e.title || 'Untitled')}</b></button>${flag}${xsPeople(e)}</div>${vals.length ? `<dl class="xs-dl">${vals.map(([f, h]) => `<div><dt>${esc(f.name)}</dt><dd>${f.type === 'reference' ? xsCell(s, e, f, st, true) : h}</dd></div>`).join('')}</dl>` : ''}${e.notes ? `<p class="xs-n">${esc(xsNoteLine(e.notes).slice(0, 160))}</p>` : ''}</article>`;
   return `<div class="xs-row${e.done ? ' fin' : ''}" data-eid="${esc(e.id)}">${tick}<button type="button" class="xs-t" data-act="xsedit" data-id="${esc(e.id)}"><b>${esc(e.title || 'Untitled')}</b><span class="xs-v">${vals.slice(0, 4).map(([f, h]) => `<span title="${esc(f.name)}">${h}</span>`).join('')}</span></button>${flag}${xsPeople(e)}</div>`;
 }
 function xsTableHtml(s, l) {
   const rules = xfdRules(s);
-  return `<div class="xs-tw"><table class="xs-tb"><thead><tr>${s.checkable ? '<th class="xs-c"></th>' : ''}<th>${esc(s.title)}</th>${s.fields.map(f => `<th>${esc(f.name)}</th>`).join('')}<th class="xs-c"></th></tr></thead><tbody>${l.map(e => { const st = xfdStateOf(s, e); return `<tr class="${e.done ? 'fin' : ''}" data-eid="${esc(e.id)}">${s.checkable ? `<td class="xs-c"><button type="button" class="chk${e.done ? ' on' : ''}" data-act="xsdone" data-id="${esc(e.id)}" aria-label="${e.done ? 'Mark as not done' : 'Mark as done'}" aria-pressed="${!!e.done}">${e.done ? ic('check', 13) : ''}</button></td>` : ''}<td><button type="button" class="xs-t" data-act="xsedit" data-id="${esc(e.id)}"><b>${esc(e.title || 'Untitled')}</b></button>${rules ? xsFlag(s, e, st) : ''}</td>${s.fields.map(f => `<td>${xsCell(s, e, f, st)}</td>`).join('')}<td class="xs-c">${xsPeople(e)}</td></tr>`; }).join('')}</tbody></table></div>`;
+  return `<div class="xs-tw"><table class="xs-tb"><thead><tr>${s.checkable ? '<th class="xs-c"></th>' : ''}<th>${esc(s.title)}</th>${s.fields.map(f => `<th>${esc(f.name)}</th>`).join('')}<th class="xs-c"></th></tr></thead><tbody>${l.map(e => { const st = xfdStateOf(s, e); return `<tr class="${e.done ? 'fin' : ''}" data-eid="${esc(e.id)}">${s.checkable ? `<td class="xs-c"><button type="button" class="chk${e.done ? ' on' : ''}" data-act="xsdone" data-id="${esc(e.id)}" aria-label="${e.done ? 'Mark as not done' : 'Mark as done'}" aria-pressed="${!!e.done}">${e.done ? ic('check', 13) : ''}</button></td>` : ''}<td><button type="button" class="xs-t" data-act="xsedit" data-id="${esc(e.id)}"><b>${esc(e.title || 'Untitled')}</b></button>${rules ? xsFlag(s, e, st) : ''}</td>${s.fields.map(f => `<td>${xsCell(s, e, f, st, true)}</td>`).join('')}<td class="xs-c">${xsPeople(e)}</td></tr>`; }).join('')}</tbody></table></div>`;
 }
 function xsBodyHtml(s) {
   const l = xsVisible(s), all = xsEntries(s).length, v = xsView(s), top = all && typeof pkuSummary === 'function' ? pkuSummary(s) : '';
@@ -189,7 +191,7 @@ function xsEditEntry(s, e, preset = {}) {
       const star = e2.target.closest('[data-star]'); if (star) { const r = star.closest('[data-xr]'), n = +star.dataset.star; r.dataset.v = n; $$('[data-star]', r).forEach(b => { const i = +b.dataset.star; if (i) { b.classList.toggle('on', i <= n); b.setAttribute('aria-checked', String(i === n)); } }); return; }
       const b = e2.target.closest('[data-m]'); if (!b) { if (e2.target.classList.contains('mback')) closeModal(); return; }
       if (b.dataset.m === 'no') closeModal();
-      else if (b.dataset.m === 'del') { if (await askConfirm('Delete this entry?')) { S.centries = S.centries.filter(x => x !== e); save(); closeModal(); sfx('undo'); renderMain(); } }
+      else if (b.dataset.m === 'del') { if (await askConfirm('Delete this entry?' + (srefIncoming('sec:' + s.id, e.id) ? ` ${plural(srefIncoming('sec:' + s.id, e.id), 'reference')} elsewhere point${srefIncoming('sec:' + s.id, e.id) === 1 ? 's' : ''} at it and will show as “Deleted item”.` : ''))) { S.centries = S.centries.filter(x => x !== e); save(); closeModal(); sfx('undo'); renderMain(); } }
       else if (b.dataset.m === 'save') {
         xsReadEntry(m, s, st); if (!st.title.trim() && !s.fields.some(f => st.vals[f.id] !== undefined && !xfdIsDefault(f, st.vals[f.id])) && !st.notes.trim()) { toast('Fill in at least a ' + s.title.toLowerCase()); return; }
         if (!xfuCheck(m, s, st, ctl)) return; // a shown field that breaks a rule: say which, and stay here
@@ -229,7 +231,7 @@ function xsReadSection(m, st) {
   st.fields = $$('[data-fr]', m).map((r, i) => {
     const old = st.fields[i] || {}, type = $('[data-ft]', r).value, o = $('[data-fo]', r), f = { ...old, name: $('[data-fn]', r).value, type };
     if (type === 'select' || type === 'multiselect') f.opts = o ? o.value.split(',').map(x => x.trim()).filter(Boolean) : old.opts || []; else delete f.opts;
-    xfeReadPanel(r, f); return f; // (an open details panel is read back into the field)
+    xfeReadPanel(r, f); if (type === 'reference') srefReadField(r, f); return f; // (an open details panel is read back into the field)
   });
   for (const f of st.fields) if (f.formula) f.formula = xfeFormulaStore(f.formula, st.fields); // names → ids
   xfeReadGroups(m, st); xfeReadTemplates(m, st);
@@ -254,10 +256,11 @@ function xsEditSection(s, draft) {
       else if (k === 'frm') { const f = st.fields[+b.dataset.i], used = s && xsEntries(s).filter(en => f && en.vals[f.id] != null).length; if (used && !(await askConfirm(`${used} ${used === 1 ? 'entry has' : 'entries have'} a value in “${f.name || 'this field'}”. Remove the field and those values?`, 'Remove'))) { xsEditSection(s, st); return; } if (f) xfeOpen.f.delete(f.id); st.fields.splice(+b.dataset.i, 1); paint(m); }
       else if (k === 'fup' || k === 'fdn') { const i = +b.dataset.i, j = i + (k === 'fup' ? -1 : 1); if (j >= 0 && j < st.fields.length) { [st.fields[i], st.fields[j]] = [st.fields[j], st.fields[i]]; paint(m); } }
       else if (k === 'export') { closeModal(); if (typeof packsExportSection === 'function') packsExportSection(s); }
-      else if (k === 'del') { const n = xsEntries(s).length; if (await askConfirm(`Delete “${s.name}”${n ? ` and its ${n} ${n === 1 ? 'entry' : 'entries'}` : ''}? This cannot be undone.`, 'Delete')) { xsDelete(s); closeModal(); } }
+      else if (k === 'del') { const n = xsEntries(s).length; if (await askConfirm(`Delete “${s.name}”${n ? ` and its ${n} ${n === 1 ? 'entry' : 'entries'}` : ''}? This cannot be undone.${srefIncoming('sec:' + s.id) ? ` ${plural(srefIncoming('sec:' + s.id), 'reference')} in other places point${srefIncoming('sec:' + s.id) === 1 ? 's' : ''} at it and will show as “Missing section”.` : ''}`, 'Delete')) { xsDelete(s); closeModal(); } }
       else if (k === 'save') {
         if (!st.name.trim()) { toast('Give the section a name'); return; }
         if (st.fields.some(f => !f.name.trim())) { toast('Give every field a name, or remove it'); return; }
+        const noRef = st.fields.find(f => f.type === 'reference' && !(f.ref && f.ref.to)); if (noRef) { toast(`Choose which section “${noRef.name}” points at`); return; }
         const bad = xfeProblem(st); if (bad) { xfeOpen.f.add(bad.fid); paint(m); toast(bad.msg); const x = $(`[data-fx="${bad.fid}"]`, m); if (x && x.scrollIntoView) x.scrollIntoView({ block: 'center' }); return; } // a formula that does not work, a condition that loops
         const toCalc = s ? st.fields.filter(f => f.type === 'calculated' && (s.fields.find(x => x.id === f.id) || {}).type !== 'calculated') : [], lost = toCalc.length ? xsEntries(s).filter(en => toCalc.some(f => en.vals[f.id] != null)).length : 0;
         if (lost && !(await askConfirm(`${lost} ${lost === 1 ? 'entry has' : 'entries have'} a value in a field that is now calculated. Those values are removed and the formula works the result out instead.`, 'Continue'))) { xsEditSection(s, st); return; }
@@ -281,6 +284,7 @@ function xsDelete(s) {
 const XS_ACT = {
   xsnew: () => xsNew(),
   xsadd: () => { const s = xsById(U.page); if (s) xsEditEntry(s, null); },
+  srefopen: el => srefOpen(el.dataset.ref),
   xsedit: el => { const e = xsEntryById(el.dataset.id), s = e && xsById(e.sid); if (s) xsEditEntry(s, e); },
   xsdone: el => { const e = xsEntryById(el.dataset.id); if (e) { e.done = !e.done; save(); sfx(e.done ? 'done' : 'tick'); renderMain(); pkstSection(xsById(e.sid)); } },
   xsset: () => { const s = xsById(U.page); if (s) xsEditSection(s); },

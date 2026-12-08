@@ -18,6 +18,8 @@
    (ri later than rm) undoes it, so a device that has not heard of the removal cannot bring the pack back by switching it on. Everything else follows the
    newest edit, except that sectionIds only ever grow. A device that is not able to read the pack's format says so and keeps the data untouched.
    Every function here that migrate() reaches while core.js is still loading uses only function declarations and literals (no top-level const of this file). */
+// { slotName: target } with only valid names and concrete targets (a slot is never bound to another slot)
+function pksSlotsNorm(v) { const o = {}; if (v && typeof v === 'object' && !Array.isArray(v)) for (const k of Object.keys(v).slice(0, 4)) if (/^[a-z0-9-]{1,24}$/.test(k) && typeof v[k] === 'string' && saTargetOk(v[k]) && !/^slot:/.test(v[k])) o[k] = v[k]; return o; }
 function pksNormalise(r) {
   if (!r || typeof r !== 'object') return null;
   const packId = typeof r.packId === 'string' && /^[a-z0-9-]{1,40}$/.test(r.packId) ? r.packId : ''; if (!packId) return null;
@@ -36,6 +38,7 @@ function pksNormalise(r) {
   r.btn = qbPackNorm(r.btn); if (!r.btn.length) delete r.btn; // the quick buttons it adds (qbtn.js)
   r.ico = icoNorm(r.ico); if (!r.ico.length) delete r.ico; // the icon sets it carries (icopack.js)
   r.perms = pkpNormManifest(r.perms); if (!r.perms) delete r.perms; // what the pack asked for, kept so every device can show it (packperm.js)
+  r.slots = pksSlotsNorm(r.slots); if (!Object.keys(r.slots).length) delete r.slots; // which section of THIS account each slot the pack declares means: chosen by the person only (secaccess.js)
   return r;
 }
 // migrate() hook (core.js): the 0.9.1 collections are cleaned here, and pack records that are not valid are dropped
@@ -90,7 +93,8 @@ function pksSetState(packId, state) {
 async function pksRemove(packId, deleteData) {
   const r = pksRec(packId); if (!r) return false;
   let key = ''; if (deleteData) { try { key = (await snapSave(true, 'before-pack-delete')) || ''; } catch (e) { key = ''; } }
-  pksSetState(packId, 'removed');
+  pksSetState(packId, 'removed'); logI('packs', 'pack removed', { pack: r.source && r.source.kind === 'library' ? String(packId).slice(0, 40) : '(local pack)', deleteData: !!deleteData }); if (r.slots) { delete r.slots; save(); } // (a section it was pointed at is no longer its business; adding it again asks again)
+  if (typeof lacctChanged === 'function') lacctChanged();
   if (typeof pkpRevokeAll === 'function' && pkpRevokeAll(packId)) pkAudit({ packId, op: 'revoke-all', ok: true, cap: '' }); // what it was allowed to do ends with it: adding it again asks again
   if (deleteData) { if (typeof pkxPurge === 'function') pkxPurge(packId); if (typeof qbPurge === 'function') qbPurge(packId); if (typeof icoPurge === 'function') icoPurge(packId); const ids = new Set(pksSections(packId).map(s => s.id)); S.centries = S.centries.filter(e => !ids.has(e.sid)); S.csections = S.csections.filter(s => !ids.has(s.id)); if (ids.has(U.page)) U.page = 'tasks'; save(); flush(); }
   return key || true;
@@ -108,7 +112,8 @@ function pksSettingsHtml() {
     const stateNote = r.state === 'removed' ? `<small>Removed${r.stateAt ? ' on ' + esc(pksWhen(r.stateAt)) : ''}. ${secs.length ? 'Its sections and entries are still yours.' : 'It has no sections here.'}</small>` : '';
     const acts = r.state === 'removed' ? (secs.length ? `<button type="button" class="btn sm" data-m="pksre" data-id="${esc(r.packId)}">Add it back</button>` : '') + `<button type="button" class="btn sm" data-m="pksdrop" data-id="${esc(r.packId)}" title="Forget that this pack was removed (so it can be added again without asking)">Forget</button>`
       : `<button type="button" class="btn sm" data-m="${r.state === 'disabled' ? 'pksen' : 'pksdis'}" data-id="${esc(r.packId)}">${r.state === 'disabled' ? 'Switch on' : 'Switch off'}</button>` + (typeof pkpPermBtn === 'function' ? pkpPermBtn(r.packId) : '') + (typeof pkrSettingsBtn === 'function' ? pkrSettingsBtn(r.packId) : '') + `<button type="button" class="btn sm danger" data-m="pksrm" data-id="${esc(r.packId)}">Remove…</button>`;
-    return `<div class="pk-r pks-r ${r.state}"><span class="pk-ic">${ic('package', 18)}</span><span class="pk-n"><b>${esc(r.name)}</b>${badge}<small>${note}</small>${stateNote}${warn}</span>${acts}</div>`;
+    const lib = r.source && r.source.kind === 'library' && r.source.code && typeof lacctLinksHtml === 'function' ? `<small class="pks-l"><button type="button" class="btn sm" data-m="pksweb" data-id="${esc(r.packId)}">${ic('external-link', 12)} Open on the website</button> <button type="button" class="btn sm" data-m="pksrep" data-id="${esc(r.packId)}">${ic('flag', 12)} Report a problem</button></small>` : '';
+    return `<div class="pk-r pks-r ${r.state}"><span class="pk-ic">${ic('package', 18)}</span><span class="pk-n"><b>${esc(r.name)}</b>${badge}<small>${note}</small>${stateNote}${warn}${lib}</span>${acts}</div>`;
   }).join('');
   return `<h4 class="mh">Installed packs</h4>${typeof pkpSettingsNote === 'function' ? pkpSettingsNote() : ''}<p class="hint">What a pack is on your account. It is shared, sealed, between your devices: a pack you add here appears on your other devices with its sections and entries, and switching it off or removing it applies everywhere. <b>Removing a pack never deletes your sections or entries</b>; deleting those is a separate choice.</p>`
     + (rows ? `<div class="pk-rows">${rows}</div>` : '<p class="hint">No pack is installed. Packs you add from the library, a file or a code are listed here.</p>');
@@ -117,6 +122,10 @@ function pksAct(a, b, m, back) {
   const id = b && b.dataset ? b.dataset.id : '', r = pksRec(id);
   if (a === 'pksdis' || a === 'pksen') { if (r) { pksSetState(id, a === 'pksdis' ? 'disabled' : 'installed'); if (a === 'pksdis' && pksSections(id).some(s => s.id === U.page)) U.page = 'tasks'; render(); toast(a === 'pksdis' ? `${r.name} is switched off. Nothing was deleted.` : `${r.name} is switched on.`); } back(); return true; }
   if (a === 'pkrset') { pkrManager(id, back); return true; }
+  if ((a === 'pksweb' || a === 'pksrep') && r && r.source && r.source.kind === 'library' && r.source.code && typeof lacctLinkClick === 'function') { // (0.10.1) the library's page for this pack, and a report about it; only for a pack that came from the library
+    const o = { kind: 'pack', id: r.packId, version: r.version, name: r.name }, fake = { dataset: { m: a === 'pksweb' ? 'pkweb' : 'pkreport' } };
+    lacctLinkClick(fake, { code: r.source.code }, o, back); return true;
+  }
   if (a === 'pksre') { if (r) { pksSetState(id, 'installed'); render(); toast(`${r.name} is installed again.`); } back(); return true; }
   if (a === 'pksdrop') { if (r) { const i = S.packs.indexOf(r); S.packs.splice(i, 1); save(); } back(); return true; }
   if (a === 'pksrm' && r) {

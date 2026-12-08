@@ -35,7 +35,7 @@ with sync_playwright() as p:
     assert st['zoom'] in ('1', 'normal'), 'printing ignores the interface size: ' + st['zoom']
     out = pathlib.Path(tempfile.mkdtemp()) / 'help.pdf'; pg.pdf(path=str(out), format='A4', print_background=False)
     info = subprocess.run(['pdfinfo', str(out)], capture_output=True, text=True).stdout
-    pages = int(re.search(r'Pages:\s+(\d+)', info).group(1)); assert 3 <= pages <= 16, f'{pages} pages'
+    pages = int(re.search(r'Pages:\s+(\d+)', info).group(1)); assert 3 <= pages <= 20, f'{pages} pages'  # 0.10.1: 17 (the manual grew with backups, cloud backups, the tray and pack links); the cap only guards against a runaway
     ptxt = subprocess.run(['pdftotext', '-layout', str(out), '-'], capture_output=True, text=True).stdout
     per_page = [len(x.strip()) for x in ptxt.split('\f') if x is not None][:pages]
     assert all(n > 150 for n in per_page[:-1]) and per_page[-1] > 20, f'a nearly blank page: {per_page}'  # the last page may be a short tail

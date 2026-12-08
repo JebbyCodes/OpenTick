@@ -12,18 +12,18 @@ export function fakeIndexedDB() {
   const kv = new Map(), store = { put: (v, k) => { kv.set(k, v); return { result: k }; }, get: k => ({ result: kv.get(k) }), delete: k => { kv.delete(k); return { result: undefined }; }, getAllKeys: () => ({ result: [...kv.keys()] }) };
   return { kv, open() { const o = {}; setTimeout(() => { o.result = { createObjectStore() {}, transaction() { const tx = { objectStore: () => store }; setTimeout(() => tx.oncomplete && tx.oncomplete(), 0); return tx; } }; o.onsuccess && o.onsuccess(); }, 0); return o; } };
 }
-export function makeApp({ fetch = globalThis.fetch, store = {}, indexedDB, version } = {}) { // version: what a built app reports as APP_VERSION (unbuilt code says 'dev')
+export function makeApp({ fetch = globalThis.fetch, store = {}, indexedDB, version, patch } = {}) { // patch(code): a changed copy of the app's source (a test can make a device that behaves like an older release) // version: what a built app reports as APP_VERSION (unbuilt code says 'dev')
   const els = {}, LST = {}, win = { addEventListener() {}, innerWidth: 1800, ...(version ? { OT: { version } } : {}) };
   const el = () => ({ innerHTML: '', value: '', dataset: {}, style: {}, textContent: '', classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, focus() {}, select() {}, setAttribute() {}, click() {}, querySelector: () => el(), querySelectorAll: () => [], setSelectionRange() {}, value: '' });
   const ctx = vm.createContext({
     Event: class { constructor(t, o) { this.type = t; Object.assign(this, o || {}); } },
-    console, setTimeout: (f, ms) => { const t = setTimeout(f, ms); t.unref && t.unref(); return t; }, clearTimeout, setInterval: () => 0, URL, Date: FDate, Math, JSON, Intl, Promise, fetch, btoa, atob, TextEncoder, TextDecoder, Blob, Response, DecompressionStream, CompressionStream, crypto: globalThis.crypto, Uint8Array, DataView, Map, Set, File, indexedDB,
+    console, setTimeout: (f, ms) => { const t = setTimeout(f, ms); t.unref && t.unref(); return t; }, clearTimeout, setInterval: () => 0, URL, URLSearchParams, Date: FDate, Math, JSON, Intl, Promise, fetch, btoa, atob, TextEncoder, TextDecoder, Blob, Response, DecompressionStream, CompressionStream, crypto: globalThis.crypto, Uint8Array, DataView, Map, Set, File, indexedDB,
     localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; } },
     navigator: { language: 'en-GB', onLine: true, userAgent: '' }, location: { protocol: 'file:' },
     window: win,
     document: { querySelector: s => (els[s] ??= el()), querySelectorAll: () => [], addEventListener: (t, f) => (LST[t] ||= []).push(f), activeElement: null, hidden: false, title: '', documentElement: { dataset: {} }, body: { classList: { toggle() {}, add() {}, remove() {} } }, createElement: el },
   });
-  const api = vm.runInContext(code + `\n;({ md, mdInline, mdToggleLine, mdStats, parseQuick, quickAdd, toggleDone, newTask, render, renderMain, renderDetail, renderSide, U, P, COLL, get S() { return S; },
+  const api = vm.runInContext((patch ? patch(code) : code) + `\n;({ md, mdInline, mdToggleLine, mdStats, parseQuick, quickAdd, toggleDone, newTask, render, renderMain, renderDetail, renderSide, U, P, COLL, get S() { return S; },
     stamp, flush, save, snapshot, fingerprint, mergeData, applyMerged, replaceAll, initSeen, getT, Sync, syncNow, syncBadge, syncStatusText, buildPayload, parsePayload, PROVIDERS, dav, hooks, undoMerge: undoMerge,
     nextDue, pSet, pToggle, checkReminders, reorder, sortTasks, scopeTasks, repeatKey, repeatLabel, noteBadge, titleHtml, notesHtml, ACT, mdEnter, mdFormat,
     tagChip, tagColor, setTagColor, renameTag, ttDays, ttItems, ttLayout, renderTimetable, ttDrop, toMin, fromMin, slotById, nextSlotDate, fmtDur, metaX, THEMES, applyTheme, migrate, ttRange, slotClashes, toggleDone, ACT,

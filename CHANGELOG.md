@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.10.1
+
+**Added**
+- **Sections can point at anything (pack format 4).** A section can have **reference fields** that link to a record in another section or in Tasks and Notes (stored as a reference, never a copy of its title, so a rename never leaves a stale copy), **links from an entry to any section**, and packs can declare **slots** (“a section of mine that this pack may use”) bound by you at install time. Everything a pack reaches still goes through the permissions you grant one at a time; contacts are not a pack target.
+- **Automatic backups** (Settings → Backups, [`docs/BACKUPS.md`](docs/BACKUPS.md)). The same file *Export backup* makes, saved on a schedule to a folder you choose (desktop app, Chromium browsers), keeping as many as you say. It is **off until you choose where**; a new device, an update or restoring a backup never turns it on.
+- **Cloud backups to Google Drive, OneDrive and Dropbox** ([`docs/CLOUD-BACKUPS.md`](docs/CLOUD-BACKUPS.md)). Sign-in is OAuth with PKCE in your own browser; **no secret is built into the app**; the narrowest permission each service has (an app folder); every backup is **encrypted on your device before it is uploaded**, and with encryption off nothing is uploaded unless you say so for that account.
+- **Diagnostic log** (Settings → About → Diagnostic log, [`docs/DIAGNOSTICS.md`](docs/DIAGNOSTICS.md)). Off, Errors (the default, silent in a normal session), Warnings, Information, Debug or Trace, a size limit, and *Export*, *Show* and *Clear*. It never holds your content or a secret at any level (checked by an end-to-end test that uses encryption, sync, cloud sign-in and packs at the most detailed level).
+- **Open library links in the app.** The pack library website's **Open with app** button (beside *Copy code*) opens OpenTick with *Add a pack by code* filled in. It adds nothing and looks nothing up; you still look the pack over first. On Windows and Linux it needs one switch in *Settings → Sections & packs → Pack library* (device only, off by default); macOS, iOS, Android and the `.deb` register the link themselves.
+- **Library account (optional, off by default).** *Settings → Sections & packs → Library account* links this device to the library website so you can **rate and review packs** there. No password and no e-mail address, and your sync account is not used: the device makes a key that cannot be exported, shows you who asked and what is sent, and only then links. A separate switch, off until you turn it on, lets the website show **which library packs you already have** (library id and version, nothing else; works with encrypted sync). Unlinking, *Delete all data* or removing the device on the website deletes the key. [`docs/PACKS.md`](docs/PACKS.md#library-account-optional-off-by-default).
+- **Report a problem** and **Open on the website** on every library pack and bundle (and in *Installed packs*). A report needs no account, can leave out the technical details, and becomes a public issue, except a *security* report, which is kept private.
+- **Install counts.** The existing, opt-in *Pack usage counts* switch now also counts when a library pack is **added** (pack id, version and a random code; once per pack per device; never for a file).
+- **Notes remember where you were.** Reopening a note, switching between *blocks*, *write* and *preview*, resizing the window or restarting the app puts you back where you were (device only; positions and numbers, never text).
+- **Right-click on a section** in the sidebar with a mouse now opens the same menu (hide, move, …) that a long press opens on a touch screen.
+- **See the timetable from the tray icon with encryption on** (desktop; opt-in, off by default, in the encryption settings). It is shown only while the app is unlocked, without teachers, and the plan is held in memory only and removed when the app locks.
+
+**Fixed**
+- Opening a widget and closing it **left a blank window that could not be removed** on desktop. Widgets now close and are destroyed properly, and *Settings → Widgets → Close all widgets* is there as well.
+
+**Sync and encryption** ([`docs/SYNC-AUDIT.md`](docs/SYNC-AUDIT.md))
+- The sync file is written as **schema 8 unless your data needs schema 9** (reference fields, pack slots, links to custom sections). A 0.10.0 device that meets a schema-9 file refuses it with its usual “needs a newer OpenTick” message and **writes nothing**; when the last such thing is removed, the next write is schema 8 again.
+- Backup settings and the pack library's choices live on the device or in the existing synced preferences as documented, and the library account's key and settings are **device-only: never synced, exported or put in a backup**. A test fails if a new kind of data is added without a row in the audit.
+
+**Security and privacy**
+- The privacy policy now covers backups, cloud sign-in, the diagnostic log, the tray timetable, library links, the library account, install counts and reports. No analytics were added; every new network feature is off until you turn it on or press its button.
+
+**Needs OpenTick-Packs 1.3.0** for the website side of the library account, ratings, report and install counters; everything else works without it.
+
+
 ## 0.10.0
 
 **Added**

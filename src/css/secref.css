@@ -1,0 +1,7 @@
+/* Reference fields (secref.js): chips that point at a record of another section, and the small search under them in the entry editor. Theme colours only. */
+.sref{gap:2px;padding:0}.sref .sref-b,.sref .sref-t{padding:1px 9px;border:0;background:none;color:inherit;font:inherit;cursor:default}
+.sref .sref-b{cursor:pointer;color:var(--acc);border-radius:99px}.sref .sref-b:hover{text-decoration:underline}.sref .sref-b:focus-visible{outline:2px solid var(--text);outline-offset:1px}
+.sref-gone{border-style:dashed;color:var(--muted,inherit);opacity:.85}
+.sref .sref-x{display:inline-grid;place-items:center;width:20px;height:20px;margin-right:3px;padding:0;border:0;border-radius:50%;background:none;color:inherit;cursor:pointer}.sref .sref-x:hover{background:var(--hover)}
+.xs-rf .xs-rl{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}.xs-rf .xs-rl:empty{display:none}.xs-rf .xs-rq{margin-top:6px}.xs-rf .xs-rq input{width:100%}.xs-rf .xs-rr{max-height:32vh;overflow:auto}
+.xfe-ref{display:grid;gap:6px;margin:6px 0}

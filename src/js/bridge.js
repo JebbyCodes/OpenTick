@@ -146,6 +146,8 @@ function brReply(base, params) {
   openExternal(u.toString()); return true;
 }
 async function bridgeHandleUrl(raw) {
+  if (typeof oaHandleUrl === 'function' && oaHandleUrl(raw)) return true; // a cloud-backup sign-in coming back (cloudbk.js): checked against the state of the attempt, so a made-up link does nothing
+  if (typeof llHandleUrl === 'function' && llHandleUrl(raw)) return true; // a link from the pack library's website (liblink.js): opens “Add a pack by code”, needs no integrations
   const r = bridgeParseUrl(raw); if (!r) return false;
   const res = r.bad ? brErr('bad_args', r.bad) : await bridgeCall({ app: r.app, token: r.token, cmd: r.cmd, args: r.args });
   if (res.ok) { if (!brReply(r.success, { ok: '1', result: JSON.stringify(res.result) })) toast('Done: ' + r.cmd); }
@@ -202,7 +204,7 @@ const BR_ACT = {
 /* ---------- desktop and iOS apps: links arrive from the shell ----------
    The Rust side (src-tauri/src/link.rs) keeps links that came before the page was ready; link_take hands them over and from then on each
    one arrives as the "opentick-link" event. The scheme itself is registered for this user (Windows registry, Linux desktop entry) only
-   while integrations are switched on; macOS and iOS declare it in Info.plist, Android in its manifest. */
+   while integrations are switched on (or a cloud sign-in is under way, or “Open library links in this app” is on); macOS and iOS declare it in Info.plist, Android in its manifest. */
 let brNativeOn = false;
 async function bridgeNative() {
   const T = typeof TAURI === 'function' ? TAURI() : null;
@@ -213,7 +215,7 @@ async function bridgeNative() {
       if (T.event && T.event.listen) await T.event.listen('opentick-link', e => bridgeHandleUrl(String(e && e.payload || '')));
       for (const u of (await T.core.invoke('link_take')) || []) bridgeHandleUrl(String(u));
     }
-    if (typeof desktopApp === 'function' && desktopApp()) await T.core.invoke('link_scheme', { on: brOn() });
+    if (typeof desktopApp === 'function' && desktopApp()) await T.core.invoke('link_scheme', { on: brOn() || (typeof clSchemeWanted === 'function' && clSchemeWanted()) || (typeof llSchemeWanted === 'function' && llSchemeWanted()) });
   } catch (e) { brNativeOn = false; /* an older shell without the commands: links simply do not arrive */ }
 }
 

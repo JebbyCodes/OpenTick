@@ -27,6 +27,7 @@ function xfdValue(f, v, dyn) {
     case 'tags': { const t = xfdTags(typeof v === 'string' ? v.split(/[\s,]+/) : v); return t.length ? t : null; }
     case 'select': return typeof v === 'string' && (f.opts || []).includes(v) ? v : null;
     case 'multiselect': { const a = typeof v === 'string' ? v.split(',').map(x => x.trim()) : Array.isArray(v) ? v : null; if (!a) return null; const set = a.map(x => xfdS(x, 40)); const r = (f.opts || []).filter(o => set.includes(o)); return r.length ? r : null; }
+    case 'reference': return saRefVals(v, f.ref && f.ref.multi); // record references (secaccess.js)
     default: return typeof v === 'object' ? null : xfdS(v, f.type === 'note' ? 5000 : 500) || null;
   }
 }
@@ -59,7 +60,7 @@ function xfdExtras(f, type, opts) {
   if (minLen !== null && maxLen !== null && minLen > maxLen) { minLen = null; maxLen = null; }
   if (min !== null && !(many && min === 0)) out.min = min; if (max !== null) out.max = max; if (minLen !== null) out.minLen = minLen; if (maxLen !== null) out.maxLen = maxLen;
   const fmt = xfdFmt0(f.fmt, type); if (Object.keys(fmt).length) out.fmt = fmt;
-  if (f.def != null && f.def !== '' && type !== 'calculated') { const d = xfdValue({ type, opts }, f.def, true); if (d !== null && !xfdBreaks({ type, opts, ...out }, d)) out.def = d; }
+  if (f.def != null && f.def !== '' && type !== 'calculated' && type !== 'reference') { const d = xfdValue({ type, opts }, f.def, true); if (d !== null && !xfdBreaks({ type, opts, ...out }, d)) out.def = d; }
   return out;
 }
 // does a value break a field's own numeric / length / count rule? (a short reason, or '')
@@ -161,6 +162,7 @@ function xfdTypeBreak(f, v) { // a value that is not even the right kind of thin
   if (f.type === 'select' && !(f.opts || []).includes(v)) return `${n} is not one of the choices.`;
   if (f.type === 'multiselect' && (!Array.isArray(v) || v.some(x => !(f.opts || []).includes(x)))) return `${n} has a choice that is not in the list.`;
   if (f.type === 'rating' && xfdInt(v, 1, 5) === null) return `${n} must be 1 to 5 stars.`;
+  if (f.type === 'reference') { const l = Array.isArray(v) ? v : [v]; if (!l.length || l.some(x => !saRefParse(x))) return `${n} must point at a record.`; if (!(f.ref && f.ref.multi) && l.length > 1) return `${n} can point at one record only.`; }
   return '';
 }
 
@@ -182,6 +184,7 @@ function xfdText(f, v) {
   if (f.type === 'calculated') return typeof v !== 'number' ? '' : f.fmt && f.fmt.style === 'date' ? xfdDateText(xfFromDays(v), f.fmt.datefmt) : xfdNumText(v, f.fmt);
   if (f.type === 'date') return xfdDateText(String(v), f.fmt && f.fmt.datefmt);
   if (f.type === 'check') return v ? 'Yes' : '';
+  if (f.type === 'reference') return saRefList(v).map(r => { const x = saResolve(r); return x.state === 'ok' ? x.label : ''; }).filter(Boolean).join(', '); // the records' titles as they are NOW (nothing is copied into the entry)
   if (Array.isArray(v)) return v.join(f.type === 'tags' ? ' ' : ', ');
   return String(v);
 }
@@ -204,10 +207,10 @@ function xfdStored(s, e, id) {
 // a field's value as text for a message or a link ({field} in a pack's templates): hidden gives '', a calculated field its result as it is shown, a list its items joined by spaces
 function xfdFill(s, e, f) {
   const st = xfdStateOf(s, e), v = xfdShown(s, e, f, st); if (v == null || v === false || v === '') return '';
-  return f.type === 'calculated' ? xfdText(f, v) : Array.isArray(v) ? v.join(' ') : String(v);
+  return f.type === 'calculated' || f.type === 'reference' ? xfdText(f, v) : Array.isArray(v) ? v.join(' ') : String(v);
 }
 // a field's plain text on the screen, for search: a number as it is shown, a list joined
-function xfdSearchText(s, e) { const st = xfdStateOf(s, e); return s.fields.map(f => { const v = xfdShown(s, e, f, st); if (v == null || v === '') return ''; return f.type === 'calculated' ? xfdText(f, v) : f.type === 'check' ? (v ? f.name : '') : Array.isArray(v) ? v.join(' ') : String(v); }).join(' '); }
+function xfdSearchText(s, e) { const st = xfdStateOf(s, e); return s.fields.map(f => { const v = xfdShown(s, e, f, st); if (v == null || v === '') return ''; return f.type === 'calculated' || f.type === 'reference' ? xfdText(f, v) : f.type === 'check' ? (v ? f.name : '') : Array.isArray(v) ? v.join(' ') : String(v); }).join(' '); }
 // is a value what the field starts with anyway (so it does not count as something typed)?
 function xfdIsDefault(f, v) { if (v == null || v === '' || v === false || (Array.isArray(v) && !v.length)) return true; if (f.def == null) return false; const d = f.def === 'today' ? xfdToday0() : f.def; return Array.isArray(d) ? Array.isArray(v) && v.length === d.length && d.every((x, i) => x === v[i]) : d === v; }
 

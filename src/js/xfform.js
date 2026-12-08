@@ -8,6 +8,7 @@ function xfuControl(f, v, calc) {
   const lab = esc(f.name) + (f.req ? ' <b class="xs-rq" aria-hidden="true">*</b>' : ''), ids = [f.desc ? xfuId('xd', f) : '', xfuId('xe', f)].filter(Boolean).join(' ');
   const a = ` aria-describedby="${ids}"${f.req ? ' aria-required="true"' : ''}`, ph = f.ph ? ` placeholder="${esc(f.ph)}"` : '';
   if (f.type === 'calculated') return `<div class="lbl"><span>${lab} <small class="xs-ro">calculated</small></span><output class="xs-co" data-xc="${f.id}" aria-live="polite"${a}>${calc ? xsShow(f, calc.v) || '<span class="xs-na">—</span>' : '<span class="xs-na">—</span>'}</output></div>`;
+  if (f.type === 'reference') return srefControl(f, v, a, lab); // (secref.js)
   if (f.type === 'check') return `<label class="chkl"><input type="checkbox" data-xv="${f.id}"${v ? ' checked' : ''}${a}> ${lab}</label>`;
   if (f.type === 'note') return `<label><span>${lab}</span><textarea data-xv="${f.id}" rows="3"${ph}${a}>${esc(v || '')}</textarea></label>`;
   if (f.type === 'select') return `<label><span>${lab}</span><select data-xv="${f.id}"${a}>${opts([['', '—'], ...f.opts.map(o => [o, o])], v || '')}</select></label>`;
@@ -28,6 +29,7 @@ function xfuField(f, v, st) {
 // the title, the tick box, the fields (ungrouped first, then each group in its own box), and the notes: what a template or a repaint replaces
 // just the fields: the ungrouped ones first, then each group in its own box (a custom section's entry, and the extra fields a pack adds to a task or note: packext.js)
 function xfuBodyHtml(s, vals) {
+  SREF_CUR = s; // (a reference field's picker needs to know which section it is in)
   const state = xfdAdvanced(s) ? xfdState(s, vals) : null, fld = f => xfuField(f, vals[f.id], state), gs = s.fgroups || [];
   const loose = s.fields.filter(f => !f.fg || !gs.some(g => g.id === f.fg)).map(fld).join('');
   const boxes = gs.map(g => { const own = s.fields.filter(f => f.fg === g.id); if (!own.length) return ''; const any = !state || own.some(f => state.vis[f.id] !== false); return `<fieldset class="xs-fg" data-fgrp="${g.id}"${any ? '' : ' hidden'}><legend>${esc(g.name)}</legend>${g.desc ? `<small class="xs-d">${esc(g.desc)}</small>` : ''}${own.map(fld).join('')}</fieldset>`; }).join('');
@@ -47,6 +49,7 @@ function xfuReadVals(m, s) {
   for (const f of s.fields) {
     if (f.type === 'calculated') continue; let v;
     if (f.type === 'rating') { const r = $(`[data-xr="${f.id}"]`, m); v = r ? +r.dataset.v || 0 : 0; if (!v) continue; }
+    else if (f.type === 'reference') { const w = $(`[data-xref="${f.id}"]`, m); if (!w) continue; const l = srefVals(w); v = l.length ? (f.ref && f.ref.multi ? l : l[0]) : ''; }
     else if (f.type === 'multiselect') { const boxes = $$(`[data-xmv="${f.id}"]`, m); if (!boxes.length && !$(`[data-xm="${f.id}"]`, m)) continue; v = boxes.filter(x => x.checked).map(x => x.value); }
     else { const el = $(`[data-xv="${f.id}"]`, m); if (!el) continue; v = f.type === 'check' ? el.checked : f.type === 'number' ? (el.value === '' ? '' : +el.value) : f.type === 'tags' ? el.value.split(/[\s,]+/).map(x => x.replace(/^#/, '').toLowerCase()).filter(Boolean) : el.value; }
     if (v !== '' && v !== false && !(Array.isArray(v) && !v.length)) vals[f.id] = v;
@@ -59,7 +62,7 @@ function xfuRefresh(m, s, touched, all) {
   for (const f of s.fields) {
     const w = $(`[data-fld="${f.id}"]`, m); if (!w) continue; w.hidden = state.vis[f.id] === false;
     if (f.type === 'calculated') { const o = $(`[data-xc="${f.id}"]`, m), c = state.calc[f.id] || { v: null, err: '' }; if (o) o.innerHTML = c.err && !w.hidden ? `<span class="xs-cerr">${ic('alert', 13)} ${esc(c.err)}</span>` : xsShow(f, c.v) || '<span class="xs-na">—</span>'; }
-    const er = $(`#${xfuId('xe', f)}`, m), p = probs.find(x => x.fid === f.id), say = p && (all || touched.has(f.id)), el = $(`[data-xv="${f.id}"], [data-xm="${f.id}"], [data-xr="${f.id}"]`, m);
+    const er = $(`#${xfuId('xe', f)}`, m), p = probs.find(x => x.fid === f.id), say = p && (all || touched.has(f.id)), el = $(`[data-xv="${f.id}"], [data-xm="${f.id}"], [data-xr="${f.id}"], [data-xref="${f.id}"]`, m);
     if (er) { er.hidden = !say; er.textContent = say ? p.msg : ''; } if (el) { if (say) el.setAttribute('aria-invalid', 'true'); else el.removeAttribute('aria-invalid'); }
     if (f.type === 'multiselect') { const c = $(`[data-xmc="${f.id}"]`, m), n = (vals[f.id] || []).length; if (c) c.textContent = n ? n + ' selected' : 'None selected'; }
   }
@@ -75,6 +78,7 @@ function xfuInit(m, s, st) {
   form.addEventListener('focusout', e => { const id = fid(e.target); if (id && !(e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest(`[data-fld="${id}"]`))) { touched.add(id); upd(); } });
   form.addEventListener('click', e => { const star = e.target.closest && e.target.closest('[data-star]'); if (star) { const id = fid(star); if (id) touched.add(id); upd(); } });
   form.addEventListener('input', e => { const q = e.target.dataset && e.target.dataset.xms; if (!q) return; const w = e.target.value.trim().toLowerCase(); for (const l of $$(`[data-xm="${q}"] [data-o]`, form)) l.hidden = !!w && !l.dataset.o.includes(w); });
+  srefInit(m, s, form); // reference fields: search, choose, remove, open (secref.js)
   const pick = $('[data-xtpl]', form);
   if (pick) pick.addEventListener('change', () => {
     const tpl = (s.tpls || []).find(t => t.id === pick.value); pick.value = ''; if (!tpl) return;

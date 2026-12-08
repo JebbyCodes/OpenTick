@@ -60,7 +60,7 @@ function pkIndexClean(raw) {
     bundles.push({ kind: 'bundle', code, id, file: e.file, name: pkLine(e.name, 60) || id, version: pkLine(e.version, 20), author: pkLine(e.author, 60), description: pkLine(e.description, 300), license: pkLine(e.license, 40),
       packs: (Array.isArray(e.packs) ? e.packs : []).map(slug).filter(Boolean).slice(0, 12), sections: 0, themes: 0, entries: 0, size: pkN(e.size), sha: sha(e), tags: tags(e), updated: day(e) });
   }
-  return { packs: out, bundles, skipped, newer, updated: typeof raw.updated === 'string' && /^\d{4}-\d\d-\d\d/.test(raw.updated) ? raw.updated.slice(0, 10) : '', usage: typeof pkstUrlOk === 'function' ? pkstUrlOk(raw.usage) : '' }; // usage: where the optional, opt-in usage counts go (packstats.js); '' when the library publishes none
+  return { packs: out, bundles, skipped, newer, updated: typeof raw.updated === 'string' && /^\d{4}-\d\d-\d\d/.test(raw.updated) ? raw.updated.slice(0, 10) : '', usage: typeof pkstUrlOk === 'function' ? pkstUrlOk(raw.usage) : '', service: typeof pkstUrlOk === 'function' ? (pkstUrlOk(raw.service) || pkstUrlOk(raw.usage)) : '' }; // usage: where the optional, opt-in usage counts go (packstats.js); '' when the library publishes none
 }
 
 // ---------- asking the library ----------
@@ -68,20 +68,20 @@ async function pkGet(path, max) {
   let timer;
   try {
     const r = await Promise.race([httpx('GET', PKL.base + path, { Accept: 'application/json' }), new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('timed out')), PKL.timeout); })]);
-    if (r.status === 404) throw pkErr('That is not in the library (it may have been removed).');
-    if (r.status === 403 || r.status === 429) throw pkErr('The library is limiting requests right now. Try again in a little while.');
-    if (!r.ok) throw pkErr(`The library answered ${r.status}. Try again later.`);
+    if (r.status === 404) { logD('packs', 'the library has no such file', { status: 404 }); throw pkErr('That is not in the library (it may have been removed).'); }
+    if (r.status === 403 || r.status === 429) { logW('packs', 'the library is limiting requests', { status: r.status }); throw pkErr('The library is limiting requests right now. Try again in a little while.'); }
+    if (!r.ok) { logW('packs', 'the library answered with an error', { status: r.status }); throw pkErr(`The library answered ${r.status}. Try again later.`); }
     const text = await r.text();
     if (text.length > max) throw pkErr('That file is larger than a pack is allowed to be, so it was not opened.');
     return text;
-  } catch (e) { throw e && e.pk ? e : pkErr('Could not reach the pack library. Are you online?'); } finally { clearTimeout(timer); }
+  } catch (e) { if (!(e && e.pk)) logW('packs', 'could not reach the library', { reason: e && e.message === 'timed out' ? 'timeout' : 'network' }); throw e && e.pk ? e : pkErr('Could not reach the pack library. Are you online?'); } finally { clearTimeout(timer); }
 }
 async function pkSha(text) { try { return [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map(b => b.toString(16).padStart(2, '0')).join(''); } catch (e) { return ''; } }
 async function pkIndex(force) {
   if (!force && PKL.idx && Date.now() - PKL.at < PKL.ttl) return PKL.idx;
   const text = await pkGet('index.json', PKL.indexMax); let j; try { j = JSON.parse(text); } catch (e) { throw pkErr('The library sent something that is not a pack index.'); }
   PKL.idx = pkIndexClean(j); PKL.at = Date.now();
-  if (typeof pkstLearn === 'function') pkstLearn(PKL.idx.usage); // (only does anything while the person has usage counting on)
+  if (typeof pkstLearn === 'function') pkstLearn(PKL.idx.service || PKL.idx.usage); // (only does anything while the person has usage counting on)
   return PKL.idx;
 }
 // the row for a code, or null. A pack that was published a minute ago is not in a copy that is a few minutes old, so a miss looks again once.
@@ -97,11 +97,12 @@ async function pkFetchPack(entry, retried) {
     const h = await pkSha(text);
     if (h && h !== entry.sha) {
       if (!retried) { const fresh = (await pkIndex(true)).packs.find(p => p.id === entry.id); if (fresh && fresh.sha !== entry.sha) return pkFetchPack(fresh, true); }
+      logW('packs', 'a library file did not match the index and was refused', { pack: String(entry.id).slice(0, 40) });
       throw pkErr('The file does not match the library’s index, so it was not opened. Try again in a few minutes.');
     }
   }
-  let r; try { r = packParse(text); } catch (e) { throw pkErr('The pack could not be read: ' + (e && e.message || e)); }
-  if (r.pack.id !== entry.id) throw pkErr('The file is not the pack the library lists under that code, so it was not opened.');
+  let r; try { r = packParse(text); } catch (e) { logW('packs', 'a library pack could not be read', { pack: String(entry.id).slice(0, 40) }); throw pkErr('The pack could not be read: ' + (e && e.message || e)); }
+  if (r.pack.id !== entry.id) { logW('packs', 'a library file is not the pack listed under its code', { pack: String(entry.id).slice(0, 40) }); throw pkErr('The file is not the pack the library lists under that code, so it was not opened.'); }
   return { ...r, entry };
 }
 
@@ -207,7 +208,8 @@ function packLibHtml() {
   return `<h4 class="mh">Pack library</h4><p class="hint" style="margin-top:0">Sections and colour themes made by other people. Every pack has a code, like K7QM-3XRD: type it in and OpenTick finds the pack, or browse the whole library.</p>`
     + `<div class="pkl-code"><input id="pkl-code" class="pkl-in" placeholder="Pack code, e.g. K7QM-3XRD" maxlength="14" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Pack code"><button type="button" class="btn pri" data-m="pkgo">Find</button></div>`
     + `<div class="ct-acts"><button type="button" class="btn" data-m="pklib">${ic('search', 14)} Browse the library…</button><button type="button" class="btn" data-m="pksite">${ic('external-link', 14)} Open the website</button><button type="button" class="btn" data-m="pkmake">${ic('upload', 14)} Share your own</button></div>`
-    + `<p class="hint">${ic('shield', 13)} OpenTick only contacts the library when you press one of these, and sends nothing about you or your data. (The optional usage count below is off until you turn it on.) A pack is only ever data (sections and colours), never code, and you look it over before anything is added.</p>`;
+    + `<p class="hint">${ic('shield', 13)} OpenTick only contacts the library when you press one of these, and sends nothing about you or your data. (The optional usage count below is off until you turn it on.) A pack is only ever data (sections and colours), never code, and you look it over before anything is added.</p>`
+    + (typeof llSettingsHtml === 'function' ? llSettingsHtml() : '');
 }
 function packLibAct(a, b, m, back) {
   if (a === 'pkgo') { const v = $('#pkl-code', m); const t = v ? v.value : ''; closeModal(); packCodeOpen(t, back); return true; }

@@ -53,18 +53,36 @@ function pkuPlan(pack) {
 }
 
 // ---------- one section of a pack, in the app's own words ----------
-function pkuSpec(pack, ps, ids) {
+// reference fields (0.10.1): the choice a pack file names becomes a real one. 'section:<key>' is the id this install gave (or already had) that section; 'self' and a slot are settled by xsNormalise / the person
+function pkuRefTo(to, secIds) { const t = String(to || ''); if (t.startsWith('section:')) return secIds[t.slice(8)] ? 'sec:' + secIds[t.slice(8)] : ''; return t; }
+// the id every section of this pack will have: an existing one when it is matched, a new one otherwise (a field may point at a section that comes later in the file)
+function pkuSecIds(pack, have) { const out = {}, used = new Set(); for (const ps of pack.sections) { const cur = have.length ? pkuSecMatch(have, used, ps) : null; if (cur) used.add(cur.id); out[ps.key] = cur ? cur.id : 'x-' + uid(); } return out; }
+// the entries an install makes, collected so their references ('@<entry key>' in the file) can be turned into real ones once every entry has an id
+let PKU_FRESH = null;
+function pkuResolveRefs(pack) {
+  const fresh = PKU_FRESH || []; PKU_FRESH = null; if (!fresh.length) return;
+  const byKey = {}; for (const s of pksSections(pack.id)) if (s.pk) byKey[s.pk] = s;
+  const to = (sk, ek) => { const s = byKey[sk], e = s && S.centries.find(x => x.sid === s.id && x.pk === ek); return e ? 'sec:' + s.id + '/' + e.id : ''; };
+  for (const e of fresh) {
+    const s = S.csections.find(x => x.id === e.sid); if (!s) continue;
+    for (const f of s.fields) if (f.type === 'reference' && e.vals[f.id] != null) {
+      const one = x => { const m = /^@([\w-]{1,40})(?:\/([\w-]{1,40}))?$/.exec(x); return m ? (m[2] ? to(m[1], m[2]) : to(s.pk, m[1])) : (saRefParse(x) ? x : ''); }, v = e.vals[f.id], l = (Array.isArray(v) ? v : [v]).map(one).filter(Boolean);
+      if (l.length) e.vals[f.id] = f.ref && f.ref.multi ? l : l[0]; else delete e.vals[f.id]; // (what points at nothing is left out, never kept as text)
+    }
+  }
+}
+function pkuSpec(pack, ps, ids, secIds) {
   const spec = {
     name: ps.name, icon: ps.icon, color: ps.color || '#4772fa', title: ps.title, view: ps.view, checkable: ps.checkable, group: ids[ps.group] || '',
     sort: ps.sort.f === 'created' || ps.sort.f === 'title' ? { ...ps.sort } : { f: ids[ps.sort.f] || 'created', dir: ps.sort.dir },
-    fields: pkfInstallFields(ps, ids).map((f, i) => ({ ...f, pk: ps.fields[i].key })), ...pkfInstallExtras(ps, ids),
+    fields: pkfInstallFields(ps, ids, secIds).map((f, i) => ({ ...f, pk: ps.fields[i].key })), ...pkfInstallExtras(ps, ids),
     actions: ps.actions ? packMapTok(ps.actions, ids) : undefined, related: ps.related, reminders: ps.reminders ? pkrMapDefs(ps.reminders, ids) : undefined,
     ui: ps.ui && typeof pkuInstall === 'function' ? pkuInstall(ps.ui, ids) : undefined, pack: pack.name, packId: pack.id, packVer: pack.version, pk: ps.key,
   };
   return spec;
 }
 const pkuSnap = spec => ({ name: spec.name, icon: spec.icon, color: spec.color, title: spec.title, view: spec.view, checkable: spec.checkable, sort: spec.sort, group: spec.group }); // what the pack chose, so a later update can tell what YOU changed
-const pkuEntry = (s, pe, i, ids, now) => { const vals = {}; for (const [k, v] of Object.entries(pe.vals)) if (ids[k]) vals[ids[k]] = v; return xeNormalise({ id: uid(), sid: s.id, title: pe.title, vals, notes: pe.notes, done: pe.done, created: now - i, ...(pe.key ? { pk: pe.key } : {}) }); };
+const pkuEntry = (s, pe, i, ids, now) => { const vals = {}; for (const [k, v] of Object.entries(pe.vals)) if (ids[k]) vals[ids[k]] = v; const e = xeNormalise({ id: uid(), sid: s.id, title: pe.title, vals, notes: pe.notes, done: pe.done, created: now - i, ...(pe.key ? { pk: pe.key } : {}) }); if (PKU_FRESH) PKU_FRESH.push(e); return e; };
 
 // the bookkeeping of a pack's section when it is read (xsNormalise calls this): its key, and what the pack chose; the pack's own look is cleaned by packui.js
 function pkuNormSection(s) {
@@ -74,18 +92,18 @@ function pkuNormSection(s) {
   const u = typeof pkuUiNorm === 'function' ? pkuUiNorm(s.ui, s.fields) : null; if (u) s.ui = u; else delete s.ui;
 }
 // a new section from the pack
-function pkuAddSection(pack, ps, now) {
+function pkuAddSection(pack, ps, now, secIds) {
   const ids = {}; for (const f of ps.fields) ids[f.key] = xsFid();
-  const spec = pkuSpec(pack, ps, ids), s = xsNormalise({ id: 'x-' + uid(), created: now, ...spec }); s.pkd = pkuSnap(s);
+  const spec = pkuSpec(pack, ps, ids, secIds || {}), s = xsNormalise({ id: (secIds && secIds[ps.key]) || 'x-' + uid(), created: now, ...spec }); s.pkd = pkuSnap(s);
   S.csections.push(s); let n = 0;
   ps.entries.forEach((pe, i) => { S.centries.push(pkuEntry(s, pe, i, ids, now)); n++; });
   return { s, entries: n };
 }
 // an existing section, brought up to the pack's version
-function pkuMergeSection(cur, pack, ps, now) {
+function pkuMergeSection(cur, pack, ps, now, secIds) {
   const ids = {}, used = new Set();
   for (const f of ps.fields) { const m = pkuFieldMatch(cur.fields, used, f); if (m) { ids[f.key] = m.id; used.add(m.id); } else ids[f.key] = xsFid(); }
-  const spec = pkuSpec(pack, ps, ids), d = cur.pkd;
+  const spec = pkuSpec(pack, ps, ids, secIds || {}), d = cur.pkd;
   for (const k of ['name', 'icon', 'color', 'title', 'view', 'checkable', 'sort', 'group']) if (d && pkuJ(cur[k]) === pkuJ(d[k])) cur[k] = spec[k]; // unchanged by you: follows the pack. Changed by you (or no record of the pack's choice): yours.
   cur.fields = [...spec.fields, ...cur.fields.filter(f => !spec.fields.some(x => x.id === f.id))].slice(0, 24); // the pack's fields in the pack's order, then yours
   cur.fgroups = spec.fgroups; cur.tpls = spec.tpls; cur.actions = spec.actions; cur.related = spec.related; cur.reminders = spec.reminders; cur.ui = spec.ui;
@@ -97,15 +115,19 @@ function pkuMergeSection(cur, pack, ps, now) {
 }
 // the whole pack, over what is here. Returns what packInstall returns, plus `updated`.
 function packUpdate(pack, src = {}) {
-  const now = Date.now(), have = pksSections(pack.id), used = new Set(), made = [], updated = []; let entries = 0;
-  for (const ps of pack.sections) {
-    const cur = pkuSecMatch(have, used, ps);
-    if (!cur) { const r = pkuAddSection(pack, ps, now); made.push(r.s); entries += r.entries; continue; }
-    used.add(cur.id); entries += pkuMergeSection(cur, pack, ps, now); updated.push(cur);
-  }
+  const now = Date.now(), have = pksSections(pack.id), used = new Set(), made = [], updated = [], secIds = pkuSecIds(pack, have); let entries = 0; PKU_FRESH = [];
+  try {
+    for (const ps of pack.sections) {
+      const cur = pkuSecMatch(have, used, ps);
+      if (!cur) { const r = pkuAddSection(pack, ps, now, secIds); made.push(r.s); entries += r.entries; continue; }
+      used.add(cur.id); entries += pkuMergeSection(cur, pack, ps, now, secIds); updated.push(cur);
+    }
+  } finally { pkuResolveRefs(pack); }
   const themes = pkuThemes(pack), extra = typeof packExtras === 'function' ? packExtras(pack) : {};
   (S.settings.packsDone = S.settings.packsDone && typeof S.settings.packsDone === 'object' ? S.settings.packsDone : {})[pack.id] = { v: pack.version, at: now };
   pksRecordInstall(pack, made, src); if (typeof icoSync === 'function') icoSync(true); save();
+  logI('packs', 'pack updated', { pack: pkLogId(pack, src), version: pack.version, source: src.kind || 'file', added: made.length, updated: updated.length });
+  if (typeof lacctChanged === 'function') lacctChanged();
   return { sections: made, updated, entries, themes, ...extra };
 }
 function pkuThemes(pack) { let n = 0; for (const t of pack.themes) { try { themeImport(pkuThemeText(t), t.name, false, pack.id); n++; } catch (e) { /* a bad theme must not stop the sections */ } } return n; }
@@ -117,7 +139,7 @@ async function pkuCheck() {
   if (!mine.length) { u.found = {}; u.last = Date.now(); save(); return []; }
   const idx = await pkIndex(true), found = {};
   for (const r of mine) { const e = idx.packs.find(p => p.id === r.packId); if (e && e.version && updNewer(e.version, pkuHave(r.packId) || '0.0.0')) found[r.packId] = e.version; }
-  u.found = found; u.last = Date.now(); save(); return Object.keys(found);
+  u.found = found; u.last = Date.now(); save(); logI('packs', 'checked for pack updates', { packs: mine.length, newer: Object.keys(found).length }); return Object.keys(found);
 }
 // would installing this need the person to decide anything? (a new permission, a wider one, a warning, another author, a switched-off pack)
 function pkuSilentOk(pack, warnings) {
@@ -131,7 +153,7 @@ function pkuApply(r) { // what the "Update" button does, when nothing needs a de
 }
 async function pkuRun(manual) { // check, and (only when allowed) install the quiet ones; says what it did
   const found = await pkuCheck(), u = pkuSettings(), done = [];
-  if (found.length && u.auto) for (const id of found) { try { const r = await pkuFetch(id); if (pkuSilentOk(r.pack, r.warnings)) { pkuApply(r); done.push(r.pack.name); } } catch (e) { /* the next check tries again */ } }
+  if (found.length && u.auto) for (const id of found) { try { const r = await pkuFetch(id); if (pkuSilentOk(r.pack, r.warnings)) { pkuApply(r); done.push(r.pack.name); } else logI('packs', 'an update needs the person to look at it', { pack: id }); } catch (e) { logW('packs', 'an automatic update could not be applied', { pack: id, err: e && e.pk ? null : e }); /* the next check tries again */ } }
   if (done.length) { save(); render(); toast(`Updated ${done.slice(0, 3).join(', ')}${done.length > 3 ? ' and more' : ''}`); }
   const left = Object.keys(u.found).length;
   if (left && !manual) toast(`${plural(left, 'pack update')} available`, { label: 'Review', fn: () => openSettings('sections') });

@@ -26,6 +26,7 @@ export const STAGES = [
   ['publish-microsoft-store', 'Microsoft Store', 'Publish', 'optional'],
   ['publish-chocolatey', 'Chocolatey', 'Publish', 'optional'],
   ['publish-scoop', 'Scoop', 'Publish', 'optional'],
+  ['publish-homebrew', 'Homebrew', 'Publish', 'optional'],
   ['publish-winget', 'Winget', 'Publish', 'optional'],
   ['screenshots', 'README screenshots (a pull request)', 'Publish', 'optional'],
 ];
@@ -60,7 +61,7 @@ export function summarise(needs, { repo = '', runUrl = '' } = {}) {
   for (const [id, what, g, level] of STAGES) {
     const r = res(id);
     // a stable-only publisher that was skipped on a pre-release is expected, not a gap
-    const note = r === 'skipped' && !stable && /^(publish-(microsoft-store|chocolatey|scoop|winget)|screenshots)$/.test(id) ? ' (stable releases only)'
+    const note = r === 'skipped' && !stable && /^(publish-(microsoft-store|chocolatey|scoop|homebrew|winget)|screenshots)$/.test(id) ? ' (stable releases only)'
       : r === 'skipped' && (id.startsWith('publish-') || id === 'screenshots') && !released ? ' (waits for the release)' : '';
     const label = (g !== group ? `**${g}** · ` : '') + '`' + id + '`' + (level === 'optional' ? ' *(optional)*' : '');
     group = g;

@@ -6,7 +6,7 @@ one of these files. A **bundle** is a short list of packs that is installed with
 
 > **The complete guide for authors is in the pack library's documentation:** **[OpenTick-Packs/docs](https://github.com/JebbyCodes/OpenTick-Packs/blob/main/docs/README.md)** has one page for every part of a pack (sections, look, themes, task fields, buttons, icons, bundles, permissions, updates, publishing). This page is the reference for what the app itself accepts: formats 1 and 2 in full, format 3 in summary.
 
-- [What a pack is (and is not)](#what-a-pack-is-and-is-not) · [Format](#format) · [Sections](#sections) · [Fields](#fields) · [Entries](#entries) · [Themes](#themes) · [Format 3](#format-3-look-fields-buttons-icons-and-updates) · [Limits](#limits)
+- [What a pack is (and is not)](#what-a-pack-is-and-is-not) · [Format](#format) · [Sections](#sections) · [Fields](#fields) · [Entries](#entries) · [Themes](#themes) · [Format 3](#format-3-look-fields-buttons-icons-and-updates) · [Format 4](#format-4-references-slots-and-links-to-any-section) · [Limits](#limits)
 - [How the app reads a pack](#how-the-app-reads-a-pack) · [Making and sharing one](#making-and-sharing-one) · [The pack library](#the-pack-library) · [Updating](#updating-a-pack) · [Compatibility](#compatibility)
 
 ## What a pack is (and is not)
@@ -37,7 +37,7 @@ removes what you already have, never reads your data, never contacts the interne
 | Key | Meaning |
 | --- | --- |
 | `opentick` | Always `"pack"`. A file without it is refused. |
-| `format` | `1` for a pack that uses only what 0.9.0 knew, `2` for a pack that uses [advanced fields](#advanced-fields-format-2), [actions, related entries, reminders or permissions](#actions-related-entries-reminders-and-permissions-format-2), `3` for a pack that uses [what 0.10.0 added](#format-3-look-fields-buttons-icons-and-updates). Use the lowest number that holds everything in the pack (the app's *Export as a pack* does). An OpenTick older than the pack's format refuses it politely and says a newer OpenTick is needed; this version shows a **warning** for a format newer than it knows and reads the parts it recognises. |
+| `format` | `1` for a pack that uses only what 0.9.0 knew, `2` for a pack that uses [advanced fields](#advanced-fields-format-2), [actions, related entries, reminders or permissions](#actions-related-entries-reminders-and-permissions-format-2), `3` for a pack that uses [what 0.10.0 added](#format-3-look-fields-buttons-icons-and-updates), `4` for a pack that uses [what 0.10.1 added](#format-4-references-slots-and-links-to-any-section). Use the lowest number that holds everything in the pack (the app's *Export as a pack* does). An OpenTick older than the pack's format refuses it politely and says a newer OpenTick is needed; this version shows a **warning** for a format newer than it knows and reads the parts it recognises. |
 | `requires` | Optional, `{ "app": "0.10.0" }`: the OpenTick version the pack was made for. A pack that needs a newer app than yours shows a **warning** and you can still go on; it is not an error. |
 | `id` | Lower-case words joined by hyphens (40 characters at most). |
 | `name`, `description`, `author`, `version`, `license`, `homepage` | Shown when the pack is previewed. `homepage` must be `https://` or `http://`. The library asks for a semantic version (`1.2.3`) and an open licence (see [The pack library](#the-pack-library)). |
@@ -266,6 +266,21 @@ Format 3 (OpenTick 0.10.0) adds the parts below. Each is described in full, with
 
 **Bundles** are separate files, `{ "opentick": "bundle", "format": 1, "id", "name", "version", … "packs": [{ "id", "note", "optional" }] }` with 2 to 12 packs. A bundle's code works like a pack's (it comes from the bundle's id). A bundle holds no data and asks for no permission of its own: OpenTick shows each pack in it, lets the person untick the optional ones, and installs each pack as itself, so every pack asks for its own permissions. Packs that need no permission and have no warnings are installed without extra questions. Guide: [bundles](https://github.com/JebbyCodes/OpenTick-Packs/blob/main/docs/bundles.md).
 
+## Format 4: references, slots and links to any section
+
+Format 4 (OpenTick 0.10.1) lets a pack's entries point at other records. The full guide, with two complete tested examples, is **[OpenTick-Packs/docs/format-4.md](https://github.com/JebbyCodes/OpenTick-Packs/blob/main/docs/format-4.md)**; this is what `packClean` reads.
+
+| Key | What it is | Needs a permission? |
+| --- | --- | --- |
+| a field with `"type": "reference"` and `"ref": { "to", "multi" }` | A link to a record. `to` is `self` (same section), `section:<key>` (another section of the pack), `slot:<name>` (a section the person chooses), or `tasks`, `notes`, `habits`, `projects`, `contacts`, `countdowns`. `multi: true` allows up to 30 links. A reference whose target is missing, or names a slot the pack does not declare, becomes a text field and the file is read with a warning. | No: the pack never reads the records, the person picks them. |
+| `"@key"`, `"@section/key"` in an entry's `vals` | How a starter entry names another entry of the pack (same section, or in another section). They become real links when the pack is added; one that points at nothing is left out. | No |
+| `permissions.slots` | Up to 4 slots, `{ id, name, reason, accepts: "any"\|"custom", required }`: "a section the person chooses". Until they choose, the slot means nothing. The choice is stored with the rest of their data (synced, sealed when encryption is on). | The slot is the *target* `slot:<id>` for permissions |
+| `actions[].op: "link_record"` with `target` | Opens a picker over the target and links the pick to the entry. Target: `slot:<id>`, `tasks`, `notes`, `habits`, `projects` or `countdowns`. | `search_records`, `link_records`, `view_record_summary` on the target |
+| `related[].target` | A related panel for `slot:<id>`, `habits`, `projects` or `countdowns` as well as `tasks` and `notes`. | `view_relationships`, `view_record_summary` |
+| permissions on `slot:<id>` and `countdowns` | Capabilities as listed in the library's [permissions page](https://github.com/JebbyCodes/OpenTick-Packs/blob/main/docs/permissions.md); `habits` and `projects` gained `link_records`, `view_relationships` and `unlink_own_records`. | |
+
+**Contacts have no permission target.** A pack cannot search, list or link contacts, and an action or panel aimed at `contacts` is left out with a warning; a reference field can point at one (the person picks it, and only the contact's name is offered). **Sync:** a data file that contains a reference field is written with sync schema 9 (and only then), so an older device refuses it rather than losing the links ([SYNC-AUDIT](SYNC-AUDIT.md)). Update behaviour is unchanged: keep every `key`.
+
 ## Limits
 
 12 sections, 24 fields per section, 500 entries per section, 30 choices per field, 6 themes (each with up to 12 options), 4 sets of extra fields, 6 buttons, 3 icon sets, 2 MB per file. If a pack is over a limit the app reads what fits and says what it left out. The library keeps packs under 400 KB.
@@ -297,6 +312,7 @@ The library is its own repository, **[OpenTick-Packs](https://github.com/JebbyCo
 
 **Using it, in the app.** *Settings → Sections & packs → Pack library* (or the command palette, or *New section → By code…*):
 
+- **Open with app (from the website).** Every pack's window on the library website has **Open with app** beside **Copy code**. It opens the OpenTick app on that device with *Add a pack by code* and the code already filled in (`opentick://pack/<CODE>`, or `web+opentick:pack/<CODE>`). It does nothing else: it needs no integrations, adds nothing, and does not even look the code up. You press *Find pack*, look the pack over, and confirm as usual. macOS, iOS, Android and the `.deb` register the link by themselves; on Windows and other Linux installs, switch on *Settings → Sections & packs → Pack library → Open library links in this app* once (device only, off by default). A browser cannot tell the page whether an app opened, so the website says what to try if nothing seems to; the web app (`?pack=<CODE>`), the code and the file always work. A locked app waits for the unlock first.
 - **Type a code.** Every pack has a code like `K7QM-3XRD` (8 letters and digits, no I, L, O or U, so nothing looks like anything else). Type it in any case, with or without the dash. OpenTick finds the pack, shows what is in it, and adds it when you say so.
 - **Browse.** Search by name, author, topic or code, filter by kind (sections, themes, icons, fields, buttons, bundles), and open any pack to look inside before adding it.
 - **From the website.** Each pack on the website has the same code, a Download button (the plain file, which *Add a pack…* reads) and an *Open in OpenTick* link for the web app.
@@ -305,14 +321,42 @@ OpenTick contacts the library only when you press one of those buttons. It sends
 
 ### Pack usage counts (optional, off by default)
 
-The library's website can show "Used 1,245 times" for a pack and sort by "Most used". The numbers come from people who turned on **Settings → Sections & packs → Pack usage counts**. It is **off** until you turn it on; while it is off OpenTick makes no request and makes no token. (If you turned it on before, the device keeps a short list of the packs it already counted, only on the device, so that turning it back on does not count them twice.)
+The library's website can show "Installed 312 times · Used 1,245 times" for a pack and sort by "Most installed" or "Most used". The numbers come from people who turned on **Settings → Sections & packs → Pack usage counts**. It is **off** until you turn it on; while it is off OpenTick makes no request and makes no token. (If you turned it on before, the device keeps a short list of the packs it already counted, only on the device, so that turning it back on does not count them twice.)
 
-- **What counts as use:** after a pack was added *from the library* (never from a file or pasted text), the first time on this device that you save or tick off one of its entries, run one of its actions, or pick one of its colour themes. Adding a pack, browsing the library and downloading a file are not use. A pack is counted once per device.
-- **What is sent, once per pack per device:** the pack's id and a random code made for that pack on that device, and nothing else. No entry, note, task, name or field value; no account, user or device identifier; no version. The code is there only so that a retry is not counted twice; it is deleted from the device as soon as the service confirms the count, is never shared by two packs, and is not synced. A request like any other carries the IP address; the service does not store it.
-- **Where it goes:** the address of the library's usage service, which the library publishes in `index.json` (`"usage"`). OpenTick checks it (https only, no login, no query) and learns it only while counting is on. If the library publishes none, nothing can be sent and nothing is shown. If the service cannot be reached the count waits on the device and is tried again later; turning counting off throws away what is still waiting.
+- **What counts as an install (0.10.1):** a pack that you add *from the library* on this device, once per pack per device. A pack from a file or pasted text is never counted, and neither are browsing the library or the *Download* button on the website (the website counts those itself, as "downloads").
+- **What counts as use:** after a pack was added *from the library*, the first time on this device that you save or tick off one of its entries, run one of its actions, or pick one of its colour themes. Browsing the library and downloading a file are not use. A pack is counted once per device.
+- **What is sent, once per pack per device and kind of count:** the pack's id, for an install also the pack's version number, and a random code made for that pack on that device, and nothing else. No entry, note, task, name or field value; no account, user or device identifier; no OpenTick version. The code is there only so that a retry is not counted twice; it is deleted from the device as soon as the service confirms the count, is never shared by two packs, and is not synced. A request like any other carries the IP address; the service does not store it.
+- **Where it goes:** the address of the library's service, which the library publishes in `index.json` (`"service"`, and `"usage"` for apps from before 0.10.1; it is the same address). OpenTick checks it (https only, no login, no query) and learns it only while counting is on. If the library publishes none, nothing can be sent and nothing is shown. If the service cannot be reached the count waits on the device and is tried again later; turning counting off throws away what is still waiting.
 - **What the numbers mean:** only people who turned counting on are in them, so the real number of people using a pack is higher, and two devices of the same person count twice. They are a guide, not a ranking of quality. The website says so beside the figures and never shows a made-up zero: with no figures available it shows no number at all.
 
-How the service works, what it keeps (a total per pack and a hash of each code for 60 days) and how to put it online: [`usage/README.md`](https://github.com/JebbyCodes/OpenTick-Packs/blob/main/usage/README.md) in the library's repository.
+How the service works, what it keeps (a total per pack and a hash of each code for 60 days) and how to put it online: [`docs/service.md`](https://github.com/JebbyCodes/OpenTick-Packs/blob/main/docs/service.md) and [`usage/README.md`](https://github.com/JebbyCodes/OpenTick-Packs/blob/main/usage/README.md) in the library's repository.
+
+### Library account (optional, off by default)
+
+The library's website can let you **rate packs (1–5 stars) and write a short review**, and show which packs you already have. For that it needs to know *which person* is rating, and it does not use a password, an e-mail address or your sync account. A device is **linked** instead:
+
+1. On the website, press **Sign in**. It shows a short code (`ABCD-EFGH`, valid for 10 minutes) and an **Open in OpenTick** link.
+2. In OpenTick, open the link, or go to *Settings → Sections & packs → Library account → Link this device…* and type the code. OpenTick shows **who asked** (the website's address) and **what is sent**, and waits. Only when you press *Link this device* does it make a key pair on the device. The private key is created so that it **cannot be exported** (not even by OpenTick), stays in the device's own storage and is **never synced, exported or put in a backup**; OpenTick sends the code, the public half, a device name you can change, and a signature that proves it holds the key.
+3. The website's page, which was waiting, is signed in.
+
+Things to know:
+
+- A link or a code only ever **offers**: nothing is linked, and nothing is sent to the service, until you have read the screen and pressed the button. OpenTick links only to the service that the library itself publishes (`"service"` in `index.json`); a link that names another address is refused before anything is sent.
+- **Share installed packs with my library account** is a separate switch, **off** after linking. When on, OpenTick sends the **library id and version** of each pack that came from the library (a pack from a file is never included, and nothing a pack holds or that you wrote), signed with the device key, a few seconds after a pack is added, updated or removed, and at most about once a day otherwise. The website uses it to mark the packs you have. Nothing is read or sent while OpenTick is locked by encryption. It works the same with encrypted sync, because it does not use your synced data at all.
+- Every request after linking is signed (method, address, time, a one-time number, a hash of the body). The service refuses one whose clock is more than five minutes off, one it has seen before, and one that has been changed. If it says the clock is off, Settings says so.
+- **Unlink** (Settings → Library account) deletes the key and tells the service to forget the device. *Delete all data* does the same. You can also remove a device, or delete your whole account (its reviews, devices and lists), on the website. If a device was removed there, OpenTick notices the next time it talks to the service and unlinks itself.
+- The link is **per device** and is not restored from a backup: link again on a new device.
+
+What the service keeps, for how long, and what it cannot know: [`docs/service.md`](https://github.com/JebbyCodes/OpenTick-Packs/blob/main/docs/service.md).
+
+### Report a problem, and Open on the website
+
+A pack or bundle that came from the library has two small buttons: on its screen (*Settings → Sections & packs → Pack library → open a pack*, or by code) and, for installed packs, in *Settings → Sections & packs → Installed packs*:
+
+- **Open on the website** opens the library's page for that pack in your browser.
+- **Report a problem** asks what kind of problem (bug, it does not work, documentation, compatibility, harmful content, security, other), an optional description, and whether to include technical details (OpenTick version, platform, pack format and up to ten of the pack's own warnings; nothing from your data). It needs no account. The library service files it as a **public issue** in the library's GitHub so the author and the maintainers see it, so write nothing private; a **security** report is not made public (it is kept privately, and the screen also points to GitHub's private vulnerability reporting, which lets us answer you). If the library has no report service, GitHub's own form opens instead.
+
+A pack from a file has neither button: there is nobody to report it to.
 
 **Adding yours.** Open a pull request to OpenTick-Packs with one file, `packs/<id>.json` (or `bundles/<id>.json`; an icon pack's drawings live in `sources/<id>/`; the repository's `CONTRIBUTING.md` has the steps and its `docs/` the format; the GitHub web editor is enough). Robots check it and the maintainer reviews it:
 

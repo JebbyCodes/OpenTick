@@ -25,7 +25,7 @@ name: Release
 #                         starts with "what's new" followed by a downloads table (Windows, macOS, Linux, Android, iOS, Docker, Web).
 #    5. publish ......... Only after the release exists (see the note below), each of these runs on its own and skips itself with
 #                         a warning if its secret is missing:
-#                           Docker registry (ghcr.io)    Snap Store    Microsoft Store    Chocolatey    Scoop    Winget
+#                           Docker registry (ghcr.io)    Snap Store    Microsoft Store    Chocolatey    Scoop    Homebrew    Winget
 #                         and, for stable releases, `screenshots`: new README pictures of the released web app, as a pull request.
 #    6. summary ......... Always runs, even after a failure: a table on the run page with the result of every stage above and
 #                         whether it was required, so "what happened, and did it matter?" is answered without opening twenty jobs.
@@ -34,7 +34,7 @@ name: Release
 #  the files stay in the run's artifacts.
 #
 #  PRE-RELEASES: a tag with a dash (v0.6.0-beta.1) makes a GitHub "pre-release", goes to the Snap Store `beta` channel, gets only its own
-#  Docker tag (never `latest`), and is not sent to the Microsoft Store, Chocolatey, Scoop or Winget.
+#  Docker tag (never `latest`), and is not sent to the Microsoft Store, Chocolatey, Scoop, Homebrew or Winget.
 #
 #  WHY THE PUBLISHERS ARE CALLED FROM HERE: a release created with the built-in GITHUB_TOKEN does not trigger other workflows, so a
 #  publisher that waited for "release published" would simply never start. Calling them from this file is what makes them run.
@@ -343,6 +343,15 @@ jobs:
       tag: ${{ needs.prepare.outputs.tag }}
     secrets: inherit
 
+  publish-homebrew:
+    name: Homebrew
+    needs: [prepare, release]
+    if: ${{ !cancelled() && needs.release.result == 'success' && needs.prepare.outputs.stable == 'true' }}
+    uses: ./.github/workflows/publish-homebrew.yml
+    with:
+      tag: ${{ needs.prepare.outputs.tag }}
+    secrets: inherit
+
   publish-winget:
     name: Winget
     needs: [prepare, release]
@@ -373,7 +382,7 @@ jobs:
   # It reports; it never changes the result of the run.
   summary:
     name: Summary
-    needs: [prepare, tests, desktop, android, ios, watch, web, docker, snap, msix-bundle, release, publish-docker, publish-snap, publish-microsoft-store, publish-chocolatey, publish-scoop, publish-winget, screenshots]
+    needs: [prepare, tests, desktop, android, ios, watch, web, docker, snap, msix-bundle, release, publish-docker, publish-snap, publish-microsoft-store, publish-chocolatey, publish-scoop, publish-homebrew, publish-winget, screenshots]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

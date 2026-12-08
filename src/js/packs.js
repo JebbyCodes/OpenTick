@@ -18,9 +18,9 @@
                     group and visibleWhen; a section can have groups and templates, and the type multiselect (packfields.js)
        themes: [{ name, base, vars { '--bg': '#…' }, css, options [{ id, type, … }] }],
        format 3 also: extends [{ target, key, name, fields }], buttons [{ id, name, icon, act, … }], icons [{ key, name, style, weight, replace, add }] } */
-const PACK_FORMAT = 3, PACK_MAX_BYTES = 2 * 1024 * 1024, PACK_LIMIT = { sections: 12, fields: 24, entries: 500, themes: 6 };
+const PACK_FORMAT = 4, PACK_MAX_BYTES = 2 * 1024 * 1024, PACK_LIMIT = { sections: 12, fields: 24, entries: 500, themes: 6 };
 const pkS = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim().slice(0, n);
-const PK_TYPES = ['text', 'note', 'number', 'date', 'check', 'select', 'rating', 'url', 'tags', 'multiselect', 'calculated'];
+const PK_TYPES = ['text', 'note', 'number', 'date', 'check', 'select', 'rating', 'url', 'tags', 'multiselect', 'calculated', 'reference'];
 const pkColor = v => (/^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(String(v || '').trim()) ? String(v).trim() : '');
 const pkHttp = v => { const u = pkS(v, 300); return /^https?:\/\/[^\s<>"']+$/i.test(u) ? u : ''; };
 // a theme value is a colour or a shadow: letters, digits, # ( ) , . % / - and spaces; never anything that could load or run something
@@ -34,6 +34,8 @@ const pkSlug = s => String(s || '').toLowerCase().normalize('NFKD').replace(/[^\
 function pkValue(f, v) { // one entry value cut to its field's type; null = drop it (whether it is one of the choices, in range, a web address: pkfCheck)
   if (v == null || v === '' || f.type === 'calculated') return null;
   if (f.type === 'multiselect') return Array.isArray(v) ? v.map(x => pkS(x, 40)).filter(Boolean).slice(0, 30) : null;
+  if (f.type === 'reference') { // in a pack file a reference names an entry of the pack itself: '@<entry key>' (same section) or '@<section key>/<entry key>'; a live record reference (an installed section) is kept as it is
+    const ok = x => typeof x === 'string' && (/^@[\w-]{1,40}(\/[\w-]{1,40})?$/.test(x) || saRefParse(x)), l = (Array.isArray(v) ? v : [v]).filter(ok).slice(0, 30); return l.length ? (f.ref && f.ref.multi ? l : l[0]) : null; }
   if (f.type === 'number') { const n = typeof v === 'number' ? v : Number(v); return Number.isFinite(n) ? n : null; }
   if (f.type === 'check') return v === true || v === 'true' ? true : null;
   if (f.type === 'rating') { const n = Math.round(Number(v)); return n >= 1 && n <= 5 ? n : null; }
@@ -63,8 +65,9 @@ function packClean(raw) {
       if (!rf || typeof rf !== 'object') continue;
       let key = /^[\w-]{1,24}$/.test(String(rf.key || '')) ? String(rf.key) : 'f' + (fields.length + 1); while (keys.has(key)) key += 'x'; keys.add(key);
       const type = PK_TYPES.includes(rf.type) ? rf.type : (warn.push(`A field of “${name}” had an unknown type and became text.`), 'text'), fname = pkS(rf.name, 40) || 'Field';
+      if (type === 'reference' && fmt < 4) warn.push(`“${fname}” in “${name}” is a reference field, which needs pack format 4 (this pack says format ${fmt}). Older versions of OpenTick would show it as text.`);
       const opts = type === 'select' || type === 'multiselect' ? [...new Set(arr(rf.opts).map(o => pkS(o, 40)).filter(Boolean))].slice(0, 30) : [];
-      fields.push({ key, name: fname, type, opts, ...(type === 'calculated' ? { formula: xfdFormula(rf.formula) } : {}), ...pkfExtras(rf, type, opts, `“${fname}” in “${name}”`, warn) }); rawFields.push(rf);
+      fields.push({ key, name: fname, type, opts, ...(type === 'calculated' ? { formula: xfdFormula(rf.formula) } : {}), ...(type === 'reference' ? { ref: pkRefIn(rf.ref) } : {}), ...pkfExtras(rf, type, opts, `“${fname}” in “${name}”`, warn) }); rawFields.push(rf);
     }
     const adv = pkfSection(rs, name, fields, rawFields, warn); // groups, templates, visibleWhen and formulas: they need every key to be known
     const sorts = rs.sort && typeof rs.sort === 'object' ? rs.sort : {}, entries = [], ekeys = new Set(); let dropped = 0, calcSkipped = 0;
@@ -76,13 +79,13 @@ function packClean(raw) {
       for (const f of fields) {
         const given = rv[f.key] != null && rv[f.key] !== '' && rv[f.key] !== false;
         if (f.type === 'calculated') { if (given) calcSkipped++; continue; } // (a calculated value is worked out, not kept)
-        const v = pkValue(f, rv[f.key]); if (v != null && !xfdTypeBreak(f, v) && !xfdBreaks(f, v)) vals[f.key] = v; else if (given) dropped++;
+        const v = pkValue(f, rv[f.key]); if (v != null && (f.type === 'reference' || !xfdTypeBreak(f, v)) && !xfdBreaks(f, v)) vals[f.key] = v; else if (given) dropped++;
       }
       let ek = pkSlug(re.key).slice(0, 40); if (ek && ekeys.has(ek)) { warn.push(`Two entries of “${name}” share the key “${ek}”; the second has none.`); ek = ''; } if (ek) ekeys.add(ek); // (a key is what lets an update add new entries without touching the ones you already have)
       entries.push({ ...(ek ? { key: ek } : {}), title: pkS(re.title, 200), vals, notes: pkS(re.notes, 5000), done: re.done === true });
     }
     if (calcSkipped) warn.push(`${calcSkipped} value${calcSkipped === 1 ? '' : 's'} for calculated fields in “${name}” ${calcSkipped === 1 ? 'was' : 'were'} ignored: a calculated field works its value out.`);
-    const needs = entries.filter(en => xfdProblems({ fields: fields.map(f => ({ ...f, id: f.key })) }, en.vals).length).length;
+    const needs = entries.filter(en => xfdProblems({ fields: fields.filter(f => f.type !== 'reference').map(f => ({ ...f, id: f.key })) }, en.vals).length).length; // (a reference in a file names entries of the pack: it is settled when the pack goes in)
     if (needs) warn.push(`${needs} entr${needs === 1 ? 'y' : 'ies'} in “${name}” ${needs === 1 ? 'is' : 'are'} missing a required value and will be marked as needing attention.`);
     if (rs.group && !fields.some(f => f.key === rs.group && (f.type === 'select' || f.type === 'check'))) warn.push(`“${name}” is grouped by “${pkS(rs.group, 24)}”, which is not one of its choice or tick-box fields, so it is not grouped.`);
     if (sorts.f && sorts.f !== 'title' && sorts.f !== 'created' && !keys.has(sorts.f)) warn.push(`“${name}” is sorted by “${pkS(sorts.f, 24)}”, which is not one of its fields, so it is sorted by date added.`);
@@ -91,6 +94,7 @@ function packClean(raw) {
     const ui = typeof pkuClean === 'function' ? pkuClean(rs.ui, fields, name, warn) : null; // the section's own look (packui.js)
     pack.sections.push({ ...packSecExtras(rs, name, warn, perms, fields), ...(rs.__x === XM ? { x: { target: rs.__t, row: rs.__r } } : {}), key: skey, ...(ui ? { ui } : {}), name, icon: pkS(rs.icon, 16), color: pkColor(rs.color), title: pkS(rs.title, 30) || 'Name', view: ['list', 'cards', 'table'].includes(rs.view) || (rs.view === 'board' && ui && ui.board) ? rs.view : 'list', checkable: rs.checkable === true, sort: { f: keys.has(sorts.f) || sorts.f === 'title' ? sorts.f : 'created', dir: sorts.dir === 'asc' ? 'asc' : 'desc' }, group: keys.has(rs.group) && fields.find(f => f.key === rs.group && (f.type === 'select' || f.type === 'check')) ? rs.group : '', fields, entries, ...(adv.groups.length ? { groups: adv.groups } : {}), ...(adv.templates.length ? { templates: adv.templates } : {}) });
   }
+  pkRefPass(pack, perms, warn); // reference fields: the sections and slots they name must exist in this pack
   if (fmt < 2 && pack.sections.some(pkfSectionAdvanced)) warn.push('This pack uses features of pack format 2 but says format 1. Older versions of OpenTick would show it wrongly.');
   const allowed = new Set(typeof THEME_VARS !== 'undefined' ? THEME_VARS.map(v => v[0]) : []);
   if (arr(raw.themes).length > PACK_LIMIT.themes) warn.push(`Only the first ${PACK_LIMIT.themes} themes were read.`);
@@ -112,6 +116,16 @@ function packClean(raw) {
   if (!pack.sections.length && !pack.themes.length && !(pack.extends && pack.extends.length) && !(pack.buttons && pack.buttons.length) && !(pack.icons && pack.icons.length)) throw new Error('This pack has nothing in it that OpenTick can use: no sections, themes, icons, fields or buttons.');
   return { pack, warnings: warn };
 }
+// a reference field's choice as a pack file says it: 'self' (this section), 'section:<key>' (another section of the pack), 'slot:<name>' (a section the person chooses: declared in the permissions) or a built-in section
+function pkRefIn(raw) { const r = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}, to = pkS(r.to, 40); return { to: /^(self|section:[\w-]{1,24}|slot:[a-z0-9-]{1,24}|tasks|notes|habits|projects|contacts|countdowns)$/.test(to) ? to : '', multi: r.multi === true }; }
+function pkRefPass(pack, perms, warn) {
+  const keys = new Set(pack.sections.map(s => s.key)), slots = new Set(((perms && perms.slots) || []).map(x => 'slot:' + x.id));
+  for (const s of pack.sections) for (const f of s.fields) if (f.type === 'reference') {
+    const to = f.ref.to; let why = '';
+    if (!to) why = 'it does not say which section it points at'; else if (to.startsWith('section:') && !keys.has(to.slice(8))) why = `the section “${to.slice(8, 30)}” is not in this pack`; else if (to.startsWith('slot:') && !slots.has(to)) why = `the slot “${to.slice(5, 30)}” is not declared in the permissions of this pack`;
+    if (why) { warn.push(`The reference field “${f.name}” in “${s.name}” became a text field because ${why}.`); f.type = 'text'; delete f.ref; for (const e of s.entries) delete e.vals[f.key]; }
+  }
+}
 function packParse(text) {
   const t = String(text || '').replace(/^﻿/, '').trim();
   if (!t) throw new Error('The pack is empty.');
@@ -127,30 +141,49 @@ function packSecExtras(rs, name, warn, perms, fields) {
 // the lowest format that can hold everything this pack uses: 1 for a pack that uses nothing new (it keeps working in 0.9.0), 2 otherwise
 // what a pack adds beyond sections and themes, in the words of the "added" message (each part has its own file: packext.js, qbtn.js)
 function packExtras(pack) { const e = []; if (typeof pkxInstall === 'function') e.push(...(pkxInstall(pack).extra || [])); if (typeof qbInstall === 'function') e.push(...(qbInstall(pack).extra || [])); if (typeof icoInstall === 'function') e.push(...(icoInstall(pack).extra || [])); return e.length ? { extra: e } : {}; }
-function packFormatNeeded(pack) { if ((pack.extends && pack.extends.length) || (pack.icons && pack.icons.length) || (pack.buttons && pack.buttons.length) || pack.sections.some(x => x.ui) || (pack.themes || []).some(t => t.css || t.options)) return 3; return pack.permissions || pack.sections.some(s => (s.actions && s.actions.length) || (s.related && s.related.length) || (s.reminders && s.reminders.length) || pkfSectionAdvanced(s)) ? 2 : 1; }
+function packFormatNeeded(pack) { if (pkFormat4(pack)) return 4; if ((pack.extends && pack.extends.length) || (pack.icons && pack.icons.length) || (pack.buttons && pack.buttons.length) || pack.sections.some(x => x.ui) || (pack.themes || []).some(t => t.css || t.options)) return 3; return pack.permissions || pack.sections.some(s => (s.actions && s.actions.length) || (s.related && s.related.length) || (s.reminders && s.reminders.length) || pkfSectionAdvanced(s)) ? 2 : 1; }
+// format 4 (0.10.1): reference fields, slots, actions and panels that link to any section, and permissions on the built-in sections added in 0.10.1
+const pkFormat4 = pack => pack.sections.some(s => s.fields.some(f => f.type === 'reference') || (s.actions || []).some(a => a.op === 'link_record') || (s.related || []).some(r => /^slot:|^(habits|projects|contacts|countdowns)$/.test(r.target))) || !!(pack.permissions && ((pack.permissions.slots || []).length || pack.permissions.sections.some(x => /^slot:|^countdowns$/.test(x.id))));
 const packTok = (t, ids) => String(t).replace(/\{([\w-]{1,24})\}/g, (m, k) => (k === 'title' ? m : ids[k] ? `{${ids[k]}}` : '')); // the pack's field keys → this section's field ids
 const packMapTok = (list, ids) => list.map(a => ({ ...a, map: Object.fromEntries(Object.entries(a.map || {}).map(([k, v]) => [k, packTok(v, ids)])) }));
+// what may appear in the diagnostic log about a pack: the id of a library pack is public; a pack from a file or pasted text is named by the person, so only counts are logged
+const pkLogId = (pack, src) => src && src.kind === 'library' ? String(pack.id).slice(0, 40) : '(local pack)';
 const packCounts = p => ({ sections: p.sections.length, fields: p.sections.reduce((n, s) => n + s.fields.length, 0), entries: p.sections.reduce((n, s) => n + s.entries.length, 0), themes: p.themes.length });
 // adds what the pack holds, or UPDATES it when this pack is already here (packupd.js): one pack, one copy
 function packInstall(pack, src = {}) {
   if (typeof pkuPk === 'function' && pkuPk(pack.id) && (pksRec(pack.id) || pksSections(pack.id).length)) return packUpdate(pack, src);
-  const now = Date.now(); let entries = 0; const made = [];
-  for (const ps of pack.sections) { const r = pkuAddSection(pack, ps, now); made.push(r.s); entries += r.entries; }
+  const now = Date.now(); let entries = 0; const made = [], secIds = pkuSecIds(pack, []); PKU_FRESH = [];
+  try { for (const ps of pack.sections) { const r = pkuAddSection(pack, ps, now, secIds); made.push(r.s); entries += r.entries; } } finally { pkuResolveRefs(pack); }
   const themes = pkuThemes(pack), extra = packExtras(pack);
   (S.settings.packsDone = S.settings.packsDone && typeof S.settings.packsDone === 'object' ? S.settings.packsDone : {})[pack.id] = { v: pack.version, at: now }; // this device, so "Installed" also shows for theme packs
   pksRecordInstall(pack, made, src); // the synced record of this pack (packstate.js): other devices see it, with the person's later choices about it
   if (typeof icoSync === 'function') icoSync(true);
-  save(); return { sections: made, updated: [], entries, themes, ...extra };
+  save(); logI('packs', 'pack added', { pack: pkLogId(pack, src), version: pack.version, source: src.kind || 'file', sections: made.length, entries, themes });
+  if (src.kind === 'library' && typeof pkstInstalled === 'function') pkstInstalled(pack.id, pack.version); // the opt-in install count
+  if (typeof lacctChanged === 'function') lacctChanged();
+  return { sections: made, updated: [], entries, themes, ...extra };
 }
 // one or more sections as a pack
+// Reference fields (0.10.1): a field that points at another section of the same export becomes 'section:<key>' (or 'self'), one that points at a built-in section stays, and one that points at a
+// section that is NOT part of the export becomes a SLOT the person who installs it fills with one of their own sections. Entry values that point at exported entries become '@<key>' / '@<section>/<key>'; the rest is left out.
 function packFromSections(list, meta = {}, withEntries = true) {
+  const skeys = []; for (const s of list) { const b = pkSlug(s.pk || s.name).slice(0, 24) || 'section'; let k = b, n = 2; while (skeys.includes(k)) k = b.slice(0, 20) + '-' + n++; skeys.push(k); }
+  const ents = list.map(s => (withEntries ? xsEntries(s).sort((a, b) => b.created - a.created) : [])), emap = new Map();
+  ents.forEach((l, n) => { const seen = new Set(); l.forEach((e, i) => { let k = pkSlug(e.pk || '').slice(0, 40) || 'e' + (i + 1); while (seen.has(k)) k = k.slice(0, 38) + 'x' + seen.size; seen.add(k); emap.set(e.id, { sk: skeys[n], k }); }); });
+  const slots = [], slot = (id, name) => { id = pkSlug(id).slice(0, 24); if (!id) return ''; if (!slots.some(x => x.id === id)) { if (slots.length >= 4) return ''; slots.push({ id, name: pkS(name || id, 40), reason: 'The section where you keep these' }); } return 'slot:' + id; };
+  const refTo = (s, to) => { if (to === 'sec:' + s.id) return 'self'; const j = list.findIndex(x => 'sec:' + x.id === to); if (j >= 0) return 'section:' + skeys[j]; if (saNativeIds().includes(to)) return to;
+    if (/^slot:/.test(to)) { const sl = s.packId ? saSlotsOf(s.packId).find(x => x.id === to.slice(5)) : null; return slot(to.slice(5), sl ? sl.name : to.slice(5)); }
+    const ad = /^sec:/.test(to) ? saAdapter(to) : null; return ad ? slot(ad.name, ad.name) : ''; };
   const out = {
     opentick: 'pack', format: 1, id: pkSlug(meta.id || meta.name || (list[0] && list[0].name)) || 'pack', name: pkS(meta.name || (list.length === 1 ? list[0].name : 'My sections'), 60), version: pkS(meta.version || '1.0.0', 20), author: pkS(meta.author, 60), description: pkS(meta.description, 300), license: pkS(meta.license, 40),
-    sections: list.map(s => ({ name: s.name, icon: s.icon, color: s.color, title: s.title, view: s.view, checkable: s.checkable, sort: { ...s.sort }, group: s.group, fields: s.fields.map(pkfFieldOut),
-      entries: withEntries ? xsEntries(s).sort((a, b) => b.created - a.created).map(e => ({ title: e.title, vals: e.vals, ...(e.notes ? { notes: e.notes } : {}), ...(e.done ? { done: true } : {}) })) : [] })),
+    sections: list.map((s, n) => ({ key: skeys[n], name: s.name, icon: s.icon, color: s.color, title: s.title, view: s.view, checkable: s.checkable, sort: { ...s.sort }, group: s.group,
+      fields: s.fields.map(f => { const o = pkfFieldOut(f); if (f.type === 'reference') { const to = refTo(s, f.ref && f.ref.to); if (to) o.ref = { to, ...(f.ref && f.ref.multi ? { multi: true } : {}) }; else { o.type = 'text'; delete o.ref; } } return o; }),
+      entries: ents[n].map(e => { const vals = {}; for (const [k, v] of Object.entries(e.vals)) { const f = s.fields.find(x => x.id === k); if (f && f.type === 'reference') { const l = saRefList(v).map(r => { const p = saRefParse(r), m = p && emap.get(p.id); return m && p.target === 'sec:' + list[skeys.indexOf(m.sk)].id ? (m.sk === skeys[n] ? '@' + m.k : '@' + m.sk + '/' + m.k) : ''; }).filter(Boolean); if (l.length) vals[k] = f.ref && f.ref.multi ? l : l[0]; } else vals[k] = v; }
+        return { key: emap.get(e.id).k, title: e.title, vals, ...(e.notes ? { notes: e.notes } : {}), ...(e.done ? { done: true } : {}) }; }) })),
   };
-  out.sections.forEach((os, n) => { const src = list[n]; pkfSectionOut(src, os); if (src.actions && src.actions.length) os.actions = src.actions; if (src.related && src.related.length) os.related = src.related; if (src.reminders && src.reminders.length) os.reminders = src.reminders; });
-  const pm = pkaPermsFor(out.sections); if (pm) out.permissions = pm; // an exported pack asks for exactly what its own actions and panels need
+  out.sections.forEach((os, n) => { const src = list[n]; pkfSectionOut(src, os); if (src.actions && src.actions.length) os.actions = src.actions; if (src.related && src.related.length) os.related = src.related; if (src.reminders && src.reminders.length) os.reminders = src.reminders;
+    for (const t of [...(os.related || []).map(r => r.target), ...(os.actions || []).map(a => a.target)]) if (/^slot:/.test(t || '')) { const sl = src.packId ? saSlotsOf(src.packId).find(x => x.id === t.slice(5)) : null; slot(t.slice(5), sl ? sl.name : t.slice(5)); } });
+  const pm = pkaPermsFor(out.sections); if (pm || slots.length) out.permissions = { sections: pm ? pm.sections : [], ...(slots.length ? { slots } : {}) }; // an exported pack asks for exactly what its own actions and panels need, and declares the slots it uses
   out.format = packFormatNeeded(out); return out;
 }
 async function packsExport(list, name) {
@@ -178,12 +211,14 @@ function packPreview(pack, warnings, again, entry, opts = {}) { // entry: the li
   const other = plan.otherAuthor ? `<p class="pk-warn">${ic('alert', 13)} This pack has the same name as one you have, but a different author. Only continue if you trust it.</p>` : '';
   openModal(`<h3>${isNew ? '' : 'Update '}${esc(pack.name)}</h3>${opts.label ? `<p class="hint">${esc(opts.label)}</p>` : ''}<p class="hint">${[verLine, pack.author ? 'by ' + esc(pack.author) : '', pack.license ? esc(pack.license) : '', entry ? 'Code <code class="pkl-cc">' + esc(entry.code) + '</code>' : ''].filter(Boolean).join(' · ')}</p>${pack.description ? `<p>${esc(pack.description)}</p>` : ''}`
     + `<div class="pk-list">${rows}</div>${note}${other}` + (warnings.length ? `<p class="hint">${ic('alert', 12)} ${warnings.map(esc).join('<br>')}</p>` : '')
-    + (pack.permissions ? pkpInstallBlock(pack) : '')
+    + (pack.permissions ? pkpInstallBlock(pack, opts.suggest) : '')
     + `<p class="hint">${ic('shield', 13)} A pack is data only. It cannot run code, and it does not touch what you already have${pack.permissions ? ' beyond the permissions you allow above' : ''}.${pack.homepage ? ` <a href="${esc(pack.homepage)}" target="_blank" rel="noopener noreferrer">${esc(pack.homepage.replace(/^https?:\/\//, '').slice(0, 50))}</a>` : ''}</p>`
+    + (typeof lacctLinksHtml === 'function' ? lacctLinksHtml(entry) : '')
     + `<div class="mact"><span class="sp"></span><button type="button" data-m="no">Cancel</button><button type="button" class="pri" data-m="ok">${isNew ? 'Add to OpenTick' : mode === 'older' ? 'Install the older version' : mode === 'same' ? 'Apply again' : 'Update'}</button></div>`, m => {
     m.onclick = e => {
       const b = e.target.closest('[data-m]'); if (!b) { if (e.target.classList.contains('mback')) { closeModal(); if (again) again(); } return; }
-      if (b.dataset.m === 'ok') { const dec = pkpReadDecisions(m, pack); const go = () => { pkpApplyDecisions(pack, dec); const r = packInstall(pack, entry ? { kind: 'library', code: entry.code, sha256: entry.sha, size: entry.size } : { kind: 'file' }); closeModal(); sfx('add'); if (r.sections[0]) { U.page = r.sections[0].id; U.pinKey = null; } render();
+      if (typeof lacctLinkClick === 'function' && lacctLinkClick(b, entry, { kind: 'pack', id: pack.id, version: pack.version, name: pack.name, format: pack.format, warnings }, () => packPreview(pack, warnings, again, entry, opts))) return;
+      if (b.dataset.m === 'ok') { const dec = pkpReadDecisions(m, pack); const go = () => { const r = packInstall(pack, entry ? { kind: 'library', code: entry.code, sha256: entry.sha, size: entry.size } : { kind: 'file' }); pkpApplySlots(pack, dec); pkpApplyDecisions(pack, dec); closeModal(); sfx('add'); if (r.sections[0]) { U.page = r.sections[0].id; U.pinKey = null; } render();
           const bits = [r.sections.length ? plural(r.sections.length, 'section') : '', r.themes ? plural(r.themes, 'theme') : '', ...(r.extra || [])].filter(Boolean);
           toast(isNew ? `Added ${bits.join(' and ') || pack.name}` : `Updated ${pack.name}${r.sections.length ? ' · ' + plural(r.sections.length, 'new section') : ''}`); if (opts.done) opts.done(r); else if (!r.sections.length && !r.updated.length && again) again(); };
         if (pksState(pack.id) === 'removed' && !pksSections(pack.id).length) pksConfirmReinstall(pack).then(yes => { if (yes) go(); else if (again) again(); }); else go(); } // (a pack the person removed is added again only when they say so)
@@ -212,7 +247,7 @@ function packsSettingsHtml() {
   return pksSettingsHtml() + pkuSettingsHtml() + `<h4 class="mh">Your sections</h4><p class="hint">Make a section for anything you keep a list of: books, recipes, spending, gift ideas. It appears in the sidebar beside Tasks and Notes, and you can order, pin or hide it in Layout like the rest.</p>`
     + (rows ? `<div class="pk-rows">${rows}</div>` : '<p class="hint">You have not made a section yet.</p>')
     + `<div class="ct-acts"><button type="button" class="btn pri" data-m="xsnew">${ic('plus', 14)} New section</button><button type="button" class="btn" data-m="packfile">${ic('upload', 14)} Add a pack…</button><button type="button" class="btn" data-m="packpaste">${ic('file-text', 14)} Paste a pack…</button>${S.csections.length ? `<button type="button" class="btn" data-m="packall">${ic('download', 14)} Export all…</button>` : ''}</div>`
-    + packLibHtml() + pkstSettingsHtml();
+    + packLibHtml() + pkstSettingsHtml() + (typeof lacctSettingsHtml === 'function' ? lacctSettingsHtml() : '');
 }
 // Settings clicks that belong here; returns true when handled
 function packsSettingsAct(a, b, m) {
@@ -225,6 +260,7 @@ function packsSettingsAct(a, b, m) {
   if (a === 'packpaste') { closeModal(); packPaste(back); return true; }
   if (typeof packLibAct === 'function' && packLibAct(a, b, m, back)) return true;
   if (pkstAct(a, b, m, back)) return true;
+  if (typeof lacctAct === 'function' && lacctAct(a, b, m, back)) return true;
   if (a === 'packall') { closeModal(); packsExport(S.csections.slice()).then(back); return true; }
   if (a === 'xsexp') { const s = xsById(b.dataset.id); if (s) { closeModal(); packsExport([s], s.name).then(back); } return true; }
   if (a === 'xsgo') { const s = xsById(b.dataset.id); if (s) { closeModal(); U.page = s.id; U.pinKey = null; render(); } return true; }

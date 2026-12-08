@@ -305,6 +305,7 @@ function migrate(r) {
   { const c = r.settings.sound.custom; r.settings.sound.custom = c && typeof c === 'object' && typeof c.name === 'string' && c.name ? { name: c.name.slice(0, 120), type: String(c.type || '').slice(0, 60), size: Math.max(0, +c.size || 0), at: +c.at || 0 } : null; } // the chosen reminder sound: a name and a size here, the audio itself only in this device's IndexedDB (csound.js)
   { const u = r.settings.upd && typeof r.settings.upd === 'object' ? r.settings.upd : {}, ver = v => (typeof v === 'string' && /^[0-9A-Za-z.+-]{1,30}$/.test(v) ? v : ''); // the update check (update.js): off unless the person turned it on
     r.settings.upd = { auto: u.auto === true, last: Number.isFinite(+u.last) && +u.last > 0 ? +u.last : 0, ok: u.ok === true, seen: ver(u.seen), found: ver(u.found) }; }
+  r.settings.backup = backupNorm(r.settings.backup); // automatic backups (backup.js); a function declaration, so it exists while core.js loads
   r.settings.pkUpd = pkuNorm(r.settings.pkUpd); // pack update checks: off unless the person turned them on (packupd.js), this device only
   { const w = r.settings.watch && typeof r.settings.watch === 'object' ? r.settings.watch : {}; r.settings.watch = { mode: ['auto', 'on', 'off'].includes(w.mode) ? w.mode : 'auto', shape: ['auto', 'round', 'square'].includes(w.shape) ? w.shape : 'auto' }; }
   if (r.settings.banners == null) r.settings.banners = true;
@@ -345,7 +346,11 @@ function seed() {
 }
 function load() {
   if (Vault.locked) return vaultPlaceholder(); // encrypted and not unlocked yet: an empty stand-in that is never written anywhere
-  try { const r = JSON.parse(localStorage.getItem(KEY)); if (r && r.v && Array.isArray(r.tasks) && !r.enc) return migrate(r); } catch (e) { /* fall through */ }
+  try {
+    const raw = localStorage.getItem(KEY), r = JSON.parse(raw);
+    if (r && r.v && Array.isArray(r.tasks) && !r.enc) { logD('storage', 'data loaded', { version: r.v, tasks: r.tasks.length, notes: (r.notes || []).length }); return migrate(r); }
+    if (raw && raw !== VAULT_STUB) logW('storage', 'the saved data is not in a known shape; starting from the sample data', { bytes: raw.length });
+  } catch (e) { logE('storage', 'the saved data could not be read; starting from the sample data', { err: e }); }
   return seed();
 }
 /* ---------- change tracking for sync ----------
@@ -384,6 +389,7 @@ const PREF_SYNC = {
   tasks: null, quiet: null, digest: null, tips: null, keys: null, clock: null, tz: null,
   a11y: { not: ['tactile'] }, pomo: { not: ['faceDown'] }, gantt: { not: ['zoom', 'nameW', 'trayW'] },
   tt: { only: ['from', 'to', 'auto', 'weekends', 'fit', 'classes'] }, notes: { only: ['group'] },
+  backup: { only: ['freq', 'keep', 'encrypt'] }, // 0.10.1: how often and how many; WHERE (folder, cloud account, tokens) and whether it is switched on stay on this device (backup.js)
 };
 let PREF_PRISTINE = null; // the settings of a brand-new install (what "never changed" means), built once from migrate()
 const SEEN = Object.fromEntries(COLL.map(c => [c, new Map()]));

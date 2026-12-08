@@ -77,7 +77,7 @@ async function vaultAdoptKey(key) {
   Vault.keys.set(Vault.cfg.id, key); Vault.key = key;
   try { if (Vault.locked) await vaultOpenData(); }
   catch (e) { Vault.keys.delete(Vault.cfg.id); Vault.key = null; throw e; }
-  await syncSecretsLoad();
+  await syncSecretsLoad(); if (typeof cloudSecretsLoad === 'function') await cloudSecretsLoad();
   if (Vault.cfg.remember) await vRememberPut(key);
   if (Vault.cfg.mig) vaultReseal().then(() => { Vault.cfg.mig = 0; vaultSaveCfg(); }).catch(() => { /* tried again at the next unlock */ });
   vShareStart(); vShareAnnounce();
@@ -159,10 +159,10 @@ async function vaultUnlockWith(how, secret) {
   LK.busy = true; LK.err = ''; lkDraw();
   try {
     const key = await vUnlockHeader(vaultHeader(), how, secret);
-    await vaultAdoptKey(key);
+    await vaultAdoptKey(key); logI('crypto', 'unlocked', { with: how === 'r' ? 'recovery key' : 'passphrase' });
     vaultHideLock(); vaultUnlocked();
     if (how === 'r') { const np = await askNewPass({ title: 'Choose a new passphrase', lead: 'You opened your data with the recovery key. Choose a new passphrase so you do not need it next time. (The recovery key keeps working.)', ok: 'Save passphrase' }); if (np) { try { await vaultChangePass(secret, 'r', np); toast('Passphrase changed'); } catch (e) { toast(e.message || 'Could not change the passphrase'); } } }
-  } catch (e) { LK.busy = false; LK.err = e && e.vault ? e.message : 'Could not unlock: ' + ((e && e.message) || e); lkDraw(); }
+  } catch (e) { logW('crypto', 'unlock failed', { with: how === 'r' ? 'recovery key' : 'passphrase', reason: (e && e.vault) || 'error', err: e && e.vault ? null : e }); LK.busy = false; LK.err = e && e.vault ? e.message : 'Could not unlock: ' + ((e && e.message) || e); lkDraw(); }
 }
 // the data is open: carry on starting the app, or pick up where it was before it locked
 function vaultUnlocked() { if (typeof appStart === 'function' && !APP_STARTED) { APP_STARTED = true; appStart(); } else if (typeof appResume === 'function') appResume(); }
@@ -171,7 +171,8 @@ async function vaultLockNow() {
   if (!Vault.cfg || !Vault.cfg.scopes.local || Vault.locked || !Vault.key) return;
   flush(); await vDrain(); await syncSecretsDrain();
   if (typeof closeModal === 'function') closeModal();
-  Vault.locked = true; Vault.key = null; Vault.keys.clear();
+  Vault.locked = true; Vault.key = null; Vault.keys.clear(); logI('crypto', 'locked');
+  if (typeof bgSync === 'function') bgSync(true); // the tray's timetable (if it was allowed) goes now, not at the next refresh
   if (typeof syncSecretsWipe === 'function') syncSecretsWipe();
   clearTimeout(Sync.timer);
   try { for (const u of FILE_URL.values()) URL.revokeObjectURL(u); FILE_URL.clear(); } catch (e) { /* none */ }
@@ -182,8 +183,10 @@ async function vaultLockNow() {
   vaultShowLock(); if (typeof paintSync === 'function') paintSync();
 }
 async function vaultReset() {
+  logW('crypto', 'vault reset: the encrypted data on this device is being erased');
   try { await vRememberDel(); const keys = (await idb('readonly', s => s.getAllKeys())) || []; for (const k of keys) if (/^(snap|file):/.test(k)) await idb('readwrite', s => s.delete(k)); } catch (e) { /* nothing more to erase */ }
   try { for (const k of [VAULT_CFG, VAULT_ENC, KEY, PREMERGE, SYNC_KEY, SYNC_SEC]) localStorage.removeItem(k); } catch (e) { /* none */ }
+  if (typeof clWipeAll === 'function') clWipeAll(); // the cloud sign-ins were sealed with the key that is gone
   Vault.cfg = null; Vault.locked = false; Vault.key = null; Vault.keys.clear();
   if (typeof location !== 'undefined' && location.reload) location.reload();
 }
@@ -207,7 +210,7 @@ async function vaultStart(start) {
   if (!Vault.locked) { APP_STARTED = true; start(); if (!Vault.key) vaultEnsureKey(false).then(ok => { if (ok && typeof paintSync === 'function') paintSync(); }); return; }
   vaultShowLock({ opening: true });
   let key = null; try { key = await vaultQuietKey(); } catch (e) { key = null; }
-  if (key) { try { await vaultAdoptKey(key); vaultHideLock(); vaultUnlocked(); return; } catch (e) { /* the kept key is stale: ask */ } }
+  if (key) { try { await vaultAdoptKey(key); logI('crypto', 'opened with the key remembered on this device'); vaultHideLock(); vaultUnlocked(); return; } catch (e) { logW('crypto', 'the remembered key no longer opens the data; asking for the passphrase'); } }
   vaultShowLock();
   // a widget window opens by itself when the main window unlocks
   const c = vChan(); if (c && typeof WIDGET !== 'undefined' && WIDGET) c.onmessage = async e => { if (e.data && e.data.t === 'key' && Vault.cfg && e.data.id === Vault.cfg.id && Vault.locked) { try { await vaultAdoptKey(e.data.key); vaultHideLock(); vaultUnlocked(); } catch (err) { /* wrong key */ } } };
@@ -234,6 +237,7 @@ ${one('sync', 'Cloud sync', 'The file on your server is unreadable to the server
 <label class="chkl"><input type="checkbox" data-vo="remember"${c.remember ? ' checked' : ''}> Remember me on this device</label>
 <p class="hint">${c.remember ? 'OpenTick opens without asking. The data stays encrypted in its files and backups, but anyone who can use this unlocked device can read it. Turn this off on a shared computer.' : 'OpenTick asks for the passphrase each time it opens.'}</p>
 ${isAndroidApp() ? `<label class="chkl"><input type="checkbox" data-vo="widgets"${c.widgets ? ' checked' : ''}${sc.local ? '' : ' disabled'}> Let home-screen widgets show today's tasks</label><p class="hint">Widgets cannot decrypt anything. With this on, a readable summary of today is kept for them; off, they show “Locked”.</p>` : ''}
+${desktopApp() ? `<label class="chkl"><input type="checkbox" data-vo="tray"${c.tray ? ' checked' : ''}${sc.local ? '' : ' disabled'}> Show my timetable in the tray icon while OpenTick is unlocked</label><p class="hint">${sc.local ? 'Lesson times, subjects and rooms (no teacher names, tasks or reminder text) are shown in the tray menu and tooltip, so anyone who can see your screen can read them. They are kept in memory only, never in a file, and disappear the moment OpenTick locks. Locked, the tray says the timetable is hidden. Turn on “Remember me” to have it right after you sign in, without typing the passphrase.' : 'Only needed when the data on this device is encrypted: without that, the tray already shows the timetable.'}</p>` : ''}
 <h4 class="mh">Keys</h4><div class="dgrid">
 <button data-v="lock"${sc.local ? '' : ' disabled'}>${ic('lock', 18)}<span><b>Lock now</b><small>Ask for the passphrase again</small></span></button>
 <button data-v="pass">${ic('key', 18)}<span><b>Change passphrase</b><small>Backups and other devices keep working</small></span></button>
@@ -265,6 +269,7 @@ function openVault() {
         if (k === 'auto') Vault.cfg.auto = +el.value || 0;
         else if (k === 'remember') { Vault.cfg.remember = el.checked; if (el.checked) await vRememberPut(Vault.key); else await vRememberDel(); }
         else if (k === 'widgets') { Vault.cfg.widgets = el.checked; if (typeof widgetPush === 'function') widgetPush(true); }
+        else if (k === 'tray') { Vault.cfg.tray = el.checked; if (typeof bgSync === 'function') bgSync(true); }
         try { vaultSaveCfg(); } catch (err) { toast(err.message); }
         if (k === 'remember') draw();
       }

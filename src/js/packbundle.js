@@ -23,7 +23,8 @@ function bundleClean(raw) {
   for (const x of Array.isArray(raw.packs) ? raw.packs : []) {
     const o = typeof x === 'string' ? { id: x } : x, id = o && typeof o === 'object' ? bnSlug(o.id) : '';
     if (!id || seen.has(id)) { bad++; continue; } if (packs.length >= BN.max) { bad++; continue; } seen.add(id);
-    packs.push({ id, note: pkLine(o.note, 120), optional: o.optional === true });
+    const sug = {}; if (o.slots && typeof o.slots === 'object' && !Array.isArray(o.slots)) for (const k of Object.keys(o.slots).slice(0, 4)) { const v = String(o.slots[k] == null ? '' : o.slots[k]); if (/^[a-z0-9-]{1,24}$/.test(k) && /^[a-z0-9-]{1,40}:[\w-]{1,24}$/.test(v)) sug[k] = v; } // a SUGGESTION: "my slot 'books' probably means the section 'library' of pack 'x' (listed earlier)". The person still chooses.
+    packs.push({ id, note: pkLine(o.note, 120), optional: o.optional === true, ...(Object.keys(sug).length ? { slots: sug } : {}) });
   }
   if (bad) warnings.push(bad === 1 ? 'One entry in the list of packs could not be used and was left out.' : `${bad} entries in the list of packs could not be used and were left out.`);
   if (!packs.length) throw pkErr('This bundle has no packs in it.');
@@ -64,6 +65,7 @@ function bundleBox(b, entry, items) {
   return `<h3>${ic('package', 18)} ${esc(b.name)}</h3><p class="hint">${[b.version ? 'Version ' + esc(b.version) : '', b.author ? 'by ' + esc(b.author) : '', b.license ? esc(b.license) : '', entry ? 'Code <code class="pkl-cc">' + esc(entry.code) + '</code>' : ''].filter(Boolean).join(' · ')}</p>`
     + (b.description ? `<p>${esc(b.description)}</p>` : '') + `<div class="bn-list">${rows}</div>`
     + `<p class="hint">${ic('shield', 13)} A bundle is only a list. Each pack in it is data, never code, and installs as a pack of its own: one that asks for permissions, or that you already have, is shown to you first.</p>`
+    + (typeof lacctLinksHtml === 'function' ? lacctLinksHtml(entry) : '')
     + `<div class="mact"><span class="sp"></span><button type="button" data-m="no">Cancel</button><button type="button" class="pri" data-m="ok" id="bn-ok">Install</button></div>`;
 }
 // the screen with the checkboxes
@@ -74,6 +76,7 @@ function bundleChoose(bundle, warnings, items, entry, again) {
     m.onchange = label; label();
     m.onclick = e => {
       const b = e.target.closest('[data-m]'); if (!b) { if (e.target.classList.contains('mback')) { closeModal(); if (again) again(); } return; }
+      if (typeof lacctLinkClick === 'function' && lacctLinkClick(b, entry, { kind: 'bundle', id: bundle.id, version: bundle.version, name: bundle.name }, () => bundleChoose(bundle, warnings, items, entry, again))) return;
       if (b.dataset.m === 'ok') { const list = picked(); if (!list.length) return; closeModal(); bundleRun(bundle, list); } else { closeModal(); if (again) again(); }
     };
   }, 'wide xs-modal');
@@ -83,11 +86,13 @@ async function bundleRun(bundle, list) {
   const added = [], skipped = []; let n = 0;
   for (const it of list) {
     n++;
-    if (bundleQuiet(it)) { try { packInstall(it.pack, { kind: 'library', code: it.row.code, sha256: it.row.sha, size: it.row.size }); added.push(it.pack.name); } catch (e) { skipped.push(it.pack.name); } continue; }
-    const r = await new Promise(res => packPreview(it.pack, it.warnings, () => res(null), it.row, { label: `${bundle.name} · pack ${n} of ${list.length}. Cancel leaves this one out and goes on.`, done: x => res(x || {}) }));
+    if (bundleQuiet(it)) { try { packInstall(it.pack, { kind: 'library', code: it.row.code, sha256: it.row.sha, size: it.row.size }); added.push(it.pack.name); } catch (e) { skipped.push(it.pack.name); logW('packs', 'a pack in a bundle could not be added', { pack: String(it.row && it.row.id || '').slice(0, 40), err: e && e.pk ? null : e }); } continue; }
+    const suggest = {}; for (const [slot, v] of Object.entries(it.ref.slots || {})) { const [pid, sk] = v.split(':'), sec = S.csections.find(x => x.packId === pid && x.pk === sk); if (sec) suggest[slot] = 'sec:' + sec.id; } // (only what is already installed: the pack that provides it comes earlier in the list)
+    const r = await new Promise(res => packPreview(it.pack, it.warnings, () => res(null), it.row, { label: `${bundle.name} · pack ${n} of ${list.length}. Cancel leaves this one out and goes on.`, suggest, done: x => res(x || {}) }));
     if (r) added.push(it.pack.name); else skipped.push(it.pack.name);
   }
   if (typeof icoSync === 'function') icoSync(true);
+  logI('packs', 'bundle finished', { added: added.length, leftOut: skipped.length });
   if (typeof render === 'function') render(); if (typeof sfx === 'function') sfx('add');
   toast(added.length ? `${bundle.name}: added ${plural(added.length, 'pack')}${skipped.length ? `, left out ${skipped.length}` : ''}` : `${bundle.name}: nothing was added`);
   return { added, skipped };
