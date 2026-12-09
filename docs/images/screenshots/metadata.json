@@ -18,47 +18,47 @@
   "images": {
     "desktop-boards.png": {
       "height": 900,
-      "sha256": "908ebf48a7237077ae59d5e16ef30759833423454711568277c21ad97b27d5fb",
+      "sha256": "ddc2126a44b1a6775f0c0b3826e9cf9942ecef649138c6ee616cbdd49928601f",
       "width": 1440
     },
     "desktop-calendar.png": {
       "height": 900,
-      "sha256": "bf4dd66564af67dffde0ecc89c050d176657df3021225d3842495964d58ed98c",
+      "sha256": "05cba61a01b352d3d87f992bd469401e0d878a248713cedd1eaa39dbf574544a",
       "width": 1440
     },
     "desktop-dashboard.png": {
       "height": 900,
-      "sha256": "4c4dead6fa1c1b3fabbbc5f9dda15838838829628eff4175e12d0a311b8aa523",
+      "sha256": "74ac3e96c1ca86f694bc6c500b5fa58a940662fba38c1dc97ade6697a8882af2",
       "width": 1440
     },
     "desktop-habits.png": {
       "height": 900,
-      "sha256": "36900e66ec77ddf6b6bb9600730ee9c75ccfc88c9754fde398b600632226a82f",
+      "sha256": "73669e6b23bc5793d57c3eb099b1c5096a7cce24a19826de34ed93895f48aa49",
       "width": 1440
     },
     "desktop-integrations.png": {
       "height": 900,
-      "sha256": "9ec3a6781cb226669c3aa6f9f63af49f6651a6fc4e2a62135e3f409876890492",
+      "sha256": "95899a47325d0d8fde040f7da0370e1feab4c9461287406d090b7b25aeacc8d7",
       "width": 1440
     },
     "desktop-notes.png": {
       "height": 900,
-      "sha256": "8c8fdf345ed0fd3f1eacab747b0e2a7c01dbc0f94461eae1c05ddf7b2d891cbb",
+      "sha256": "eeba48aefb5dd76add5a5598cf1642c2a69acdb9083a8713c9d443a8b640cb0e",
       "width": 1440
     },
     "desktop-packs.png": {
       "height": 900,
-      "sha256": "acab65c44dd1568c55bacd0aad76d72224408d289ecbf7be2d69039d51ce4a04",
+      "sha256": "f755b45e5a61e4769971bfbab9d158948957c3091b018a005d98f1d392350106",
       "width": 1440
     },
     "desktop-sections.png": {
       "height": 900,
-      "sha256": "f27f6adfec274a26d79503fc2c75aa35fc7db2dfc2079e54fd049d537567cff0",
+      "sha256": "d9ee33751099e4d2e3c4974a731976f9c57f274f12765b1d47e530106eb0c9ba",
       "width": 1440
     },
     "desktop-tasks.png": {
       "height": 900,
-      "sha256": "3be792083b0f06386597e674ca79ea20c0e0f200b295af1803a938bc9a46bcb5",
+      "sha256": "a25703c4b201c652aa7c3e2a83245798b06d8ee275299a0af059e34967b6d780",
       "width": 1440
     },
     "mobile-boards.png": {
@@ -110,13 +110,13 @@
   "opentick": "screenshots",
   "release": {
     "asset": {
-      "name": "OpenTick_0.10.1_web.zip",
-      "sha256": "bb2f53c136b2412777f2f01cb36122a026c97f9ee738b936b289ea439958494b",
-      "size": 883113
+      "name": "OpenTick_0.10.3_web.zip",
+      "sha256": "511b24380f0cf68b07023fffa49559cd1977da205bbe5605e2d939792bf59e89",
+      "size": 896543
     },
-    "publishedAt": "2026-12-08T10:51:48Z",
-    "tag": "v0.10.1",
-    "url": "https://github.com/JebbyCodes/OpenTick/releases/tag/v0.10.1",
-    "version": "0.10.1"
+    "publishedAt": "2026-12-09T10:09:04Z",
+    "tag": "v0.10.3",
+    "url": "https://github.com/JebbyCodes/OpenTick/releases/tag/v0.10.3",
+    "version": "0.10.3"
   }
 }
