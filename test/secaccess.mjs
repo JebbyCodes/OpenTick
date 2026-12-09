@@ -57,7 +57,7 @@ const PK = { opentick: 'pack', format: 4, id: 'bookclub', name: 'Book club', ver
     related: [{ target: 'slot:books', fields: ['title'], title: 'Books' }], actions: [{ id: 'find', name: 'Link a book', op: 'link_record', target: 'slot:books' }] },
     { key: 'people', name: 'People', fields: [{ key: 'n', name: 'Note', type: 'text' }], entries: [{ key: 'ann', title: 'Ann', vals: {} }] }] };
 const parsed = A.packParse(JSON.stringify(PK)); assert.deepEqual(J(parsed.warnings), [], 'a valid format 4 pack raises no warnings: ' + J(parsed.warnings).join(' | '));
-assert.equal(A.__run(`packFormatNeeded(${q(J(parsed.pack))})`), 4, 'slots and reference fields need format 4'); assert.equal(A.PACK_FORMAT, 4);
+assert.equal(A.__run(`packFormatNeeded(${q(J(parsed.pack))})`), 4, 'slots and reference fields need format 4'); assert.equal(A.PACK_FORMAT, 5);
 assert.equal(J(parsed.pack).permissions.slots[0].id, 'books'); assert.equal(J(parsed.pack).sections[0].related[0].target, 'slot:books'); assert.equal(J(parsed.pack).sections[0].actions[0].target, 'slot:books');
 const old = A.packParse(JSON.stringify({ ...PK, format: 3 })); assert.ok(J(old.warnings).some(w => /format 4/.test(w)), 'a pack that uses format 4 but says 3 is told so');
 const bad = A.packParse(JSON.stringify({ ...PK, id: 'bad', sections: [{ key: 's', name: 'S', fields: [{ key: 'a', name: 'A', type: 'reference', ref: { to: 'section:nowhere' } }, { key: 'b', name: 'B', type: 'reference', ref: { to: 'slot:undeclared' } }, { key: 'c', name: 'C', type: 'reference' }], entries: [{ title: 'x', vals: { a: '@z' } }] }], permissions: { sections: [{ id: 'sec:x-lib1', capabilities: [{ id: 'search_records' }] }, { id: 'slot:undeclared', capabilities: [{ id: 'search_records' }] }] } }));
@@ -113,7 +113,7 @@ assert.equal(run(A, "saBindSlot('bookclub', 'books', 'sec:x-missing')"), false, 
 /* ---------- 6. built-in sections through a slot, and the 0.9.1 forms keep working ---------- */
 A.__run(`saBindSlot('bookclub', 'books', 'tasks')`); wait(10); grant(A, 'bookclub', 'slot:books.search_records', { fields: ['title'] }); r = api(A, 'bookclub', 'search', 'slot:books', 'milk'); assert.equal(r.ok, true, r.why); assert.equal(r.records[0].title, 'Buy milk', 'a slot can mean Tasks: it then has Tasks’ own fields');
 assert.equal(api(A, 'bookclub', 'summary', 'slot:books', r.records[0].id, ['title', 'notes']).ok, false, 'notes were not granted');
-assert.equal(api(A, 'bookclub', 'search', 'contacts', 'a').ok, false, 'contacts are not something a pack can ask for (other people’s personal data)'); assert.equal(run(A, "pkpTarget('contacts')"), null);
+assert.equal(api(A, 'bookclub', 'search', 'contacts', 'a').ok, false, 'contacts are a target since 0.10.2, but nothing is allowed until the person allows it'); assert.deepEqual(run(A, "pkpTarget('contacts').caps.view_record_summary.defFields"), ['title'], 'and the default is the name only: personal details have to be named');
 assert.deepEqual(run(A, "pkpTarget('sec:x-lib1').caps.search_records.fields"), ['title', 'f:auth', 'f:tg'], 'a custom section is described by its own fields (stable ids), searchable ones only');
 grant(A, 'bookclub', 'pack:bookclub.list_records'); assert.equal(api(A, 'bookclub', 'list', 'pack:bookclub').ok, true, 'the 0.9.1 form pack:<id> still works (its own sections are free to read)');
 

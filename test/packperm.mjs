@@ -29,11 +29,11 @@ const pack = J(parsed.pack); assert.equal(pack.permissions.sections[0].capabilit
 assert.equal(pack.permissions.sections[0].capabilities.find(c => c.id === 'create_record').required, true); assert.equal(pack.permissions.sections[0].capabilities.find(c => c.id === 'link_records').required, false, 'optional unless the pack says required');
 assert.equal(A.__run('packFormatNeeded(' + q(pack) + ')'), 2, 'a pack that uses permissions needs format 2'); assert.equal(pack.sections[0].actions.length, 4); assert.equal(pack.sections[0].related.length, 1);
 const bad = A.packParse(JSON.stringify({ ...PACK, id: 'bad', permissions: { sections: [
-  { id: 'vault', capabilities: [{ id: 'read_everything' }] }, { id: 'contacts', capabilities: [{ id: 'list_records' }] },
+  { id: 'vault', capabilities: [{ id: 'read_everything' }] }, { id: 'calendar', capabilities: [{ id: 'list_records' }] },
   { id: 'tasks', capabilities: [{ id: 'read_all' }, { id: 'search_records', scope: { fields: ['notes', 'title'], mystery: 1 } }, { id: 'view_record_summary', scope: { fields: ['secret'] } }, { id: 'complete_record', scope: { records: 'user-selected' } }, { id: 'create_record', scope: { fields: ['x'] } }] },
   { id: 'pack:other', capabilities: [{ id: 'search_records' }, { id: 'create_record' }] }] } }));
 const w = J(bad.warnings).join(' | '), caps = J(bad.pack.permissions.sections.flatMap(s => s.capabilities.map(c => s.id + '.' + c.id)));
-assert.ok(/vault/.test(w) && /contacts/.test(w), 'a target that does not exist (the keys, the contacts) is refused with a warning: ' + w); assert.ok(/read_all/.test(w), 'so is a capability that does not exist');
+assert.ok(/vault/.test(w) && /calendar/.test(w), 'a target that does not exist (the keys, the calendar) is refused with a warning: ' + w); assert.ok(/read_all/.test(w), 'so is a capability that does not exist');
 assert.ok(/notes/.test(w) && /mystery/.test(w), 'a field that cannot be shared, and a limit that is unknown, are reported'); assert.ok(/secret/.test(w) && /user-selected/.test(w), 'a scope that OpenTick cannot enforce is refused, not silently widened');
 assert.deepEqual(caps.sort(), ['pack:other.search_records', 'tasks.create_record', 'tasks.search_records'], 'only what is real and valid is kept (the one with no usable field and the unsupported scope are dropped)'); assert.deepEqual(J(bad.pack.permissions.sections.find(s => s.id === 'tasks').capabilities.find(c => c.id === 'search_records').scope), { fields: ['title'] });
 assert.ok(/does not offer|not exist|cannot be limited/.test(w), 'a limit that does not apply is reported'); assert.ok(!caps.includes('pack:other.create_record'), 'another pack cannot be written to');
@@ -109,7 +109,7 @@ A.__run(`pksSetState('rt', 'installed')`); assert.equal(api(A, 'rt', 'search', '
 A.__run(`pksSetState('rt', 'installed')`);
 const other = A.packParse(JSON.stringify({ ...PACK, id: 'other-pack', name: 'Other' })).pack; A.packInstall(other, { kind: 'file' }); A.flush();
 assert.equal(api(A, 'other-pack', 'search', 'tasks', 'tax').ok, false, 'another pack does not inherit these permissions'); assert.equal(api(A, 'nobody', 'search', 'tasks', 'tax').ok, false, 'a pack that is not installed has none');
-for (const t of ['settings', 'vault', 'credentials', 'keys', 'files', 'contacts', 'calendar']) { const x = api(A, 'rt', 'discover', t); assert.equal(x.ok, false, t + ' is not something a pack can reach'); assert.ok(/no permission/.test(x.why), t + ': ' + x.why); }
+for (const t of ['settings', 'vault', 'credentials', 'keys', 'files', 'calendar']) { const x = api(A, 'rt', 'discover', t); assert.equal(x.ok, false, t + ' is not something a pack can reach'); assert.ok(/no permission/.test(x.why), t + ': ' + x.why); }
 grant(A, 'rt', 'pack:other-pack.search_records', { fields: ['title'] }); // a permission for a pack's sections that is not in its own manifest still needs the pack's own grant, and reads only what it grants
 assert.equal(api(A, 'other-pack', 'search', 'pack:rt', 'dune').ok, false, 'the other pack was never granted access to this one');
 assert.equal(api(A, 'rt', 'search', 'pack:rt', 'dune').ok, true, 'a pack reading its own sections needs no permission'); assert.equal(api(A, 'rt', 'create', 'pack:rt', {}).ok, false, 'but it cannot write through the API either');

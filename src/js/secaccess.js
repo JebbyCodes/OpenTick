@@ -7,6 +7,7 @@
          make?(data) / set?(rec, key, value) / remove?(rec)   only where OpenTick really implements writing }
    and it is reached by a STABLE TARGET, never by a name:
        'tasks' 'notes' 'habits' 'projects' 'contacts' 'countdowns'   the built-in sections (the ids packs have always used)
+       'classes' 'lessons' 'periods' 'timezones' 'templates' 'lists' 'slots'   the rest of the built-in sections (0.10.2; secnative.js)
        'sec:<section id>'                                             a custom section or a section a pack made (the id never changes when it is renamed)
        'pack:<pack id>'                                               every section of one installed pack (the 0.9.1 form: title and done only, read only)
        'slot:<name>'                                                  a place a PACK declares ("the section where you keep your books"): the person decides, when
@@ -17,10 +18,11 @@
    A record reference (the value of a "reference" field) is the text '<target>/<record id>': it carries its own section, holds no copy of the record
    (the title is looked up each time it is shown), and still points at the right record after either side is renamed or moved.
    The first functions are declarations on purpose: migrate() reaches them (through xsNormalise) while core.js is still loading. */
-function saNativeIds() { return ['tasks', 'notes', 'habits', 'projects', 'contacts', 'countdowns']; }
+// (a literal list: migrate() reaches this while core.js is still loading. 0.10.2 added classes, lessons, periods, timezones, templates, lists and slots: secnative.js)
+function saNativeIds() { return ['tasks', 'notes', 'habits', 'projects', 'contacts', 'countdowns', 'classes', 'lessons', 'periods', 'timezones', 'templates', 'lists', 'slots']; }
 function saTargetOk(t, withSelf) { t = String(t == null ? '' : t); return saNativeIds().includes(t) || /^sec:[a-z0-9-]{1,44}$/.test(t) || /^slot:[a-z0-9-]{1,24}$/.test(t) || !!(withSelf && t === 'self'); }
 function saRefMake(target, id) { return target + '/' + id; }
-function saRefParse(v) { const m = /^(tasks|notes|habits|projects|contacts|countdowns|sec:[a-z0-9-]{1,44})\/([\w-]{1,60})$/.exec(typeof v === 'string' ? v : ''); return m ? { target: m[1], id: m[2] } : null; }
+function saRefParse(v) { const m = /^(tasks|notes|habits|projects|contacts|countdowns|classes|lessons|periods|timezones|templates|lists|slots|sec:[a-z0-9-]{1,44})\/([\w-]{1,60})$/.exec(typeof v === 'string' ? v : ''); return m ? { target: m[1], id: m[2] } : null; }
 // the choice of a "reference" field: which section it points at ('self' = the section it is in; a slot = the section the person chose for the pack) and whether it holds several
 function saRefCfg(raw, sid) { const r = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}; let to = typeof r.to === 'string' ? r.to : ''; if (to === 'self' && sid) to = 'sec:' + sid; return { to: saTargetOk(to) ? to : '', multi: r.multi === true }; }
 // a value of a reference field cut to what is valid (nothing is checked against the records: a reference may legitimately point at something that is gone)
@@ -55,6 +57,7 @@ function saNative() {
     contacts: mk('contacts', 'Contacts', 'contact', 'contacts', () => S.contacts.slice(), c => c.name), // (the name only: phone numbers, e-mail addresses and the rest are not offered)
     countdowns: mk('countdowns', 'Countdowns', 'timer', 'calendar', () => S.countdowns.filter(c => !c.archived), c => c.name),
   };
+  if (typeof snAdapters === 'function') Object.assign(SA.native, snAdapters()); // 0.10.2: the other built-in sections, and the writable versions of habits, projects, contacts and countdowns (secnative.js)
   return SA.native;
 }
 
@@ -131,7 +134,7 @@ function saTargets(o = {}) {
   for (const s of S.csections) { const hidden = typeof pksHidden === 'function' && pksHidden(s); if (hidden && !o.all) continue; out.push({ target: 'sec:' + s.id, name: s.name, icon: s.icon || 'layers', kind: s.packId ? 'pack' : 'custom', page: s.id, packId: s.packId || '', hidden }); }
   return out;
 }
-const saUnavailable = () => [['Calendar events', 'they are tasks with a date: use Tasks'], ['Statistics and History', 'they only summarise what you did; they hold no records of their own'], ['Settings, backups, sync, passwords, keys', 'never offered to anything']];
+const saUnavailable = () => [['Calendar events', 'they are tasks with a date: use Tasks'], ['Statistics and History', 'they only summarise what you did; they hold no records of their own'], ['Days off and cancelled lessons in Classes', 'not offered yet'], ['Saved boards', 'they are layouts, not records'], ['Deleting a task list', 'only you decide what happens to the tasks in it'], ['Settings, backups, sync, passwords, keys', 'never offered to anything']];
 const saLabel = (target, id) => { const a = saAdapter(target), r = a && a.find(id); return r ? (a.label(r) || 'Untitled') : ''; };
 function saGet(ad, rec, keys) { const o = { id: rec.id }; for (const k of keys) { const v = ad.get(rec, k); if (v !== undefined) o[k] = v; } return o; }
 // which fields a SEARCH looks in when a person (not a pack) is searching: the title and short text-like fields

@@ -9,7 +9,7 @@
    (packperm.js) and nothing is allowed until the person says so. An update of a pack that is already installed changes its own parts in place, matched by
    their stable keys, and keeps what the person typed (packupd.js).
    The format is documented for authors in the library (JebbyCodes/OpenTick-Packs, docs/) and in summary in docs/PACKS.md.
-     { opentick: 'pack', format: 1 | 2 | 3, id, name, version, author, description, license, homepage, requires { app },
+     { opentick: 'pack', format: 1 | 2 | 3 | 4 | 5, id, name, version, author, description, license, homepage, requires { app },
        permissions: { sections: [{ id, reason, capabilities: [{ id, scope, required, reason }] }] }   (format 2: what the pack asks to be allowed; packperm.js)
        sections: [{ key, name, icon, color, title, view, checkable, sort { f, dir }, group, fields: [{ key, name, type, opts }],
                     entries: [{ key, title, vals { key: value }, notes, done }], ui { … } (format 3: packui.js),
@@ -18,7 +18,7 @@
                     group and visibleWhen; a section can have groups and templates, and the type multiselect (packfields.js)
        themes: [{ name, base, vars { '--bg': '#…' }, css, options [{ id, type, … }] }],
        format 3 also: extends [{ target, key, name, fields }], buttons [{ id, name, icon, act, … }], icons [{ key, name, style, weight, replace, add }] } */
-const PACK_FORMAT = 4, PACK_MAX_BYTES = 2 * 1024 * 1024, PACK_LIMIT = { sections: 12, fields: 24, entries: 500, themes: 6 };
+const PACK_FORMAT = 5, PACK_MAX_BYTES = 2 * 1024 * 1024, PACK_LIMIT = { sections: 12, fields: 24, entries: 500, themes: 6 };
 const pkS = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim().slice(0, n);
 const PK_TYPES = ['text', 'note', 'number', 'date', 'check', 'select', 'rating', 'url', 'tags', 'multiselect', 'calculated', 'reference'];
 const pkColor = v => (/^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(String(v || '').trim()) ? String(v).trim() : '');
@@ -117,7 +117,7 @@ function packClean(raw) {
   return { pack, warnings: warn };
 }
 // a reference field's choice as a pack file says it: 'self' (this section), 'section:<key>' (another section of the pack), 'slot:<name>' (a section the person chooses: declared in the permissions) or a built-in section
-function pkRefIn(raw) { const r = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}, to = pkS(r.to, 40); return { to: /^(self|section:[\w-]{1,24}|slot:[a-z0-9-]{1,24}|tasks|notes|habits|projects|contacts|countdowns)$/.test(to) ? to : '', multi: r.multi === true }; }
+function pkRefIn(raw) { const r = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}, to = pkS(r.to, 40); return { to: /^(self|section:[\w-]{1,24}|slot:[a-z0-9-]{1,24}|tasks|notes|habits|projects|contacts|countdowns|classes|lessons|periods|timezones|templates|lists|slots)$/.test(to) ? to : '', multi: r.multi === true }; } // (0.10.2: the sections added in format 5 too)
 function pkRefPass(pack, perms, warn) {
   const keys = new Set(pack.sections.map(s => s.key)), slots = new Set(((perms && perms.slots) || []).map(x => 'slot:' + x.id));
   for (const s of pack.sections) for (const f of s.fields) if (f.type === 'reference') {
@@ -141,10 +141,17 @@ function packSecExtras(rs, name, warn, perms, fields) {
 // the lowest format that can hold everything this pack uses: 1 for a pack that uses nothing new (it keeps working in 0.9.0), 2 otherwise
 // what a pack adds beyond sections and themes, in the words of the "added" message (each part has its own file: packext.js, qbtn.js)
 function packExtras(pack) { const e = []; if (typeof pkxInstall === 'function') e.push(...(pkxInstall(pack).extra || [])); if (typeof qbInstall === 'function') e.push(...(qbInstall(pack).extra || [])); if (typeof icoInstall === 'function') e.push(...(icoInstall(pack).extra || [])); return e.length ? { extra: e } : {}; }
-function packFormatNeeded(pack) { if (pkFormat4(pack)) return 4; if ((pack.extends && pack.extends.length) || (pack.icons && pack.icons.length) || (pack.buttons && pack.buttons.length) || pack.sections.some(x => x.ui) || (pack.themes || []).some(t => t.css || t.options)) return 3; return pack.permissions || pack.sections.some(s => (s.actions && s.actions.length) || (s.related && s.related.length) || (s.reminders && s.reminders.length) || pkfSectionAdvanced(s)) ? 2 : 1; }
+function packFormatNeeded(pack) { if (pkFormat5(pack)) return 5; if (pkFormat4(pack)) return 4; if ((pack.extends && pack.extends.length) || (pack.icons && pack.icons.length) || (pack.buttons && pack.buttons.length) || pack.sections.some(x => x.ui) || (pack.themes || []).some(t => t.css || t.options)) return 3; return pack.permissions || pack.sections.some(s => (s.actions && s.actions.length) || (s.related && s.related.length) || (s.reminders && s.reminders.length) || pkfSectionAdvanced(s)) ? 2 : 1; }
+// format 5 (0.10.2): permissions and actions across every section. Writing to any built-in section (create, change, tick off, delete), the scope "all", the sections added
+// in 0.10.2 (classes, lessons, periods, timezones, templates, lists, slots, and contacts as a target), panels that show a whole section, and the fields kind and class of a task.
+// A pack that uses none of it keeps the format it had, so every pack published before still opens in the OpenTick it was made for.
+const PK5_TARGETS = /^(classes|lessons|periods|timezones|templates|lists|slots|contacts)$/, PK5_OPS = ['create_record', 'edit_record', 'update_linked', 'delete_record'], PK5_WRITE = ['create_record', 'update_specific_fields', 'delete_records', 'complete_record', 'reopen_record'];
+const PK5_REFTO = /^(classes|lessons|periods|timezones|templates|lists|slots)$/;
+const pkFormat5 = pack => pack.sections.some(s => s.fields.some(f => f.type === 'reference' && f.ref && PK5_REFTO.test(f.ref.to)) || (s.actions || []).some(a => PK5_OPS.includes(a.op) || ((a.op === 'complete_linked' || a.op === 'reopen_linked') && a.target && a.target !== 'tasks') || PK5_TARGETS.test(a.target || '')) || (s.related || []).some(r => r.show === 'all' || PK5_TARGETS.test(r.target)))
+  || !!(pack.permissions && pack.permissions.sections.some(x => PK5_TARGETS.test(x.id) || x.capabilities.some(c => c.id === 'delete_records' || (c.scope && (c.scope.records === 'all' || (c.scope.fields || []).some(f => f === 'kind' || f === 'class'))) || (/^(habits|projects|countdowns)$/.test(x.id) && PK5_WRITE.includes(c.id)))));
 // format 4 (0.10.1): reference fields, slots, actions and panels that link to any section, and permissions on the built-in sections added in 0.10.1
 const pkFormat4 = pack => pack.sections.some(s => s.fields.some(f => f.type === 'reference') || (s.actions || []).some(a => a.op === 'link_record') || (s.related || []).some(r => /^slot:|^(habits|projects|contacts|countdowns)$/.test(r.target))) || !!(pack.permissions && ((pack.permissions.slots || []).length || pack.permissions.sections.some(x => /^slot:|^countdowns$/.test(x.id))));
-const packTok = (t, ids) => String(t).replace(/\{([\w-]{1,24})\}/g, (m, k) => (k === 'title' ? m : ids[k] ? `{${ids[k]}}` : '')); // the pack's field keys → this section's field ids
+const packTok = (t, ids) => String(t).replace(/\{([\w-]{1,24})(\.ref)?\}/g, (m, k, r) => (k === 'title' ? m : ids[k] ? `{${ids[k]}${r || ''}}` : '')); // the pack's field keys → this section's field ids
 const packMapTok = (list, ids) => list.map(a => ({ ...a, map: Object.fromEntries(Object.entries(a.map || {}).map(([k, v]) => [k, packTok(v, ids)])) }));
 // what may appear in the diagnostic log about a pack: the id of a library pack is public; a pack from a file or pasted text is named by the person, so only counts are logged
 const pkLogId = (pack, src) => src && src.kind === 'library' ? String(pack.id).slice(0, 40) : '(local pack)';

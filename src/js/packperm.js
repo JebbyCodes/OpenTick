@@ -113,7 +113,7 @@ function pkpNormCap(c) {
   if (!c || typeof c !== 'object') return null;
   const t = v => (Number.isFinite(v) && v > 0 ? Math.round(v) : 0), sc = c.scope && typeof c.scope === 'object' && !Array.isArray(c.scope) ? c.scope : {}, scope = {};
   if (Array.isArray(sc.fields)) scope.fields = pkpSort(sc.fields.filter(x => typeof x === 'string' && x.length <= 30).slice(0, 26));
-  if (sc.records === 'pack-created' || sc.records === 'pack-linked') scope.records = sc.records;
+  if (sc.records === 'pack-created' || sc.records === 'pack-linked' || sc.records === 'all') scope.records = sc.records;
   if (Array.isArray(sc.relationships)) scope.relationships = pkpSort(sc.relationships.filter(x => typeof x === 'string' && x.length <= 20).slice(0, 6));
   const rv = t(c.rv), gr = t(c.gr) && t(c.e) <= rv ? t(c.gr) : 0; // (a grant that says it saw a revocation that never happened is not a grant)
   return { rv, rk: rv ? (c.rk === 'd' ? 'd' : 'r') : '', gr, e: gr ? t(c.e) : 0, scope: gr ? scope : {}, ver: String(c.ver == null ? '' : c.ver).slice(0, 20), dev: String(c.dev == null ? '' : c.dev).slice(0, 60) };
@@ -131,7 +131,7 @@ function pkpState(c) { if (!c) return 'ask'; if (c.gr > 0 && c.e === c.rv) retur
 const pkpCap = (packId, key) => { const r = pkpRec(packId); return r ? r.caps[key] || null : null; };
 
 function pkpScopeAnd(a, b) {
-  const out = {}, rank = { 'pack-created': 1, 'pack-linked': 2 };
+  const out = {}, rank = { 'pack-created': 1, 'pack-linked': 2, all: 3 };
   for (const k of ['fields', 'relationships']) { if (a[k] || b[k]) out[k] = a[k] && b[k] ? a[k].filter(x => b[k].includes(x)) : (a[k] || b[k]).slice(); }
   if (a.records || b.records) out.records = a.records && b.records ? (rank[a.records] <= rank[b.records] ? a.records : b.records) : (a.records || b.records);
   return out;
@@ -186,6 +186,7 @@ function pkpConfirmDevice() { const d = pkpDevice(); d.confirmed = true; d.seen 
 function pkCan(packId, target, capId, ctx = {}) {
   const key = pkpKey(target, capId), no = why => ({ ok: false, missing: key, why });
   const t = pkpTarget(target); let def = t && t.caps[capId]; if (!def) return no(`OpenTick has no permission “${capId}” for ${target}.`);
+  if (typeof Vault !== 'undefined' && Vault.locked) return no('OpenTick is locked. Enter your passphrase first; nothing is read or changed while it is locked.'); // (0.10.2: belt and braces: while locked the data on screen is an empty set, but a pack never gets to try)
   const st = typeof pksState === 'function' ? pksState(packId) : '';
   if (st !== 'installed') return no(st === 'disabled' ? 'This pack is switched off.' : st === 'removed' ? 'This pack has been removed.' : 'This pack is not installed.');
   if (target === 'pack:' + packId && def.kind !== 'create' && def.kind !== 'modify' && def.kind !== 'delete') return { ok: true, scope: {} }; // a pack reading its own sections needs no permission
@@ -200,8 +201,11 @@ function pkCan(packId, target, capId, ctx = {}) {
   const sc = c.scope || {}, want = ctx.fields || (ctx.field ? [ctx.field] : []);
   if (def.fields && want.length) { const miss = want.filter(f => !(sc.fields || []).includes(f)); if (miss.length) return no(`This permission does not include the field${miss.length > 1 ? 's' : ''} ${miss.join(', ')}.`); }
   if (def.records && ctx.recordId !== undefined) {
-    const rule = def.records.includes(sc.records) ? sc.records : def.records[0], own = typeof pkpOwns === 'function' && pkpOwns(packId, real, ctx.recordId), linked = typeof pkpLinked === 'function' && pkpLinked(packId, real, ctx.recordId);
-    if (!(rule === 'pack-linked' ? own || linked : own)) return no(rule === 'pack-linked' ? 'This permission only covers records this pack made or is linked to.' : 'This permission only covers records this pack made.');
+    const rule = def.records.includes(sc.records) ? sc.records : def.records[0];
+    if (rule !== 'all') { // ('all' = any of your records: the person allowed that, and it is shown as wide wherever it is asked or granted)
+      const own = typeof pkpOwns === 'function' && pkpOwns(packId, real, ctx.recordId), linked = typeof pkpLinked === 'function' && pkpLinked(packId, real, ctx.recordId);
+      if (!(rule === 'pack-linked' ? own || linked : own)) return no(rule === 'pack-linked' ? 'This permission only covers records this pack made or is linked to.' : 'This permission only covers records this pack made. (You can allow more in Settings → Sections and packs → Permissions.)');
+    }
   }
   if (ctx.relationship && def.relationships && !(sc.relationships || def.relationships).includes(ctx.relationship)) return no('This permission does not include that kind of link.');
   return { ok: true, scope: sc };
