@@ -2,7 +2,8 @@
 
 ## 0.10.3
 
-- TODO: describe what is new in this release.
+**Fixed**
+- **Backend CI testing** - particularly with the zoom testing.
 
 ## 0.10.2
 
