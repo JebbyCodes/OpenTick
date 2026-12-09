@@ -112,7 +112,8 @@ Every [release](https://github.com/JebbyCodes/OpenTick/releases) also has the im
 
 ## What's new in 0.10.3
 
-- TODO: describe what is new in this release.
+**Fixed**
+- **Backend CI testing** - particularly with the zoom testing.
 
 Earlier releases are listed in [CHANGELOG.md](CHANGELOG.md).
 
