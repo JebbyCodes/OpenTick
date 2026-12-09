@@ -110,24 +110,9 @@ Open http://localhost:8080 (the e-ink edition is at `/eink/`, the smartwatch edi
 
 Every [release](https://github.com/JebbyCodes/OpenTick/releases) also has the image as plain downloads, so you can install without the registry: `OpenTick_<version>_docker-amd64.tar.gz` (also `arm64`, `armv7`, `i386`) loaded with `gunzip -c <file> | docker load`, and a compose file pinned to that version (`OpenTick_<version>_docker-compose.yml`).
 
-## What's new in 0.10.2
+## What's new in 0.10.3
 
-**Added**
-- **Packs can read and write every section, by explicit permission (pack format 5).** Until now a pack could change Tasks and Notes and only look at a few other sections, and Classes and Contacts were out of reach. Now every built-in section is something a pack can *ask* to use: Tasks, Notes, Habits, Projects, Contacts, Countdowns, **Classes** (your classes, lessons and lesson times), Time zones, Templates, Task lists and Weekly slots, as well as the sections a pack or you made yourself. For each one a pack asks for exactly what it needs (find, read a few fields, read in full, create, change some fields, tick off, delete) and you tick each one. Nothing is allowed by default. [`docs/PACKS.md`](docs/PACKS.md#permissions-across-every-section).
-- **A new, wider scope: "any of my records".** The change, tick-off and delete permissions used to cover only what the pack had made or was linked to. A pack can now ask for any record, but it is shown as **wide**, is **never pre-ticked** (even when the pack calls it required), asks you to confirm when you allow it, and you can narrow it again from the permission list. Deleting is a separate permission.
-- **New pack actions:** create a record in any section, change a record you pick, change everything an entry is linked to, delete a record you pick, and tick off linked habits. Each runs only when you press its button. Changing or deleting something that already exists shows what will happen and **asks first**, and the toast afterwards has **Undo**, which only puts back what is still as the button left it (it never overwrites something you or a sync changed since).
-- **Panels that show a whole section.** A pack's panel can list the first records of a section (for example your timetable), cut to the fields you allowed.
-- **Exams and homework are reachable:** a task's *kind* (exam, homework) and *class* are fields a pack can read and set.
-- **Personal details of contacts are fenced off.** A pack can be allowed to see a contact's name without anything else; the e-mail, phone, address, birthday, notes and the rest have to be named, are never the default, and are labelled "Personal details" wherever they are asked for.
-
-**Changed**
-- The permission list in Settings shows **Wide** and **Personal details** labels and lets you choose which records a permission covers (made by the pack, linked to it, or any).
-- While OpenTick is locked (encryption on, passphrase not entered), a pack is refused whatever it was allowed.
-- A change to a built-in section is all or nothing: if one value does not fit (a date that does not exist, a time zone OpenTick does not know), nothing is changed and you are told why. A new lesson never replaces another one.
-
-**Not offered, on purpose:** settings, keys and passwords, sync and backup state, Statistics and History (they only summarise), days off and cancelled lessons in Classes, saved boards, and deleting a task list (only you decide what happens to its tasks).
-
-**For pack authors** ([OpenTick-Packs 1.4.0](https://github.com/JebbyCodes/OpenTick-Packs)): format 5 adds the actions `create_record`, `edit_record`, `update_linked` and `delete_record`, the `delete_records` permission, `scope: { records: "all" }`, panels with `show: "all"`, `{field.ref}` in a map, and the new section ids. Packs that use none of it keep the format they have; every published pack opens as before. An older OpenTick leaves out what it does not know and says so.
+- TODO: describe what is new in this release.
 
 Earlier releases are listed in [CHANGELOG.md](CHANGELOG.md).
 
