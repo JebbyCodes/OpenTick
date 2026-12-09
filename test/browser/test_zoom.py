@@ -1,10 +1,11 @@
 """Interface size: persists, resets, breakpoints follow the effective width, nothing overflows, modals fit, hitboxes are where the
 controls are drawn, and pointer-driven features (timetable resize, matrix touch drag) give the right answer at the extremes."""
 from lib import *
-HITS = """(()=>{const bad=[];for(const b of document.querySelectorAll('#app [data-act], #app button, #app input, #app select')){const r=b.getBoundingClientRect();
+HITS = """(()=>{const bad=[];
+  const KEY=b=>b.tagName.toLowerCase()+'['+['data-act','data-id','data-d','data-page','data-m','data-qb','id','name'].map(a=>b.getAttribute(a)||'').join('|')+']', WHO=e=>e.tagName.toLowerCase()+(typeof e.className==='string'&&e.className?'.'+e.className.split(' ')[0]:'');for(const b of document.querySelectorAll('#app [data-act], #app button, #app input, #app select')){const r=b.getBoundingClientRect();
   if(r.width<4||r.height<4||r.bottom<0||r.top>innerHeight||r.right<0||r.left>innerWidth||getComputedStyle(b).visibility==='hidden')continue;
   const x=Math.min(innerWidth-1,Math.max(0,r.left+r.width/2)),y=Math.min(innerHeight-1,Math.max(0,r.top+r.height/2));let clipped=false;for(let a=b.parentElement;a&&a!==document.body;a=a.parentElement){const cs=getComputedStyle(a);if(cs.overflowX!=='visible'||cs.overflowY!=='visible'){const q=a.getBoundingClientRect();if(x<q.left||x>q.right||y<q.top||y>q.bottom){clipped=true;break}}}if(clipped)continue;const e=document.elementFromPoint(x,y);
-  if(e&&!(e.closest&&e.closest('#dock,#toast,.fab,#tabbar'))&&!(b===e||b.contains(e)||e.contains(b)||(e.closest&&e.closest('label')&&e.closest('label').contains(b))))bad.push(b.outerHTML.replace(/ mq-(on|drag)/g,'').slice(0,70))}return bad})()"""
+  if(e&&!(e.closest&&e.closest('#dock,#toast,.fab,#tabbar'))&&!(b===e||b.contains(e)||e.contains(b)||(e.closest&&e.closest('label')&&e.closest('label').contains(b))))bad.push(KEY(b)+' <- '+WHO(e))}return bad})()"""
 with sync_playwright() as p:
     for name, mobile, w, h in (('desktop', False, 1280, 800), ('phone', True, 390, 780), ('small phone', True, 320, 640)):
         for z in (0.8, 1.5):
@@ -16,12 +17,12 @@ with sync_playwright() as p:
             m = pg.evaluate("({z:Z.z,r:Z.r,sh:document.documentElement.scrollHeight,sw:document.documentElement.scrollWidth,eff:innerWidth/Z.z})")
             assert abs(m['z'] - z) < 1e-6 and m['sh'] <= h + 1 and m['sw'] <= w + 1, f'{name} {z}: page overflows {m}'
             for page in ('tasks', 'notes', 'calendar', 'timetable', 'gantt', 'matrix', 'habits'):
-                ref.evaluate("U.page='%s'; render()" % page); ref.wait_for_timeout(100); base = set(ref.evaluate(HITS))
+                ref.evaluate("U.page='%s'; render()" % page); ref.wait_for_timeout(100); base = {x.split(' <- ')[0] for x in ref.evaluate(HITS)}
                 pg.evaluate("U.page='%s'; render()" % page); pg.wait_for_timeout(120)
                 ref_over = ref.evaluate("document.documentElement.scrollWidth") > round(w / z) + 1  # a real window this narrow overflows too: not a zoom problem
                 assert ref_over or pg.evaluate("document.documentElement.scrollWidth") <= w + 1, f'{name} {z} {page}: sideways overflow that a real {round(w/z)}px window does not have'
                 if ref_over: print(f'  note: {page} also overflows sideways in a real {round(w/z)}px-wide window (effective width of {name} at {int(z*100)}%)')
-                bad = [x for x in pg.evaluate(HITS) if x not in base]; assert not bad, f'{name} {z} {page}: controls under other pixels, but not in a real {round(w/z)}px window: {bad[:5]}'
+                bad = [x for x in pg.evaluate(HITS) if x.split(' <- ')[0] not in base]; assert not bad, f'{name} {z} {page}: controls under other pixels, but not in a real {round(w/z)}px window: {bad[:5]}'
                 # same pane layout as the real window (main area width in layout px)
                 a1, a2 = pg.evaluate("document.querySelector('#main').getBoundingClientRect().width / Z.z"), ref.evaluate("document.querySelector('#main').getBoundingClientRect().width")
                 assert abs(a1 - a2) <= 2, f'{name} {z} {page}: main area is {a1:.0f}px layout, a real window gives {a2:.0f}'
