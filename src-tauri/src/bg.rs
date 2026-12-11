@@ -159,7 +159,7 @@ fn refresh_tray(app: &AppHandle, inner: &mut Inner) {
         }
     }
     if cur.is_none() && nxt.is_none() {
-        lines.push(if locked { "Timetable hidden while encryption is on".to_string() } else { "No lessons coming up".to_string() });
+        lines.push(if locked { "Timetable hidden while locked or encrypted (see Settings → Encryption)".to_string() } else { "No lessons coming up".to_string() });
     }
     let sig = format!("{}|{}|{}", lines.join("/"), today.len(), today.iter().map(|l| l.a as i64).sum::<i64>());
     if sig == inner.label {

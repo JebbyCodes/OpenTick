@@ -17,12 +17,38 @@ const customTheme = id => customThemes().find(c => c.id === id) || null;
 
 // remove what must never run or load from imported CSS (everything else is kept as written)
 function themeClean(css) {
-  return String(css)
-    .replace(/\/\*[\s\S]*?\*\//g, m => (/@(name|base)\b/i.test(m) ? m : '')) // drop comments, keep the two metadata ones
+  return themeDropCalls(themeUnescape(String(css)).replace(/\/\*[\s\S]*?\*\//g, m => (/@(name|base)\b/i.test(m) ? m : '')))
     .replace(/@import\b[^;]*;?/gi, '').replace(/@charset\b[^;]*;?/gi, '').replace(/@namespace\b[^;]*;?/gi, '')
     .replace(/expression\s*\(/gi, 'x(').replace(/javascript\s*:/gi, '').replace(/-moz-binding\s*:[^;}]*/gi, '').replace(/behavior\s*:[^;}]*/gi, '')
     .replace(/url\(\s*(['"]?)\s*([^)'"]*)\1\s*\)/gi, (m, q, u) => (/^(data:(?:image|font)\/|#)/i.test(u.trim()) ? m : 'none')) // only inline data and #fragments
     .replace(/<\/?style[^>]*>/gi, '');
+}
+// the other ways to ask for a picture (image-set(), cross-fade(), src(), element(), paint()): the whole call, brackets and all, becomes "none"
+function themeDropCalls(css) {
+  const re = /(?:^|[^\w-])((?:-webkit-)?image-set|cross-fade|src|element|paint)\s*\(/gi; let out = '', last = 0, m;
+  while ((m = re.exec(css))) {
+    const start = m.index + m[0].length - m[1].length - (m[0].match(/\s*\($/)[0].length), open = m.index + m[0].length;
+    let d = 1, j = open, q = ''; for (; j < css.length && d; j++) { const c = css[j]; if (q) { if (c === q) q = ''; } else if (c === '"' || c === "'") q = c; else if (c === '(') d++; else if (c === ')') d--; }
+    out += css.slice(last, start) + 'none'; last = j; re.lastIndex = j;
+  }
+  return out + css.slice(last);
+}
+// A backslash outside a string is how CSS spells a letter another way (u\72l( is url( ), which would slip past every check below. So outside strings an escape is
+// written out as the letter it stands for (and the checks then see what the browser would), and any other escape is dropped. Inside a string, as in content:"\201C",
+// an escape is only text and stays.
+function themeUnescape(css) {
+  let out = '', q = '';
+  for (let i = 0; i < css.length; i++) {
+    const c = css[i];
+    if (q) { out += c; if (c === '\\' && i + 1 < css.length) out += css[++i]; else if (c === q || c === '\n') q = ''; continue; }
+    if (c === '"' || c === "'") { q = c; out += c; continue; }
+    if (c === '/' && css[i + 1] === '*') { const e = css.indexOf('*/', i + 2), end = e < 0 ? css.length : e + 2; out += css.slice(i, end); i = end - 1; continue; } // (a comment is copied as it is)
+    if (c !== '\\') { out += c; continue; }
+    const m = /^[0-9a-fA-F]{1,6}/.exec(css.slice(i + 1, i + 7));
+    if (m) { const n = parseInt(m[0], 16), ch = n > 0 && n < 0x110000 && !(n >= 0xd800 && n < 0xe000) ? String.fromCodePoint(n) : ''; if (/[\w-]/.test(ch)) out += ch; i += m[0].length; if (/\s/.test(css[i + 1] || '')) i++; }
+    else if (/[\w-]/.test(css[i + 1] || '')) out += css[++i]; else if (i + 1 < css.length) i++; // (\g is g; an escaped symbol is dropped)
+  }
+  return out;
 }
 // split CSS into top-level pieces: { sel, body } rules and { at, body } blocks (media, supports…) whose bodies are parsed again
 function themeBlocks(css) {
@@ -37,9 +63,11 @@ function themeBlocks(css) {
   }
   return out;
 }
-// make one selector apply only while this theme is on; the root / html / [data-theme] selectors become the theme's own root
+// make one selector apply only while this theme is on; the root / html / [data-theme] selectors become the theme's own root.
+// A condition on one of the theme's own options ( html[data-opt-tone="warm"] .task ) is kept, so an option can switch whole rules.
 function themeScopeSel(sel, id) {
-  const root = `html:root[data-custom="${id}"]`, s = sel.trim().replace(/^:root\b(?:\[[^\]]*\])*|^html\b(?:\[[^\]]*\])*|^\[data-theme[^\]]*\](?:\[[^\]]*\])*/i, root);
+  const root = `html:root[data-custom="${id}"]`, opt = /\[data-opt-[a-z][a-z0-9-]*(?:=(?:"[\w-]*"|'[\w-]*'|[\w-]+))?\]/gi;
+  const s = sel.trim().replace(/^:root\b(?:\[[^\]]*\])*|^html\b(?:\[[^\]]*\])*|^\[data-theme[^\]]*\](?:\[[^\]]*\])*|^\[data-opt-[^\]]*\](?:\[[^\]]*\])*/i, m => root + (m.match(opt) || []).join(''));
   return s.startsWith(root) ? s : `${root} ${s}`;
 }
 function themeScope(css, id) {
@@ -57,18 +85,54 @@ function themeNormalise(text, fileName) {
   let meta = {};
   if (/^\s*\{/.test(t) && /"\s*:/.test(t)) { // JSON: { "name", "base", "vars": { "--bg": "#…" }, "css": "…" }
     let j; try { j = JSON.parse(t); } catch (e) { throw new Error('This looks like JSON but could not be read: ' + e.message); }
-    meta = { name: j.name, base: j.base };
+    meta = { name: j.name, base: j.base, options: themeOptClean(j.options) };
     const vars = j.vars || j.variables || j.colors || {};
     t = `:root{${Object.entries(vars).map(([k, v]) => `${String(k).startsWith('--') ? k : '--' + k}:${v};`).join('')}}\n${j.css || ''}`;
   }
   const cm = t.match(/\/\*[^*]*@name\s*:?\s*([^\n*]+)/i); if (cm) meta.name = cm[1].trim();
   const bm = t.match(/\/\*[^*]*@base\s*:?\s*([\w-]+)/i); if (bm) meta.base = bm[1].trim().toLowerCase();
+  const options = [...(meta.options || []), ...themeOptParse(t)].filter((o, i, a) => a.findIndex(x => x.id === o.id) === i).slice(0, 12);
   let css = themeClean(t);
   if (!css.includes('{') && /--[\w-]+\s*:/.test(css)) css = `:root{${css}}`;
   if (!css.trim()) throw new Error('No CSS found in that file.');
   if (!/--[\w-]+\s*:/.test(css) && !css.includes('{')) throw new Error('No theme variables found. Add colours such as --bg, --text and --acc.');
   const name = String(meta.name || (fileName || '').replace(/\.[^.]+$/, '') || 'My theme').trim().slice(0, 40) || 'My theme';
-  return { name, base: meta.base, css: css.replace(/\/\*[\s\S]*?\*\//g, '').trim() };
+  return { name, base: meta.base, css: css.replace(/\/\*[\s\S]*?\*\//g, '').trim(), options };
+}
+// Theme options (0.10): a theme can offer controls, which Settings draws and which reach the CSS as variables --opt-<id> (and as the attribute data-opt-<id> on <html>).
+// In a .css file they are written as comments, one per line, so the file stays an ordinary stylesheet:
+//   /* @option glow: range 0 100 40 | Glow strength */         --opt-glow: 40 (a number: calc() it where it is used)
+//   /* @option round: toggle on | Rounded corners */           --opt-round: 1 or 0, and data-opt-round="on" or "off"
+//   /* @option tone: choice warm,cool,neutral warm | Tone */   --opt-tone: warm, and data-opt-tone="warm"
+//   /* @option edge: color #ff8800 | Edge colour */            --opt-edge: #ff8800
+// In a pack the same thing is  options: [{ id, label, type, def, min, max, step, choices }].  At most 12 per theme.
+function themeOptClean(list) {
+  const out = [], seen = {};
+  for (const o of (Array.isArray(list) ? list : []).slice(0, 12)) {
+    if (!o || typeof o !== 'object') continue; const id = String(o.id == null ? '' : o.id).toLowerCase(), type = o.type;
+    if (!/^[a-z][a-z0-9-]{0,23}$/.test(id) || seen[id] || !['range', 'toggle', 'choice', 'color'].includes(type)) continue;
+    const label = String(o.label == null ? '' : o.label).replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40) || id;
+    if (type === 'toggle') { seen[id] = 1; out.push({ id, label, type, def: o.def === true || o.def === 'on' || o.def === 1 || o.def === '1' }); }
+    else if (type === 'color') { const d = /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(String(o.def)) ? String(o.def).toLowerCase() : '#888888'; seen[id] = 1; out.push({ id, label, type, def: d }); }
+    else if (type === 'choice') { const ch = [...new Set((Array.isArray(o.choices) ? o.choices : []).map(x => String(x).toLowerCase()).filter(x => /^[a-z0-9][\w-]{0,19}$/.test(x)))].slice(0, 12); if (ch.length < 2) continue; seen[id] = 1; out.push({ id, label, type, choices: ch, def: ch.includes(String(o.def).toLowerCase()) ? String(o.def).toLowerCase() : ch[0] }); }
+    else { const min = Number.isFinite(+o.min) ? +o.min : 0, max = Number.isFinite(+o.max) && +o.max > min ? +o.max : min + 100, step = +o.step > 0 && +o.step <= max - min ? +o.step : 1, d = Number.isFinite(+o.def) ? Math.min(max, Math.max(min, +o.def)) : min; seen[id] = 1; out.push({ id, label, type, min, max, step, def: d }); }
+  }
+  return out;
+}
+function themeOptParse(text) { // the @option comments of a .css file
+  const out = [];
+  for (const m of String(text).matchAll(/\/\*\s*@option\s+([\w-]{1,24})\s*:\s*(range|toggle|choice|color)\b([^|*]*)(?:\|([^*]*))?\*\//gi)) {
+    const type = m[2].toLowerCase(), a = m[3].trim().split(/\s+/).filter(Boolean), o = { id: m[1], type, label: (m[4] || '').trim() };
+    if (type === 'range') { o.min = a[0]; o.max = a[1]; o.def = a[2]; o.step = a[3]; } else if (type === 'choice') { o.choices = String(a[0] || '').split(','); o.def = a[1]; } else o.def = a[0];
+    out.push(o);
+  }
+  return themeOptClean(out);
+}
+const themeOptLine = o => `/* @option ${o.id}: ${o.type} ${o.type === 'range' ? [o.min, o.max, o.def, o.step].join(' ') : o.type === 'choice' ? o.choices.join(',') + ' ' + o.def : o.type === 'toggle' ? (o.def ? 'on' : 'off') : o.def} | ${o.label} */`;
+// the value in use: what the person chose (cleaned against the option) or its default
+function themeOptValue(o, v) {
+  if (o.type === 'toggle') return typeof v === 'boolean' ? v : o.def; if (o.type === 'color') return /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(String(v)) ? String(v).toLowerCase() : o.def;
+  if (o.type === 'choice') return o.choices.includes(String(v)) ? String(v) : o.def; const n = +v; return Number.isFinite(n) && v !== '' && v !== null ? Math.min(o.max, Math.max(o.min, n)) : o.def;
 }
 const themeVar = (css, v) => { const m = String(css).match(new RegExp('(?:^|[;{\\s])' + v.replace(/-/g, '\\-') + '\\s*:\\s*([^;}]+)')); return m ? m[1].trim() : ''; };
 // the base theme supplies every variable the file leaves out; "dark" / "light" pick a sensible built-in one
@@ -81,8 +145,8 @@ function themeBaseId(b, css) {
   return 'gruvbox-dark';
 }
 // add or replace a theme from file text; returns the stored record
-function themeImport(text, fileName, select = true) { // select false: only add it (a pack's themes are added, and the person picks one)
-  const t = themeNormalise(text, fileName), id = 'custom:' + themeSlug(t.name), rec = { id, name: t.name, base: themeBaseId(t.base, t.css), css: t.css, added: Date.now() };
+function themeImport(text, fileName, select = true, packId = '') { // select false: only add it (a pack's themes are added, and the person picks one)
+  const t = themeNormalise(text, fileName), id = 'custom:' + themeSlug(t.name), rec = { id, name: t.name, base: themeBaseId(t.base, t.css), css: t.css, added: Date.now(), ...(t.options.length ? { opts: t.options } : {}), ...(/^[a-z0-9-]{1,40}$/.test(packId) ? { pack: packId } : {}) };
   const list = (S.settings.customThemes = customThemes()), i = list.findIndex(c => c.id === id);
   if (i >= 0) list[i] = rec; else list.push(rec);
   if (select) S.settings.theme = id; save(); applyTheme();
@@ -103,7 +167,15 @@ function themeApplyCustom() {
   if (c) { root.dataset.theme = c.base || DEFAULT_THEME; root.dataset.custom = c.id; } else if (root.dataset) delete root.dataset.custom;
   let st = document.querySelector ? document.querySelector('#ot-custom') : null;
   if (c && !st && document.createElement && document.head) { st = document.createElement('style'); st.id = 'ot-custom'; document.head.appendChild(st); }
-  if (st) st.textContent = c ? themeScope(c.css, c.id) : '';
+  if (st) st.textContent = c ? themeScope(c.css, c.id) + themeOptCss(c) : '';
+  if (root.attributes && root.removeAttribute) for (const a of [...root.attributes]) if (/^data-opt-/.test(a.name)) root.removeAttribute(a.name); // the options of the theme that was on
+  if (c && root.setAttribute) for (const o of c.opts || []) { const v = themeOptValue(o, themeOptGet(c, o)); root.setAttribute('data-opt-' + o.id, o.type === 'toggle' ? (v ? 'on' : 'off') : String(v)); }
+}
+const themeOptGet = (c, o) => ((S.settings.themeOpts || {})[c.id] || {})[o.id];
+// the variables: --opt-<id> on the theme's root (the value a toggle has is 1 or 0, a range its number, a choice its word, a colour its #hex)
+function themeOptCss(c) {
+  const d = (c.opts || []).map(o => { const v = themeOptValue(o, themeOptGet(c, o)); return `--opt-${o.id}:${o.type === 'toggle' ? (v ? 1 : 0) : v};`; }).join('');
+  return d ? `\nhtml:root[data-custom="${c.id}"]{${d}}` : '';
 }
 // a starter file: every variable with the current theme's value, and a short guide
 function themeTemplate() {
@@ -123,6 +195,9 @@ ${THEME_VARS.map(([v, d]) => `  ${v}: ${val(v) || '#888888'}; /* ${d} */`).join(
 
 /* Example of an extra rule:
 .task { border-radius: 12px; } */
+
+/* Example of a setting the person can change (Settings → Appearance), read here as var(--opt-glow):
+   @option glow: range 0 100 40 | Glow strength   (also: toggle on | choice a,b,c a | color #ff8800) */
 `;
 }
 
@@ -134,7 +209,7 @@ function themeSettingsHtml() {
     + `<p class="hint">A theme is a CSS file that sets variables like <code>--bg</code>, <code>--text</code> and <code>--acc</code>. Use <b>Template</b> to get a starting point.</p></div>`;
 }
 const themeSectionHtml = () => `<div class="themes">${themeList().map(([k, n, b, t, a]) => `<button class="thm${S.settings.theme === k ? ' on' : ''}" data-th="${esc(k)}" style="--b:${esc(b)};--t:${esc(t)};--a:${esc(a)}" title="${esc(n)}"><i></i><span>${esc(n)}</span></button>`).join('')}</div>${themeSettingsHtml()}`;
-const themeFile = c => `/* @name: ${c.name} */\n/* @base: ${c.base || DEFAULT_THEME} */\n${c.css}\n`;
+const themeFile = c => `/* @name: ${c.name} */\n/* @base: ${c.base || DEFAULT_THEME} */\n${(c.opts || []).map(themeOptLine).join('\n')}${c.opts && c.opts.length ? '\n' : ''}${c.css}\n`;
 function themePasteDialog(done) {
   openModal(`<h3>Paste a theme</h3><p class="hint">CSS with variables such as <code>:root{--bg:#101820;--text:#e8eef5;--acc:#4cc9f0}</code>. Optional first line: <code>/* @name: Ocean */</code></p><textarea id="th-css" class="th-ta" spellcheck="false" placeholder=":root {\n  --bg: #101820;\n  --text: #e8eef5;\n  --acc: #4cc9f0;\n}"></textarea><div class="mact"><button data-m="no">Cancel</button><button class="pri" data-m="ok">Add theme</button></div>`, m => {
     const ta = $('#th-css', m); ta.focus();

@@ -1,0 +1,36 @@
+# The Homebrew Cask for OpenTick, as a TEMPLATE. Nothing here is a real release: the Publish / Homebrew workflow downloads the .dmg that a
+# release really contains, works out its SHA-256, and runs `node scripts/release/homebrew-cask.mjs` to fill in {{version}} and {{sha256}}.
+# The result is proposed as a pull request on JebbyCodes/homebrew-tap (Casks/opentick.rb). A checksum is never typed by hand.
+cask "opentick" do
+  version "{{version}}"
+  sha256 "{{sha256}}"
+
+  url "https://github.com/JebbyCodes/OpenTick/releases/download/v#{version}/OpenTick_#{version}_universal.dmg"
+  name "OpenTick"
+  desc "Task manager, notes, calendar and habits that work offline, without an account"
+  homepage "https://github.com/JebbyCodes/OpenTick"
+
+  livecheck do
+    url :url
+    strategy :github_latest
+  end
+
+  app "OpenTick.app"
+
+  zap trash: [
+    "~/Library/Application Support/com.opentick.app",
+    "~/Library/Caches/com.opentick.app",
+    "~/Library/HTTPStorages/com.opentick.app",
+    "~/Library/Preferences/com.opentick.app.plist",
+    "~/Library/Saved Application State/com.opentick.app.savedState",
+    "~/Library/WebKit/com.opentick.app",
+  ]
+
+  caveats <<~EOS
+    OpenTick is not always signed and notarised by Apple. If macOS says it cannot verify OpenTick the first time:
+      - macOS 15 (Sequoia) or later: open OpenTick once, then System Settings > Privacy & Security, scroll to the Security section and press "Open Anyway".
+      - macOS 14 or earlier: Control-click (right-click) OpenTick in Applications and choose Open.
+    Only do this for a download you trust: this cask checks the file against the SHA-256 of the release it was made from.
+    Your data stays on your device. Uninstalling with --zap also deletes it (export a backup first).
+  EOS
+end

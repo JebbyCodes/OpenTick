@@ -24,19 +24,21 @@ async function filesWipe() {
     if (typeof FILE_URL !== 'undefined') { for (const u of FILE_URL.values()) { try { URL.revokeObjectURL(u); } catch (e) { /* ignore */ } } FILE_URL.clear(); }
   } catch (e) { /* storage is optional */ }
 }
-const EMPTY_DATA = () => ({ v: 1, tasks: [], lists: [], habits: [], tags: [], slots: [], notes: [], projects: [], school: [], pomo: [], templates: [], countdowns: [], zones: [], boards: [], contacts: [], csections: [], centries: [] });
+const EMPTY_DATA = () => ({ v: 1, pomo: [], ...Object.fromEntries(COLL.map(c => [c, []])) });
 // Delete everything: tasks, lists, projects, notes, habits, timetable, tags, focus log and history. Sync sees it as a deliberate deletion.
 //   o.settings  also reset the settings (theme, layout, sounds)       o.files  also delete the attachments' bytes (default yes)
 // Resolves to the key of the restore point (or '' when none could be written).
 async function wipeAll(o = {}) {
   let key = ''; try { key = (await snapSave(true, 'before-delete')) || ''; } catch (e) { key = ''; }
+  if (typeof lacctForget === 'function') lacctForget(); // this device is unlinked from the library account too
   const d = EMPTY_DATA(); if (!o.settings) d.settings = S.settings;
-  S.history = [];
-  replaceAll(d);
+  S.history = []; S.activity = actNew(); // the log and the Statistics tally go with the data
+  replaceAll(d, { wipeActs: true });
   if (o.files !== false) await filesWipe();
   if (o.settings && typeof csoundWipe === 'function') await csoundWipe(); // the settings go back to their defaults, and so does the sound
   S.fired = {}; histNote('delete', 'Everything was deleted'); save(); flush();
   U.nav = 'today'; U.page = 'tasks'; U.sel = null; U.noteSel = null; U.q = ''; U.tagSel = []; U.bsel = null;
+  if (typeof nsClear === 'function') nsClear(); // where the person was in their notes goes with the notes
   if (typeof applyTheme === 'function') applyTheme();
   return key;
 }
@@ -87,9 +89,9 @@ async function backupParse(txt) {
   }
   return d;
 }
-async function importData() {
+async function importData(given) { // given: the text of a backup that was already read (restoring one from the backup folder); otherwise the person picks a file
   try {
-    const txt = await pickText(); if (!txt) return;
+    const txt = typeof given === 'string' ? given : await pickText(); if (!txt) return;
     const d = await backupParse(txt); if (d === null) return;
     if (d) delete d._app;
     if (!d || !Array.isArray(d.tasks) || !Array.isArray(d.lists)) throw new Error('not an OpenTick backup');

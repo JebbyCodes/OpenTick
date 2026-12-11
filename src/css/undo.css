@@ -1,0 +1,8 @@
+/* undo / redo buttons (undo.js). They sit with the other editor buttons and take their look from them (.fmt). */
+.ud{display:inline-flex;align-items:center;gap:2px;flex:none}
+.ud[hidden],.ud .fmt[hidden]{display:none}
+.ud .fmt:disabled{opacity:.35}
+/* a note's header has room for them with a mouse; a finger finds them in the tool row (the header is crowded there) */
+.ne-tool .ud-t{display:none;margin-right:6px;padding-right:6px;border-right:1px solid var(--line)}
+@media(pointer:coarse){.ne-tool .ud-t{display:inline-flex}.ne-head .ud-h,.xhead .ud-h{display:none}}
+.ud-n{margin-right:4px;padding-right:4px;border-right:1px solid var(--line)}

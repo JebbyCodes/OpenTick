@@ -43,18 +43,18 @@ Pushing the tag is all it takes. The **Release** workflow works in six stages:
 | 2 | **tests** | The CI workflow (unit tests, pack library check, browser tests, Rust check). It runs *while* the builds run to save time, but step 4 refuses to make a release unless it passed. |
 | 3 | **build** | Desktop, Android, web, Docker, iOS and the smartwatch packages run side by side; Snap and the MSIX bundle wrap the desktop builds. |
 | 4 | **release** | **One** GitHub Release containing every file, `SHA256SUMS.txt`, signed build attestations, a description that starts with *what's new* and has a downloads table, and GitHub's own *What's Changed* list underneath. |
-| 5 | **publish** | Only after the release exists, each on its own: Docker registry, Snap Store, Microsoft Store, Chocolatey, Scoop, Winget. A missing secret makes a publisher skip itself with a warning. |
+| 5 | **publish** | Only after the release exists, each on its own: Docker registry, Snap Store, Microsoft Store, Chocolatey, Scoop, Homebrew, Winget. A missing secret makes a publisher skip itself with a warning. |
 | 6 | **summary** | Always runs, even after a failure. A table at the top of the run page: every stage, its result, and whether it was required or optional. Start reading there. |
 
 Required: desktop, Android, web, Docker, Snap, the MSIX bundle and the tests. Optional (the release is still made if they fail or are skipped): iOS, the smartwatch packages and every publisher.
 
 **Dry run:** Actions → Release → Run workflow, leave "publish" off. Everything is built and tested, nothing is released or pushed, and the files stay in the run's artifacts.
 
-**Pre-releases:** a tag with a dash (`v0.6.0-beta.1`) makes a GitHub pre-release. It goes to the Snap Store `beta` channel, gets only its own Docker tag (never `latest`), and is not sent to the Microsoft Store, Chocolatey, Scoop or Winget.
+**Pre-releases:** a tag with a dash (`v0.6.0-beta.1`) makes a GitHub pre-release. It goes to the Snap Store `beta` channel, gets only its own Docker tag (never `latest`), and is not sent to the Microsoft Store, Chocolatey, Scoop, Homebrew or Winget.
 
 ## The workflows
 
-Seventeen files in `.github/workflows/`, grouped by the first word of their name. Everything starts from `ci.yml`, `release.yml`, `prepare-release.yml` or `deploy-pages.yml`;
+Nineteen files in `.github/workflows/`, grouped by the first word of their name. Everything starts from `ci.yml`, `release.yml`, `prepare-release.yml`, `deploy-pages.yml` or `update-screenshots.yml`;
 the `build-*` and `publish-*` files are building blocks that Release calls (each can also be run by hand to try one piece or retry a failed one).
 
 | File | What it does | Runs on |
@@ -74,14 +74,16 @@ the `build-*` and `publish-*` files are building blocks that Release calls (each
 | `publish-microsoft-store.yml` | submits the `.msixupload` to the Microsoft Store | called by Release (stable only) |
 | `publish-chocolatey.yml` | builds the Chocolatey package, attaches it to the release, pushes it | called by Release (stable only) |
 | `publish-scoop.yml` | opens a pull request on the Scoop bucket | called by Release (stable only) |
+| `publish-homebrew.yml` | downloads the real macOS `.dmg`, hashes it, checks the hash against `SHA256SUMS.txt` and opens a pull request on the Homebrew tap ([HOMEBREW.md](HOMEBREW.md)) | called by Release (stable only) |
 | `publish-winget.yml` | opens a pull request on `microsoft/winget-pkgs` (off until configured) | called by Release (stable only) |
-| `deploy-pages.yml` | website (and `/eink/`, `/watch/`, the privacy policy and the `/marketplace/` pack library) on GitHub Pages | pushes to `main` |
+| `deploy-pages.yml` | website (and `/eink/`, `/watch/` and the privacy policy) on GitHub Pages | pushes to `main` |
+| `update-screenshots.yml` | photographs the **released** web zip (verified against `SHA256SUMS.txt` and its attestation) with invented data and opens a pull request with new README pictures. Fails rather than falling back to the source; does nothing when the pictures already show that release. See [SCREENSHOTS.md](SCREENSHOTS.md). **Optional**: a failure never stops a release | called by Release (stable only), a published release, every Monday, or by hand |
 
 Besides the workflows: `.github/release.yml` (the release-notes categories, see below), `.github/dependabot.yml` (daily pull requests for npm, Cargo and GitHub Actions version updates) and the two local actions in `.github/actions/`.
 The helper scripts the workflows call live in `scripts/release/` (`bump-version`, `collect-assets`, `release-notes`, `run-summary`), `scripts/ci/lint-workflows.py` and `scripts/packs/validate-packs.mjs`; `test/release.mjs` keeps all of them honest.
 
 Every `publish-*` workflow skips itself with a warning when its secret is missing, and can be re-run by hand: Actions → the workflow → Run workflow → tag.
-Releases made with the built-in `GITHUB_TOKEN` do not send a `release` event, which is why the publishers are *called* by Release instead of waiting for one.
+Releases made with the built-in `GITHUB_TOKEN` do not send a `release` event, which is why the publishers are *called* by Release instead of waiting for one. (`update-screenshots.yml` is called the same way, and also listens for the event, which only a release made by hand or with a personal token sends.)
 Required files missing from a release fail it; optional ones (32-bit, ARM, x86 phones, iOS, 32-bit Docker images, the Wear OS and Tizen packages) show as warnings.
 
 ## Release notes
@@ -110,18 +112,18 @@ The groups come from **pull request labels**. A pull request lands in the first 
 
 Pull requests labelled `skip-changelog`, `duplicate`, `invalid`, `wontfix` or `question`, and anything by `github-actions`, are left out.
 
+> **0.10.1:** some things cannot be tested without a real device, account or server (a widget window on each desktop, the tray, `opentick://` links, the log file, live cloud sign-ins, the deployed library service, the device key in each webview, Homebrew). They are listed with how to check each in [RELEASE-CHECKS-0.10.1.md](RELEASE-CHECKS-0.10.1.md).
+
 ## What CI checks
 
 `ci.yml` runs three independent jobs on every pull request and every push to `main`, and again as the first gate of every release:
 
 1. **Tests and checks:** every file carries the same version (`npm run version:check`), the workflow files are consistent (`python scripts/ci/lint-workflows.py`),
-   the pack library is valid (`npm run packs:check`), the unit and regression tests (`npm test`), and the web app builds.
+   the unit and regression tests (`npm test`), and the web app builds.
 2. **Browser tests:** the built app in headless Chromium (`npm run test:browser`).
 3. **Rust check:** `cargo check --locked`, so a stale `Cargo.lock` is an error.
 
-**The pack library** (`marketplace/`) holds the sample section packs and themes, and is published read-only at `/marketplace/` on the website. `npm run packs:check` opens every file
-the way the app opens a pack someone gives it, and fails if the app would drop or change anything (a wrong licence, a version that is not `1.2.3`, a field of an unknown type,
-a theme colour that is not allowed, a file missing from `index.json`, …). Anyone adding a pack runs it first; [PACKS.md](PACKS.md) has the rules.
+**The pack library** lives in its own repository, [OpenTick-Packs](https://github.com/JebbyCodes/OpenTick-Packs): packs are sent there as pull requests, checked by robots (the format, and a performance and error run in a real OpenTick built from this repository's `main`), reviewed, and published as a website and an index the app reads. Nothing in this repository needs to change when a pack is added. What does matter here: the pack format (`src/js/packs.js`, [PACKS.md](PACKS.md)) and the index format (`src/js/packlib.js`). Change either and the library's checks (they import this repository's test harness) show whether the library still works.
 
 ## Secrets and variables
 
@@ -135,6 +137,7 @@ Add under Settings → Secrets and variables → Actions. Nothing is ever commit
 | variable `MS_STORE_APP_ID` | Microsoft Store | the app's **Store ID** (`9P…`, Product identity). Defaults to `9PDNNTK8TZ39` |
 | `CHOCOLATEY_API_KEY` | Chocolatey | from your chocolatey.org account |
 | `OPENTICK_SCOOP_TOKEN` | Scoop | can open pull requests on `JebbyCodes/OpenTick-Scoop` |
+| `OPENTICK_HOMEBREW_TOKEN` | Homebrew | can open pull requests on `JebbyCodes/homebrew-tap` |
 | `WINGET_TOKEN` + variable `WINGET_IDENTIFIER` | Winget (optional) | the package must already exist in microsoft/winget-pkgs; `public_repo` token from an account with a fork |
 | `IOS_CERTIFICATE`, `IOS_CERTIFICATE_PASSWORD`, `IOS_MOBILE_PROVISION`, `APPLE_DEVELOPMENT_TEAM` | iOS `.ipa` (optional) | base64 `.p12` and `.mobileprovision`; see [Tauri's iOS signing guide](https://v2.tauri.app/distribute/sign/ios/) |
 | `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` | macOS signing and notarisation (optional) | without them the `.dmg` is unsigned |
@@ -202,7 +205,6 @@ Start with the **Summary** job at the bottom of the run: it names the stage that
 | *Prepare release* pushed a branch but opened no pull request | Tick Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests", or open it from the link in the run summary. |
 | No CI checks on the release pull request | A pull request opened with the built-in token does not start CI by itself. *Prepare release* starts CI on the branch; if that failed, start it by hand (Actions → CI → Run workflow → the branch). |
 | *Prepare release* says the branch or tag exists | A release for that version was already prepared or made. Merge or delete `release/vX.Y.Z`, or pick the next version. |
-| `npm run packs:check` fails | The message names the pack and the rule it broke. [PACKS.md](PACKS.md) explains each rule; `npm test` runs the same check. |
 | Docker image cannot be pulled by others | The package is still private: Packages → `opentick` → Package settings → Change visibility → Public (first release only). |
 
 ## Removed workflows and what is not built
@@ -216,5 +218,5 @@ Deliberately not built:
 
 - **32-bit Linux:** Tauri 2's web view (WebKitGTK 4.1) has no supported 32-bit Linux build. Use the Docker image (it has 32-bit x86 and ARMv7 variants) or the web app.
 - **Windows 7/8, macOS older than 10.15:** not supported by the web views Tauri 2 uses.
-- **Flatpak, Homebrew cask, AUR:** possible later; they need their own repositories or manifests.
+- **Flatpak, AUR:** possible later; they need their own repositories or manifests.
 - **Unsigned iOS:** Tauri cannot produce an installable unsigned `.ipa`; without Apple credentials the iOS job is skipped.

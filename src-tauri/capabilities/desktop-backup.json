@@ -1,0 +1,18 @@
+{
+  "identifier": "desktop-backup",
+  "description": "Automatic backups to a folder (desktop only): listing, renaming and pruning the backup files. Main window only; the mini widgets never touch files.",
+  "windows": [
+    "main"
+  ],
+  "platforms": [
+    "linux",
+    "windows",
+    "macOS"
+  ],
+  "permissions": [
+    "fs:allow-read-dir",
+    "fs:allow-remove",
+    "fs:allow-rename",
+    "fs:allow-exists"
+  ]
+}

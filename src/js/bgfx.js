@@ -15,7 +15,6 @@ const BG_SHAPES = [['blobs', 'Organic blobs', 'Soft, irregular forms'], ['circle
 const BG_DEF = { on: true, animate: true, style: 'accent', shape: 'blobs', intensity: 60, speed: 100 };
 let BG_AMAX = 0.12;
 const BG_FIVE = '<i></i><i></i><i></i><i></i><i></i>';
-const bgCfg = () => { const b = (S.settings && S.settings.bg) || {}; return { ...BG_DEF, ...b }; };
 const bgNorm = b => { // defensive: settings may come from an older version or a hand-edited backup
   const o = { ...BG_DEF, ...(b || {}) }; o.on = !!o.on; o.animate = o.animate !== false;
   o.style = BG_STYLES.some(s => s[0] === o.style) ? o.style : BG_DEF.style; o.shape = BG_SHAPES.some(s => s[0] === o.shape) ? o.shape : BG_DEF.shape;

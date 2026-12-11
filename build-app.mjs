@@ -8,7 +8,9 @@ import { readFileSync, writeFileSync, mkdirSync, copyFileSync, existsSync, statS
 import { join, dirname, extname, resolve, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root = dirname(fileURLToPath(import.meta.url)), src = join(root, 'src'), DIST = join(root, 'dist');
-export const JS_ORDER = ['vault', 'core', 'sfx', 'md', 'files', 'csound', 'views', 'icons', 'home', 'notes', 'templates', 'blocks', 'bed', 'banner', 'batch', 'zoom', 'bgfx', 'help', 'licenses.gen', 'privacy.gen', 'about', 'mxdrag', 'habitmap', 'sync', 'update', 'import', 'gantt', 'school', 'contacts', 'holiday', 'remind', 'recur', 'forms', 'countdown', 'zones', 'kanban', 'bridge', 'ui', 'search', 'keys', 'pins', 'ctxmenu', 'tips', 'prefs', 'eink', 'marquee', 'themes', 'xsections', 'packs', 'data', 'widget', 'watch', 'bg', 'vaultui', 'main'];
+export const JS_ORDER = ['vault', 'applog', 'core', 'sfx', 'md', 'files', 'csound', 'views', 'icons', 'home', 'notes', 'taskref', 'taglinks', 'templates', 'blocks', 'bed', 'banner', 'batch', 'batch2', 'textadd', 'print', 'zoom', 'bgfx', 'help', 'licenses.gen', 'privacy.gen', 'about', 'mxdrag', 'habitmap', 'sync', 'backup', 'cloudbk', 'update', 'import', 'gantt', 'school', 'contacts', 'holiday', 'remind', 'recur', 'forms', 'countdown', 'zones', 'kanban', 'bridge', 'ui', 'search', 'keys', 'shortcuts', 'pins', 'ctxmenu', 'tips', 'prefs', 'eink', 'marquee', 'themes', 'looks', 'formula', 'xfields', 'xfform', 'xfedit', 'xsections', 'secaccess', 'secnative', 'secref', 'packui', 'packs', 'packfields', 'packlib', 'packbundle', 'packstats', 'packperm', 'packapi', 'packrem', 'packstate', 'packext', 'icopack', 'packupd', 'packpermui', 'liblink', 'libaccount', 'stats', 'data', 'widget', 'watch', 'bg', 'undo', 'qbtn', 'vaultui', 'main'];
+// extra style sheets (src/css/<name>.css), appended after src/styles.css in this order: one small file per feature
+export const CSS_EXTRA = ['packui', 'looks', 'undo', 'qbtn', 'secref'];
 const INLINE_MAX = 200 * 1024; // logos up to this size are embedded in index.html, so the single file still stands alone
 
 export const readVersion = () => JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
@@ -34,9 +36,11 @@ export function build(opt = {}) {
   if (logo.placeholder) console.warn('! src/logo.png not found: using the src/icon.svg placeholder. Add your logo as src/logo.png and rebuild.');
   else if (logo.size && logo.size.w !== logo.size.h) console.warn(`! logo.png is ${logo.size.w}x${logo.size.h}; a square image looks best as an app icon.`);
   const js = JS_ORDER.map(n => readFileSync(join(src, 'js', n + '.js'), 'utf8')).join('\n');
-  const css = readFileSync(join(src, 'styles.css'), 'utf8');
+  const css = [readFileSync(join(src, 'styles.css'), 'utf8'), ...CSS_EXTRA.map(n => readFileSync(join(src, 'css', n + '.css'), 'utf8'))].join('\n');
   const logoHref = logo.buf.length <= INLINE_MAX ? `data:${logo.mime};base64,${logo.buf.toString('base64')}` : logo.file;
-  const meta = JSON.stringify({ version, built, logo: logoHref, logoFile: logo.file, ...(eink ? { eink: true } : {}), ...(watch ? { watch: true } : {}) });
+  // OAuth client IDs for the cloud backups are public names, not secrets; they come from the environment of whoever builds (docs/CLOUD-BACKUPS.md). None is stored in the source.
+  const oauth = Object.fromEntries([['gdrive', 'OPENTICK_OAUTH_GDRIVE'], ['onedrive', 'OPENTICK_OAUTH_ONEDRIVE'], ['dropbox', 'OPENTICK_OAUTH_DROPBOX']].map(([k, e]) => [k, process.env[e] || '']).filter(([, v]) => /^[\w.~:@/-]{6,200}$/.test(v)));
+  const meta = JSON.stringify({ version, built, logo: logoHref, logoFile: logo.file, ...(eink ? { eink: true } : {}), ...(watch ? { watch: true } : {}), ...(Object.keys(oauth).length ? { oauth } : {}) });
   const html = readFileSync(join(src, 'index.html'), 'utf8')
     .replace('/*__CSS__*/', () => css).replace('/*__JS__*/', () => js)
     .replace('/*__META__*/null', () => meta).replace(/%%LOGO%%/g, () => logoHref).replace(/%%VERSION%%/g, () => version);

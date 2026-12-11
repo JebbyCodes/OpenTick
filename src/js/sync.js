@@ -5,8 +5,9 @@
    A provider is { label, read(cfg, rev), write(cfg, text, rev, isNew) }, so adding S3, Dropbox etc. means adding one object.
      read  → { status: 'ok'|'nochange'|'missing', text?, rev? }
      write → { rev } or { conflict: true }
-   Device-local and never synced: settings, view preferences, reminder history, and the credentials below. */
-const SYNC_KEY = 'opentick.sync.v1', SYNC_FILE = 'opentick.json', SYNC_V = 7; // 7: adds contacts, custom sections and their entries (and task.contactIds, note.contactIds, teacher.contactId); 6: adds countdowns, saved time zones and boards (and task.kb, task.tz); 5: adds templates, repeat end dates and exceptions; 2: adds tag colours + timetable slots; 3: adds notes; 4: encrypted files + classes in the planner (older apps refuse the file instead of silently dropping or exposing anything)
+   Device-local and never synced: the device's own settings (layout, services, bridge, update checks, e-ink and watch layouts, sounds, view state: PREF_SYNC in core.js is the allow-list
+   of the preferences that DO sync), the History list, which reminders have fired here, and the credentials below. */
+const SYNC_KEY = 'opentick.sync.v1', SYNC_FILE = 'opentick.json', SYNC_V = 9; // the newest schema this app reads. What it WRITES is syncSchemaFor(snapshot): 9 only when the data holds something a 0.10.0 app would lose or flatten (reference fields, slot bindings, links to custom sections), otherwise 8 — so an older app on the same account keeps working until the person actually uses the new things, and refuses (instead of damaging anything) afterwards. 9: adds record references and pack slots; 8: adds installed packs, pack permissions, pack activity, pack reminders and keyboard shortcuts; 7: adds contacts, custom sections and their entries (and task.contactIds, note.contactIds, teacher.contactId); 6: adds countdowns, saved time zones and boards (and task.kb, task.tz); 5: adds templates, repeat end dates and exceptions; 2: adds tag colours + timetable slots; 3: adds notes; 4: encrypted files + classes in the planner (older apps refuse the file instead of silently dropping or exposing anything)
 const syncErr = msg => Object.assign(new Error(msg), { sync: true });
 
 /* ---------- config (kept out of S so credentials never end up in backups or on the server) ---------- */
@@ -43,6 +44,7 @@ function saveSyncCfg() {
     if (vaultLocalOn()) { localStorage.setItem(SYNC_KEY, JSON.stringify({ ...c, webdav: { ...c.webdav, pass: '' }, git: { ...c.git, token: '' }, s3: { ...c.s3, secret: '' } })); if (SYNC_SEC_OK) syncSecretsStore(); }
     else if (SYNC_SEC_OK) { localStorage.setItem(SYNC_KEY, JSON.stringify(c)); localStorage.removeItem(SYNC_SEC); }
   } catch (e) { /* ignore */ }
+  if (typeof cloudSave === 'function') cloudSave(); // the cloud-backup sign-ins (cloudbk.js) are stored the same way, so they follow every change of the encryption setting
 }
 
 /* ---------- transport: Tauri's HTTP plugin (no CORS) on desktop/mobile, plain fetch on the web ---------- */
@@ -245,7 +247,7 @@ async function snapSave(force, tag) {
   try {
     flush(); const key = 'snap:' + todayStr() + (tag ? '~' + tag + '-' + Date.now().toString(36) : ''), fp = fingerprint(snapshot()), cur = tag ? null : await snapUnpack(await idb('readonly', s => s.get(key)));
     if (cur && cur.fp === fp && !force) return false;
-    const rec = await snapPack(Date.now(), tag, S.tasks.filter(t => !t.deleted).length, fp, JSON.stringify({ ...S, history: [] }));
+    const rec = await snapPack(Date.now(), tag, S.tasks.filter(t => !t.deleted).length, fp, JSON.stringify({ ...S, history: [], activity: undefined }));
     await idb('readwrite', s => s.put(rec, key));
     const keys = await snapKeys(); for (const k of keys.slice(0, Math.max(0, keys.length - SNAP_KEEP))) await idb('readwrite', s => s.delete(k));
     return key;
@@ -267,7 +269,7 @@ async function snapRestore(key) {
 // the downloaded copy is a normal backup file: sealed (and openable with the passphrase anywhere) when Backups encryption is on
 async function snapDownload(key) {
   const v = await snapUnpack(await idb('readonly', s => s.get(key)), true); if (!v) return;
-  const sealed = snapSealOn(), text = sealed ? await vFile(v.data, 'backup', SYNC_V) : v.data;
+  const sealed = snapSealOn(), text = sealed ? await vFile(v.data, 'backup', syncSchemaFor(JSON.parse(v.data))) : v.data;
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = `opentick-backup-${key.slice(5).replace(/[^\w-]+/g, '-')}${sealed ? '-encrypted' : ''}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
@@ -275,15 +277,25 @@ async function snapDownload(key) {
 const Sync = { cfg: loadSyncCfg(), state: 'off', msg: '', busy: false, queued: false, timer: 0, get on() { return !!(this.cfg.provider && PROVIDERS[this.cfg.provider]); } };
 const ago = ts => { const m = Math.round((Date.now() - ts) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : new Date(ts).toLocaleDateString(); };
 
+// the schema a snapshot needs. 8 is what OpenTick 0.10.0 reads and writes; it would turn a reference field into plain text and drop slot bindings, then sync that damage to every device,
+// so data that uses them is written as 9, which older versions refuse to read ("update this app") rather than rewrite.
+function syncSchemaFor(snap) {
+  const secs = (snap && snap.csections) || [], packs = (snap && snap.packs) || [];
+  if (secs.some(s => (s.fields || []).some(f => f && f.type === 'reference'))) return 9;
+  if (packs.some(r => r && ((r.slots && Object.keys(r.slots).length) || (r.perms && (r.perms.slots || []).length)))) return 9;
+  if (((snap && snap.pkperms) || []).some(r => r && r.caps && Object.keys(r.caps).some(k => k.startsWith('slot:')))) return 9;
+  if (((snap && snap.centries) || []).some(e => e && (e.links || []).some(l => l && l.t !== 'tasks' && l.t !== 'notes'))) return 9;
+  return 8;
+}
 function buildPayload() {
-  const snap = snapshot();
-  return { snap, fp: fingerprint(snap), text: JSON.stringify({ app: 'opentick', schema: SYNC_V, device: Sync.cfg.device, at: Date.now(), ...snap }) };
+  const snap = snapshot(), schema = syncSchemaFor(snap);
+  return { snap, fp: fingerprint(snap), schema, text: JSON.stringify({ app: 'opentick', schema, device: Sync.cfg.device, at: Date.now(), ...snap }) };
 }
 function parsePayload(text) {
   let d; try { d = JSON.parse(text); } catch (e) { throw syncErr('The remote file is not valid JSON — leaving it alone'); }
   if (!d || d.app !== 'opentick' || !Array.isArray(d.tasks) || !Array.isArray(d.lists)) throw syncErr('The remote file is not an OpenTick sync file — refusing to overwrite it');
   if ((d.schema || 1) > SYNC_V) throw syncErr('The remote data was written by a newer OpenTick — please update this app');
-  d.habits = d.habits || []; d.tags = d.tags || []; d.slots = d.slots || []; d.notes = d.notes || []; d.projects = d.projects || []; d.school = d.school || []; d.pomo = d.pomo || []; d.templates = d.templates || []; d.countdowns = d.countdowns || []; d.zones = d.zones || []; d.boards = d.boards || []; d.contacts = d.contacts || []; d.csections = d.csections || []; d.centries = d.centries || []; d.tomb = d.tomb || {};
+  d.pomo = d.pomo || []; d.tomb = d.tomb || {}; for (const c of COLL) d[c] = d[c] || [];
   return d;
 }
 /* ---------- encrypted sync ----------
@@ -326,7 +338,7 @@ async function syncKeyFor(d, manual) {
 // what is uploaded
 const syncSealOn = () => vaultScope('sync');
 const syncSealTag = () => (vaultScope('sync') && Vault.cfg ? 'e' + Vault.cfg.id + ':' + (Vault.cfg.hv || 1) : 'p');
-async function sealPayload(out) { return syncSealOn() ? vFile(out.text, 'sync', SYNC_V) : out.text; }
+async function sealPayload(out) { return syncSealOn() ? vFile(out.text, 'sync', out.schema || syncSchemaFor(out.snap)) : out.text; }
 /* ---------- the safety copy made just before another device's changes are applied (Settings → Undo last merge) ---------- */
 const PREMERGE = KEY + '.premerge';
 function premergeSave() {
@@ -352,8 +364,9 @@ async function syncNow(manual) {
   if (Sync.busy) { Sync.queued = true; return; }
   clearTimeout(Sync.timer);
   Sync.busy = true; setSync('busy');
-  const c = Sync.cfg, P = PROVIDERS[c.provider], pc = c[c.provider];
+  const c = Sync.cfg, P = PROVIDERS[c.provider], pc = c[c.provider], t0 = Date.now();
   let changed = false;
+  logD('sync', 'sync started', { provider: c.provider, manual: !!manual, encrypted: !!vaultScope('sync') });
   try {
     // sealed sync needs the key before anything is read or written; nothing is ever uploaded readable by mistake
     if (vaultScope('sync') && !Vault.key && !(await vaultEnsureKey(!!manual))) throw syncErr('Locked: enter your passphrase to sync');
@@ -365,23 +378,25 @@ async function syncNow(manual) {
       let pushRev = c.rev;
       if (r.status === 'ok') {
         const rm = await openRemote(r.text, manual), remote = parsePayload(rm.text), local = snapshot(), merged = mergeData(local, remote);
-        if (fingerprint(merged) !== fingerprint(local)) { premergeSave(); applyMerged(merged); changed = true; }
+        if (fingerprint(merged) !== fingerprint(local)) { premergeSave(); applyMerged(merged); changed = true; logI('sync', 'received changes from another device', { attempt: n + 1, remoteEncrypted: !!rm.enc }); }
         const sameForm = rm.enc ? vaultScope('sync') && Vault.cfg && (rm.header.hv || 1) === (Vault.cfg.hv || 1) : !vaultScope('sync');
         if (fingerprint(merged) === fingerprint(remote) && sameForm) { c.rev = r.rev; c.fp = fingerprint(merged); c.seal = syncSealTag(); break; } // already identical, nothing to upload
         pushRev = r.rev;
       } else if (r.status === 'nochange' && c.fp === fingerprint(snapshot()) && (c.seal || 'p') === syncSealTag()) break; // nobody changed anything
       const out = buildPayload();
       const w = await P.write(pc, await sealPayload(out), pushRev, r.status === 'missing');
-      if (w.conflict) continue; // someone else wrote first: loop re-reads and re-merges
+      if (w.conflict) { logD('sync', 'someone else wrote first: reading and merging again', { attempt: n + 1 }); continue; } // loop re-reads and re-merges
       c.rev = w.rev || null; c.fp = out.fp; c.seal = syncSealTag(); c.encSeen = vaultScope('sync'); if (!vaultScope('sync')) c.downgrade = false; break;
     }
     c.last = Date.now(); saveSyncCfg(); setSync('ok');
+    logI('sync', 'sync finished', { provider: c.provider, changed, ms: Date.now() - t0 });
     if (changed) afterRemote();
     if (manual) toast(changed ? 'Synced — received changes from another device' : 'Synced');
   } catch (e) {
     const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
     const msg = e && e.sync ? e.message : e && e.vault ? e.message : 'Sync failed: ' + ((e && e.message) || e);
     setSync(offline ? 'offline' : 'error', msg);
+    (offline || (e && (e.sync || e.vault)) ? logW : logE)('sync', offline ? 'sync skipped: offline' : 'sync stopped', { provider: c.provider, manual: !!manual, reason: offline ? '' : e && (e.sync || e.vault) ? e.message : '', err: offline || (e && (e.sync || e.vault)) ? null : e, ms: Date.now() - t0 });
     if (manual) toast(msg);
     if (!offline && !(e && (e.sync || e.vault) && /rejected the login|refusing|Locked|not unlocked|passphrase this device/.test(e.message))) scheduleSync(60000);
   } finally {
@@ -393,13 +408,19 @@ async function syncNow(manual) {
 function afterRemote() {
   if (U.sel && !getT(U.sel)) U.sel = null;
   const a = document.activeElement;
-  if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.closest && a.closest('#main,#detail')) { setTimeout(afterRemote, 1500); return; }
-  refresh();
+  if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.closest && a.closest('#main,#detail')) {
+    // typing in a field: update the open note / task text in place (otherwise it stays an old version, and the next keystroke would save that over the new one)
+    if (typeof liveRefresh === 'function' && liveRefresh(a)) { if (typeof taskExpandLive === 'function') taskExpandLive(); return; }
+    if (document.activeElement === a) { setTimeout(afterRemote, 1500); return; } // (when what they were typing in is gone, it let go of the focus: redraw now)
+  }
+  if (typeof U.noteSel !== 'undefined' && U.noteSel && !noteById(U.noteSel)) U.noteSel = null;
+  refresh(); if (typeof noteLive === 'function') noteLive(); if (typeof taskExpandLive === 'function') taskExpandLive();
 }
 function startSync() {
   if (typeof WIDGET !== 'undefined' && WIDGET) return;
   hooks.change = () => scheduleSync(5000); // 5 s after the last local edit
-  setInterval(() => { if (Sync.cfg.auto && !document.hidden) syncNow(); }, 180000);
+  // every 3 minutes, and every 45 seconds while a note is open (so an edit made on another device shows up while you read the note)
+  setInterval(() => { if (Sync.cfg.auto && !document.hidden && Date.now() - (Sync.cfg.last || 0) >= (U.page === 'notes' && U.noteSel ? 45000 : 180000) - 2000) syncNow(); }, 15000);
   window.addEventListener('online', () => syncNow());
   document.addEventListener('visibilitychange', () => { if (!document.hidden && Sync.cfg.auto && Date.now() - Sync.cfg.last > 30000) syncNow(); });
   if (Sync.on) setTimeout(() => syncNow(), 600);

@@ -8,7 +8,7 @@ MD_WIKI = name => { const n = noteByTitle(name); return n ? { id: n.id, title: n
 const NOTE_FMT = [
   ['bold', 'bold', 'Bold (Ctrl+B)'], ['italic', 'italic', 'Italic (Ctrl+I)'], ['strike', 'strike', 'Strikethrough'],
   ['code', 'code', 'Code'], ['link', 'link', 'Link (Ctrl+K)'], ['h', 'heading', 'Heading'], ['ul', 'list', 'Bulleted list'], ['ol', 'list-ol', 'Numbered list'],
-  ['task', 'check-square', 'Checklist'], ['quote', 'quote', 'Quote'], ['table', 'table', 'Insert a table'], ['img', 'image', 'Insert an image'], ['embed', 'embed', 'Embed a video, audio, PDF or music player (paste its link)'], ['nembed', 'sticky', 'Embed another note'], ['mention', 'at', 'Mention a person from Contacts'], ['hr', 'minus', 'Divider'],
+  ['task', 'check-square', 'Checklist'], ['quote', 'quote', 'Quote'], ['table', 'table', 'Insert a table'], ['img', 'image', 'Insert an image'], ['embed', 'embed', 'Embed a video, audio, PDF or music player (paste its link)'], ['nembed', 'sticky', 'Embed another note'], ['mention', 'at', 'Mention a person from Contacts'], ['tref', 'check-circle', 'Show a task: a live card, or one of its properties'], ['tgref', 'hash', 'Show everything with a tag: a live list or a count'], ['hr', 'minus', 'Divider'],
 ];
 const mdToolbar = target => NOTE_FMT.map(([k, l, tt]) => `<button class="fmt" data-act="nfmt" data-k="${k}" data-for="${target}" title="${tt}" aria-label="${esc(tt)}">${ic(l, 17)}</button>`).join('');
 const edModeSeg = (mode, pre) => `<div class="seg" role="tablist">${[['blocks', 'Edit', 'pencil'], ['write', 'Source', 'code'], ['split', 'Split', 'columns'], ['preview', 'Preview', 'eye']].map(([m, n, i]) => `<button class="${mode === m ? 'on' : ''}${m === 'split' ? ' hide-m' : ''}" data-ed="${pre}" data-mode="${m}" role="tab" aria-label="${n}" title="${{ blocks: 'Edit with blocks: type / for a menu', write: 'Edit the Markdown text', split: 'Markdown beside a live preview', preview: 'Read it' }[m]}"><span class="sg-i">${ic(i, 17)}</span><span class="sg-t">${n}</span></button>`).join('')}</div>`;
@@ -83,28 +83,30 @@ ${S.projects.length ? '<div class="scg">Projects</div>' + S.projects.map(p => ro
 }
 // does the note have anything in its details (tags, a list or project, linked tasks, attachments)? a dot on the phone's details button says so
 const noteDetailCount = n => ((n.tags || []).length ? 1 : 0) + (n.listId ? 1 : 0) + (n.projectId ? 1 : 0) + ((n.files || []).length ? 1 : 0) + ((typeof linkedTasks === 'function' && linkedTasks(n).length) ? 1 : 0) + ((n.contactIds || []).length ? 1 : 0);
-const noteHasDetails = n => !!((n.tags || []).length || n.listId || n.projectId || (n.files || []).length || (typeof linkedTasks === 'function' && linkedTasks(n).length) || (n.contactIds || []).length);
 function noteEditorHtml(n) {
   const mode = edMode(S.settings.notes.view);
   return `<div class="ne-head"><button class="ib mob2" data-act="noteback" aria-label="Back to the list">${ic('left', 20)}</button><button class="ib ne-ico" data-act="noteicon" title="Note icon" aria-label="Choose an icon for this note">${iconAny(n.icon, 20, 'file-text')}</button><input class="ne-title" data-f="ntitle" value="${esc(n.title)}" placeholder="Untitled note" autocomplete="off">`
     + `<button class="ib ne-dt${U.nDet ? ' on' : ''}" data-act="notedet" title="Note details (tags, list, links, files)${noteDetailCount(n) ? ' · ' + noteDetailCount(n) + ' set' : ''}" aria-label="Note details: tags, list, links and attachments${noteDetailCount(n) ? ', ' + noteDetailCount(n) + ' set' : ''}" aria-expanded="${!!U.nDet}">${ic('sliders', 18)}${noteDetailCount(n) ? `<i class="ne-dot" aria-hidden="true">${noteDetailCount(n)}</i>` : ''}</button>`
-    + `<button class="ib${n.pinned ? ' on' : ''}" data-act="notepin" title="${n.pinned ? 'Unpin' : 'Pin to the top'}">${ic('star', 18)}</button>${edModeSeg(mode, 'n')}<button class="ib hide-m ne-lt" data-act="notelist" title="${noteListOn() ? 'Hide the note list' : 'Show the note list'}" aria-label="Toggle the note list" aria-pressed="${!noteListOn()}">${ic(noteListOn() ? 'sidebar-close' : 'sidebar-open', 18)}</button><button class="ib ne-fs" data-act="notefull" title="${U.nFull ? 'Leave full screen (Esc)' : 'Full screen'}" aria-label="Full screen" aria-pressed="${!!U.nFull}">${ic(U.nFull ? 'minimize-2' : 'maximize-2', 18)}</button><button class="ib" data-act="notemenu" title="More">${ic('more', 18)}</button></div>`
+    + `<button class="ib${n.pinned ? ' on' : ''}" data-act="notepin" title="${n.pinned ? 'Unpin' : 'Pin to the top'}">${ic('star', 18)}</button>${edModeSeg(mode, 'n')}${undoBtns('#n-ta', 'h')}<button class="ib hide-m ne-lt" data-act="notelist" title="${noteListOn() ? 'Hide the note list' : 'Show the note list'}" aria-label="Toggle the note list" aria-pressed="${!noteListOn()}">${ic(noteListOn() ? 'sidebar-close' : 'sidebar-open', 18)}</button><button class="ib ne-fs" data-act="notefull" title="${U.nFull ? 'Leave full screen (Esc)' : 'Full screen'}" aria-label="Full screen" aria-pressed="${!!U.nFull}">${ic(U.nFull ? 'minimize-2' : 'maximize-2', 18)}</button><button class="ib" data-act="notemenu" title="More">${ic('more', 18)}</button></div>`
     + `<div class="ne-det" id="n-det"><div class="ne-props"><div class="ne-tags"><span>${ic('tag', 14)}</span><input data-f="ntags" value="${esc(n.tags.map(g => '#' + g).join(' '))}" placeholder="#tags" autocomplete="off"></div><label class="ne-home" title="Where this note is filed"><span>${ic('folder', 14)}</span><select data-f="nhome" aria-label="List or project">${noteHomeOptions(noteHomeValue(n))}</select></label></div>`
     + `<div class="ne-links" id="n-links">${noteLinksHtml(n)}</div>`
+    + (typeof pkxDetail === 'function' ? pkxDetail('notes', n) : '')
+    + `<div id="n-tl">${n.tags.length ? tlBlock('note', n) : ''}</div>`
     + `<details class="ne-att"${(n.files || []).length ? ' open' : ''}><summary>${ic('paperclip', 14)} Attachments${(n.files || []).length ? ` <span class="fcnt">${n.files.length}</span>` : ''}</summary>${filesHtml('note', n.id)}</details></div>`
-    + `<div class="ne-tool${mode === 'blocks' ? ' bm' : ''}" id="n-tool"${mode === 'preview' ? ' hidden' : ''}>${mdToolbar('#n-ta')}</div>`
+    + `<div class="ne-tool${mode === 'blocks' ? ' bm' : ''}" id="n-tool"${mode === 'preview' ? ' hidden' : ''}>${undoBtns('#n-ta', 't')}${mdToolbar('#n-ta')}</div>`
     + edBody('n', n.body, mode, 'nbody', 'Start writing… Markdown is supported: # headings, **bold**, - lists, [[links to other notes]], tables and more.')
     + `<div class="ne-foot" id="n-stat">${noteFoot(n)}</div>`;
 }
 function renderNotes() {
+  nsCapture(); // (the page is about to be rebuilt: keep where the person was in the note and in the list)
   let n = U.noteSel && noteById(U.noteSel); if (!n) U.noteSel = null;
-  if (!n && !narrow(820) && !U.nq) { const first = noteList()[0]; if (first) { n = first; U.noteSel = first.id; } }
+  if (!n && !narrow(820) && !U.nq) { const list = noteList(), first = list.find(x => x.id === nsLoad().last) || list[0]; if (first) { n = first; U.noteSel = first.id; } } // (the note they were reading, else the first)
   if (U._nDetFor !== (n ? n.id : null)) { U._nDetFor = n ? n.id : null; U.nDet = false; } // the details fold away again when another note is opened
   const tools = `<button class="btn pri" data-act="noteadd">${ic('plus', 16)}<span class="hide-m"> New note</span></button><button class="ib" data-act="notetpl" title="New note from a template" aria-label="New note from a template">${ic('copy')}</button><button class="ib" data-act="noteimport" title="Import a Markdown file">${ic('upload')}</button>`;
   $('#main').innerHTML = topHtml('Notes', tools)
-    + `<div class="nt${n ? ' open' : ''}${noteListOn() ? '' : ' nolist'}"><aside class="nt-list"><button type="button" class="nt-scope${noteScope() ? ' on' : ''}" data-act="notescope" title="Show the notes of a list or project">${ic('folder', 14)}<span>${esc(noteScopeLabel())}</span><em>${noteScopeCount(noteScope())}</em>${ic('down', 12)}</button><div class="nt-search">${ic('search', 15)}<input id="nq" placeholder="Search notes" value="${esc(U.nq)}" autocomplete="off"></div><div class="nt-items" id="nt-items">${noteListHtml()}</div></aside>`
-    + `<section class="nt-ed${U.nFull && n ? ' full' : ''}${U.nDet && n ? ' det' : ''}" id="nt-ed">${n ? noteEditorHtml(n) : `<div class="empty">${ic('file-text', 44)}<p>${S.notes.length ? 'Pick a note to read or edit it' : 'Write your first note'}</p><div class="empty-a"><button class="btn pri" data-act="noteadd">${ic('plus', 16)} New note</button><button class="btn" data-act="notetpl">${ic('copy', 16)} From a template</button></div></div>`}</section></div>`;
-  noteBedStart(); noteVV();
+    + `<div class="nt${n ? ' open' : ''}${noteListOn() ? '' : ' nolist'}"><aside class="nt-list"><button type="button" class="nt-scope${noteScope() ? ' on' : ''}" data-act="notescope" title="Show the notes of a list or project">${ic('folder', 14)}<span>${esc(noteScopeLabel())}</span><em>${noteScopeCount(noteScope())}</em>${ic('down', 12)}</button><div class="nt-search">${ic('search', 15)}<input id="nq" placeholder="Search notes" value="${esc(U.nq)}" autocomplete="off"></div><div class="nt-items" id="nt-items" data-sc="${esc(noteScope() || '')}">${noteListHtml()}</div></aside>`
+    + `<section class="nt-ed${U.nFull && n ? ' full' : ''}${U.nDet && n ? ' det' : ''}" id="nt-ed"${n ? ` data-nid="${esc(n.id)}"` : ''}>${n ? noteEditorHtml(n) : `<div class="empty">${ic('file-text', 44)}<p>${S.notes.length ? 'Pick a note to read or edit it' : 'Write your first note'}</p><div class="empty-a"><button class="btn pri" data-act="noteadd">${ic('plus', 16)} New note</button><button class="btn" data-act="notetpl">${ic('copy', 16)} From a template</button></div></div>`}</section></div>`;
+  noteBedStart(); noteVV(); nsAfterRender(n);
 }
 // start the block editor on the Notes page (when that is the chosen mode)
 function noteBedStart() {
@@ -120,6 +122,7 @@ function notePaint() {
   const pv = $('#n-pv'), blocks = BE.cur && BE.cur.o.pre === 'n' && $('#n-ed') && $('#n-ed').classList.contains('ed-blocks');
   if (blocks) { if (BE.cur.cur !== n.body) bedReload(BE.cur); } else if (pv) pv.innerHTML = previewHtml(n.body);
   const st = $('#n-stat'); if (st) st.innerHTML = noteFoot(n);
+  const tl = $('#n-tl'); if (tl) tl.innerHTML = n.tags.length ? tlBlock('note', n) : '';
   renderNoteList();
 }
 function noteInput(field, v) {
@@ -197,32 +200,35 @@ const NOTE_ACT = {
 // switch Write / Split / Preview without redrawing (keeps the cursor): pre = 'n' (Notes page) or 'x' (wide task editor)
 function edSetMode(pre, mode) {
   const ed = $(`#${pre}-ed`); if (!ed) return;
+  const carry = pre === 'n' ? nsLeave() : null; // where in the note the person is reading, to keep that place in the other view
   ed.className = 'ed ed-' + mode;
   $$(`[data-ed="${pre}"]`).forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
   const tool = $(`#${pre}-tool`); if (tool) tool.hidden = mode === 'preview';
   if (tool) tool.classList.toggle('bm', mode === 'blocks');
   if (pre === 'n') { S.settings.notes.view = mode; save(); }
-  if (mode === 'blocks') { if (pre === 'n') noteBedStart(); else if (U._xStart) U._xStart(); return; }
+  if (mode === 'blocks') { if (pre === 'n') noteBedStart(); else if (U._xStart) U._xStart(); if (carry) nsApply(carry); return; }
   if (pre === 'n' && mode !== 'write') notePaint();
-  if (mode !== 'preview') { const ta = $(`#${pre}-ta`); if (ta && ta.focus) ta.focus(); }
+  if (mode !== 'preview') { const ta = $(`#${pre}-ta`); if (ta && ta.focus) ta.focus({ preventScroll: true }); }
+  if (carry) nsApply(carry);
 }
 
 /* ---------- a task's notes in a wide editor ---------- */
 function openNoteExpand(tid) {
   const t = getT(tid); if (!t) return;
   let mode = edMode('auto'), timer = 0; U.xTask = tid;
-  const paint = () => { const pv = $('#x-pv'); if (pv) pv.innerHTML = previewHtml(t.notes); const st = $('#x-stat'); if (st) st.textContent = edStats(t.notes); };
-  U._xStart = () => { const host = $('#x-bed'); if (host) bedMount({ pre: 'x', host, ph: host.dataset.ph, get: () => t.notes || '', set: v => { t.notes = v; const ta = $('#x-ta'); if (ta) ta.value = v; save(); clearTimeout(timer); timer = setTimeout(paint, 100); } }); };
+  const T = () => getT(tid) || t; // (looked up each time: a sync replaces the task objects, and typing must land in the live one)
+  const paint = () => { const pv = $('#x-pv'); if (pv) pv.innerHTML = previewHtml(T().notes); const st = $('#x-stat'); if (st) st.textContent = edStats(T().notes); };
+  U._xStart = () => { const host = $('#x-bed'); if (host) bedMount({ pre: 'x', host, ph: host.dataset.ph, get: () => T().notes || '', set: v => { T().notes = v; const ta = $('#x-ta'); if (ta) ta.value = v; save(); clearTimeout(timer); timer = setTimeout(paint, 100); } }); };
   const finish = () => { clearTimeout(timer); if (BE.cur && BE.cur.o.pre === 'x') BE.cur = null; U._xStart = null; closeModal(); renderMain(); renderDetail(); renderSide(); };
-  openModal(`<div class="xhead"><button class="ib" data-x="close" title="Back to the task (Esc)" aria-label="Close">${ic('left', 20)}</button><div class="xt"><b>${titleHtml(t)}</b><small>Notes · ${esc(listOf(t.listId).name)}${t.due ? ' · ' + esc(dueLabel(t)) : ''}</small></div>${edModeSeg(mode, 'x')}<button class="ib" data-fa="add" data-k="task" data-o="${tid}" title="Attach a file (PDF, image, document…)" aria-label="Attach a file">${ic('paperclip', 18)}</button><button class="btn pri" data-x="close">Done</button></div>`
-    + `<div class="ne-tool${mode === 'blocks' ? ' bm' : ''}" id="x-tool">${mdToolbar('#x-ta')}</div>`
+  openModal(`<div class="xhead"><button class="ib" data-x="close" title="Back to the task (Esc)" aria-label="Close">${ic('left', 20)}</button><div class="xt"><b>${titleHtml(t)}</b><small>Notes · ${esc(listOf(t.listId).name)}${t.due ? ' · ' + esc(dueLabel(t)) : ''}</small></div>${edModeSeg(mode, 'x')}${undoBtns('#x-ta', 'h')}<button class="ib" data-fa="add" data-k="task" data-o="${tid}" title="Attach a file (PDF, image, document…)" aria-label="Attach a file">${ic('paperclip', 18)}</button><button class="btn pri" data-x="close">Done</button></div>`
+    + `<div class="ne-tool${mode === 'blocks' ? ' bm' : ''}" id="x-tool">${undoBtns('#x-ta', 't')}${mdToolbar('#x-ta')}</div>`
     + edBody('x', t.notes, mode, 'xnotes', 'Write your notes in Markdown…')
     + `<div class="ne-foot"><span id="x-stat">${edStats(t.notes)}</span><span class="hide-m">Esc to close · changes save as you type</span></div>`, m => {
     if (mode === 'blocks') U._xStart(); else { const ta = $('#x-ta', m); if (ta && narrow(900) === false) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } }
-    m.oninput = e => { if (e.target.id !== 'x-ta') return; t.notes = e.target.value; save(); clearTimeout(timer); timer = setTimeout(paint, 100); };
+    m.oninput = e => { if (e.target.id !== 'x-ta') return; T().notes = e.target.value; save(); clearTimeout(timer); timer = setTimeout(paint, 100); };
     m.onchange = e => {
       if (!(e.target.classList && e.target.classList.contains('mdchk'))) return;
-      const box = $('#x-ta', m); box.value = mdToggleLine(box.value, +e.target.dataset.mdl); t.notes = box.value; save(); sfx('tick'); paint();
+      const box = $('#x-ta', m); box.value = mdToggleLine(box.value, +e.target.dataset.mdl); T().notes = box.value; save(); sfx('tick'); paint();
     };
     m.onclick = async e => {
       const fa = e.target.closest('[data-fa]'); if (fa) { if (fa.dataset.fa === 'add') { const fs = await pickFiles(); if (fs.length) await filesIntoText($('#x-ta', m), fs); } else fileAction(fa); return; }
@@ -291,3 +297,136 @@ function noteVV() {
   st.setProperty('--vvh', Math.round(v.height) + 'px'); st.setProperty('--vvt', Math.round(v.offsetTop) + 'px');
 }
 if (typeof window !== 'undefined' && window.visualViewport && window.visualViewport.addEventListener) { window.visualViewport.addEventListener('resize', noteVV); window.visualViewport.addEventListener('scroll', noteVV); }
+
+
+/* ---------- a newer copy arrived from another device (sync) ----------
+   What is on screen is brought up to date where it stands. An open note that stayed on its old text would be worse than stale: the next
+   keystroke would write the old text back over the newer one. afterRemote (sync.js) calls these. */
+function liveSet(el, v) { // put a value into a field without moving the caret more than the new text forces
+  if (!el || el.value === v) return false;
+  const f = el === document.activeElement; let a = 0, b = 0, end = false; if (f) { a = el.selectionStart; b = el.selectionEnd; end = a === b && a >= el.value.length; } // (a caret at the end of the text stays at the end)
+  el.value = v; if (f) { try { el.setSelectionRange(end ? v.length : Math.min(a, v.length), end ? v.length : Math.min(b, v.length)); } catch (e) { /* not a text field */ } }
+  return true;
+}
+// the note that is open on the Notes page: title, tags, text (every editing mode), the list beside it and the header's small controls
+function noteLive() {
+  const n = U.page === 'notes' && U.noteSel && noteById(U.noteSel); if (!n) return false;
+  const ae = document.activeElement, tg = $('[data-f=ntags]');
+  liveSet($('.ne-title'), n.title || ''); liveSet($('#n-ta'), n.body || '');
+  if (tg && tg !== ae) liveSet(tg, n.tags.map(g => '#' + g).join(' ')); // (while the tags are being typed the field holds text that is not yet a tag list)
+  notePaint(); // preview, word count, the note list, and the block editor
+  const lk = $('#n-links'); if (lk && !(ae && lk.contains(ae))) lk.innerHTML = noteLinksHtml(n);
+  const hm = $('[data-f=nhome]'); if (hm && hm !== ae) hm.value = noteHomeValue(n);
+  const pin = $('[data-act=notepin]'); if (pin) pin.classList.toggle('on', !!n.pinned);
+  return true;
+}
+// the wide editor for a task's notes, when it is open
+function taskExpandLive() {
+  const x = U.xTask && getT(U.xTask), ta = $('#x-ta'); if (!x || !ta) return;
+  liveSet(ta, x.notes || ''); const pv = $('#x-pv'); if (pv) pv.innerHTML = previewHtml(x.notes || '');
+  if (BE.cur && BE.cur.o.pre === 'x') bedReload(BE.cur);
+}
+// Someone is typing, so the screen is not redrawn around them. What they are typing in is updated in place instead.
+// Returns true when that was enough (nothing is left to retry).
+function liveRefresh(a) {
+  if (U.page === 'notes' && a.closest('#main')) {
+    if (U.noteSel && !noteById(U.noteSel)) { if (a.blur) a.blur(); return false; } // the note was deleted elsewhere: the normal redraw takes over
+    if (noteLive()) { renderSide(); return true; }
+    return false;
+  }
+  if (a.closest('#detail')) {
+    const t = U.sel && getT(U.sel); if (!t) { if (a.blur) a.blur(); return false; }
+    liveSet($('#detail .dtitle'), t.title || ''); const nt = $('#detail textarea[data-f="notes"]'); if (nt && liveSet(nt, t.notes || '')) fitTa(nt);
+    renderSide(); renderMain(); return true; // the list behind the panel follows too
+  }
+  return false;
+}
+
+
+/* ---------- where you were in a note (0.10.1) ----------
+   Opening a note again (after closing the app, after another note, another view or another page) used to put it back at the top, because the page is rebuilt
+   each time and nothing remembered the offset. Now, per note AND per view (blocks / write / preview; "split" has both), the scroll offset is remembered, plus the
+   note that was open and where the list was.
+   • This device only: localStorage "opentick.notescroll.v1" (note ids and numbers, never any text). It is not in the synced data, a backup or an export.
+   • Restored right after the page is built (no visible jump), then kept for a moment while the layout settles (images, fonts), and given up the moment the
+     person scrolls, clicks or types, so it never fights editing, selecting or the cursor.
+   • The offset is stored with the scrollable height it was taken at: if the note has changed length (edited elsewhere, a different window width) the position is
+     rescaled; it is never beyond the end. Changing view keeps the reading position (same fraction of the note), as an editor with two panes would. */
+const NS_KEY = 'opentick.notescroll.v1', NS_MAX = 150, NS = { st: null, timer: 0, run: 0, settling: false, off: null };
+function nsLoad() {
+  if (NS.st) return NS.st;
+  let o = null; try { o = JSON.parse(localStorage.getItem(NS_KEY) || 'null'); } catch (e) { o = null; }
+  const st = { last: '', list: null, notes: {} }; if (!o || typeof o !== 'object') return (NS.st = st);
+  if (typeof o.last === 'string') st.last = o.last.slice(0, 80);
+  const pair = a => Array.isArray(a) && a.length === 2 && a.every(x => typeof x === 'number' && isFinite(x) && x >= 0) ? [Math.round(a[0]), Math.round(a[1])] : null;
+  if (o.list && typeof o.list === 'object') { const p = pair(o.list.p); if (p && typeof o.list.sc === 'string') st.list = { sc: o.list.sc.slice(0, 80), p }; }
+  if (o.notes && typeof o.notes === 'object') for (const id of Object.keys(o.notes).slice(0, NS_MAX * 2)) {
+    const r = o.notes[id]; if (!r || typeof r !== 'object' || !r.m || typeof r.m !== 'object') continue;
+    const m = {}; for (const k of ['blocks', 'write', 'preview']) { const p = pair(r.m[k]); if (p) m[k] = p; }
+    if (Object.keys(m).length) st.notes[id.slice(0, 80)] = { m, t: typeof r.t === 'number' ? r.t : 0 };
+  }
+  return (NS.st = st);
+}
+function nsFlush() {
+  const st = nsLoad(), ids = Object.keys(st.notes);
+  if (typeof Vault !== 'undefined' && !Vault.locked && S.notes.length) for (const id of ids) if (!S.notes.some(n => n.id === id)) delete st.notes[id]; // deleted notes are forgotten
+  const keep = Object.keys(st.notes).sort((a, b) => st.notes[b].t - st.notes[a].t).slice(0, NS_MAX), notes = {}; for (const id of keep) notes[id] = st.notes[id];
+  st.notes = notes; try { localStorage.setItem(NS_KEY, JSON.stringify(st)); } catch (e) { /* storage off: nothing is remembered */ }
+}
+function nsClear() { NS.st = null; try { localStorage.removeItem(NS_KEY); } catch (e) { /* nothing to clear */ } }
+// where to scroll to: the stored offset when the note is as long as it was, else the same fraction of it; never past the end
+function nsTarget(saved, max) {
+  if (!saved || !(max > 0)) return 0;
+  const [y, was] = saved, d = Math.abs(max - was);
+  return Math.max(0, Math.min(max, d <= Math.max(32, was * 0.02) ? y : Math.round((was > 0 ? y / was : 0) * max)));
+}
+const nsMode = () => { const e = $('#n-ed'); const m = e && /\bed-(blocks|write|preview|split)\b/.exec(e.className || ''); return m ? m[1] : ''; };
+// the scrolling elements of the shown view: [view key, element]; hidden ones (display:none) have no height and are skipped
+function nsScrollers(mode) {
+  const bed = $('#n-bed'), ta = $('#n-ta'), pv = $('#n-pv');
+  const all = mode === 'blocks' ? [['blocks', bed]] : mode === 'write' ? [['write', ta]] : mode === 'preview' ? [['preview', pv]] : mode === 'split' ? [['write', ta], ['preview', pv]] : [];
+  return all.filter(x => x[1] && x[1].clientHeight > 0);
+}
+const nsMax = el => Math.max(0, el.scrollHeight - el.clientHeight);
+// remember the offsets of what is on screen now (the note whose editor is built: data-nid), under the view it is in
+function nsCapture() {
+  clearTimeout(NS.timer); if (NS.settling || typeof $ !== 'function') return;
+  const st = nsLoad(), ed = $('#nt-ed'), id = ed && ed.dataset && ed.dataset.nid;
+  if (id) for (const [k, el] of nsScrollers(nsMode())) {
+    const y = Math.round(el.scrollTop), r = st.notes[id] || (st.notes[id] = { m: {}, t: 0 });
+    if (y < 4) delete r.m[k]; else r.m[k] = [y, nsMax(el)];
+    r.t = Date.now(); if (!Object.keys(r.m).length) delete st.notes[id];
+  }
+  const li = $('#nt-items'); if (li && li.clientHeight > 0) { const y = Math.round(li.scrollTop); st.list = y < 4 ? null : { sc: (li.dataset && li.dataset.sc) || '', p: [y, nsMax(li)] }; }
+  nsFlush();
+}
+// leaving a view: the fraction of the note that was being read (null when it was at the top or nothing is shown)
+function nsLeave() {
+  nsCapture(); const first = nsScrollers(nsMode())[0]; if (!first) return null;
+  const el = first[1], max = nsMax(el); return { f: max > 0 ? el.scrollTop / max : 0 };
+}
+// put the scroll offsets back, then hold them while the layout settles; give up the moment the person scrolls, clicks or types
+function nsApply(want) { // want: { f } carries a fraction over to every shown scroller; { saved } is a function (view key) → [y, max] | null
+  const els = nsScrollers(nsMode()).map(([k, el]) => ({ el, tgt: () => want.f != null ? Math.round(want.f * nsMax(el)) : nsTarget(want.saved ? want.saved(k) : null, nsMax(el)) }));
+  if (typeof $ === 'function') { const li = $('#nt-items'); if (li && want.list) els.push({ el: li, tgt: () => nsTarget(want.list, nsMax(li)) }); }
+  const run = ++NS.run; if (NS.off) { NS.off(); NS.off = null; }
+  const step = () => { if (run !== NS.run) return; for (const x of els) { const t = x.tgt(); if (t > 0 && Math.abs(x.el.scrollTop - t) > 1) x.el.scrollTop = t; } };
+  step(); if (!els.length) return;
+  NS.settling = true; let ro = null, done = false;
+  const end = () => { if (done) return; done = true; NS.settling = false; clearTimeout(tm); if (ro) ro.disconnect(); for (const ev of ['wheel', 'touchstart', 'keydown', 'pointerdown']) document.removeEventListener(ev, end, true); if (NS.off === end) NS.off = null; };
+  const tm = setTimeout(end, 900); NS.off = end;
+  for (const ev of ['wheel', 'touchstart', 'keydown', 'pointerdown']) document.addEventListener(ev, end, { capture: true, passive: true });
+  if (typeof ResizeObserver === 'function') { ro = new ResizeObserver(() => { if (!done) step(); }); for (const x of els) { ro.observe(x.el); if (x.el.firstElementChild) ro.observe(x.el.firstElementChild); } }
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => requestAnimationFrame(() => { if (!done) step(); }));
+}
+// after the Notes page was built: restore this note's position in the view it opens in, and the list's
+function nsAfterRender(n) {
+  const st = nsLoad(); if (n) { st.last = n.id; nsFlush(); }
+  const rec = n && st.notes[n.id], sc = ($('#nt-items') && $('#nt-items').dataset && $('#nt-items').dataset.sc) || '';
+  const list = st.list && st.list.sc === sc && !U.nq ? st.list.p : null;
+  if (rec || list) nsApply({ saved: k => (rec && rec.m[k]) || null, list });
+}
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+  document.addEventListener('scroll', e => { const t = e && e.target, id = t && t.id; if (id === 'n-bed' || id === 'n-ta' || id === 'n-pv' || id === 'nt-items') { if (NS.settling) return; clearTimeout(NS.timer); NS.timer = setTimeout(nsCapture, 250); } }, true);
+  const leave = () => { nsCapture(); }; window.addEventListener('pagehide', leave); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') leave(); });
+}

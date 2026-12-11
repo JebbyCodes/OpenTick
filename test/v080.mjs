@@ -10,7 +10,7 @@ const base0 = () => ({ tasks: [], lists: [], tags: [], habits: [], slots: [], no
 /* ============ 1. the sidebar ============ */
 {
   const A = makeApp(), { S, U } = A;
-  eq(A.sectionsShown().map(s => s[0]), ['home', 'tasks', 'notes', 'calendar', 'habits', 'contacts'], 'Contacts is a section of its own, last');
+  eq(A.sectionsShown().map(s => s[0]), ['home', 'tasks', 'notes', 'calendar', 'habits', 'contacts', 'stats'], 'Contacts is a section of its own, and Statistics follows it');
   assert.ok(A.pagesShown().some(p => p[0] === 'contacts'));
   assert.equal(A.secOf('contacts'), 'contacts');
 
@@ -40,12 +40,13 @@ const base0 = () => ({ tasks: [], lists: [], tags: [], habits: [], slots: [], no
   // pins and sections are one list, in one order, that can be changed from either side
   S.settings.ui.navOrder = []; const k0 = A.navKeys();
   eq(k0.slice(-2), ['pin:school', 'pin:page:kanban'], 'new pins start after the sections');
-  assert.equal(A.navMove('pin:page:kanban', -1), true); assert.equal(A.navMove('pin:page:kanban', -1), true);
+  assert.equal(A.navMove('pin:page:kanban', -1), true); assert.equal(A.navMove('pin:page:kanban', -1), true); assert.equal(A.navMove('pin:page:kanban', -1), true); // past the pin before it, then Statistics, then Contacts
   const ks = A.navKeys(); assert.ok(ks.indexOf('pin:page:kanban') < ks.indexOf('sec:contacts'), 'a pin moved up past a section');
-  A.navMove('sec:contacts', 1); // already last among the visible ones: pins follow, so it moves below them
-  assert.ok(A.navKeys().indexOf('sec:contacts') > A.navKeys().indexOf('pin:school'), 'a section can sit below a pin');
+  A.navMove('sec:stats', 1); // already last among the visible ones: pins follow, so it moves below them
+  assert.ok(A.navKeys().indexOf('sec:stats') > A.navKeys().indexOf('pin:school'), 'a section can sit below a pin');
   const order = A.navShown(); eq(A.navHtml('side').match(/data-nk="([^"]+)"/g).map(x => x.slice(9, -1)), order, 'the sidebar draws the stored order');
-  eq(A.navHtml('bar').match(/data-nk="([^"]+)"/g).map(x => x.slice(9, -1)), order, 'and so does the phone tab bar');
+  eq(A.navHtml('bar').match(/data-nk="([^"]+)"/g).map(x => x.slice(9, -1)), order.filter(k => k !== 'sec:stats'), 'and so does the phone tab bar (Statistics, the seventh section, is opened from More there)');
+  U.page = 'stats'; assert.ok(A.navHtml('bar').includes('data-nk="sec:stats"'), 'but it shows in the bar while you are in it'); U.page = 'tasks';
   A.navReorder('pin:school', 'sec:habits'); assert.ok(A.navKeys().indexOf('pin:school') < A.navKeys().indexOf('sec:habits'), 'dragging a pin onto a section takes that section\'s place');
   eq(S.settings.ui.pins, ['school', 'page:kanban'].filter(k => S.settings.ui.pins.includes(k)).sort((a, b) => A.navKeys().indexOf('pin:' + a) - A.navKeys().indexOf('pin:' + b)), 'ui.pins keeps the pins in their order');
   // unknown, damaged and duplicate entries are ignored; a new section turns up by itself
@@ -225,7 +226,7 @@ const base0 = () => ({ tasks: [], lists: [], tags: [], habits: [], slots: [], no
   // it is a section like any other: in the sidebar, in the order, hidden and pinned like the rest
   assert.ok(A.sectionsShown().some(x => x[0] === 'x-1'), 'it is in the sidebar'); assert.ok(A.navKeys().includes('sec:x-1')); assert.ok(A.navHtml('side').includes('data-sec="x-1"') && A.navHtml('bar').includes('data-sec="x-1"'), 'and in the phone tab bar');
   assert.equal(A.secOf('x-1'), 'x-1'); eq(A.viewsOf('x-1'), ['x-1']);
-  A.navMove('sec:x-1', -1); { const k = A.navKeys(); assert.ok(k.indexOf('sec:x-1') < k.indexOf('sec:contacts')); }
+  A.navMove('sec:x-1', -1); A.navMove('sec:x-1', -1); { const k = A.navKeys(); assert.ok(k.indexOf('sec:x-1') < k.indexOf('sec:contacts')); } // (it joined after Statistics)
   S.settings.ui.hidePages = ['x-1']; U.page = 'tasks'; assert.ok(!A.sectionsShown().some(x => x[0] === 'x-1'), 'it can be hidden'); S.settings.ui.hidePages = [];
   assert.ok(A.uiSidebarSettings().includes('x-1')); assert.doesNotThrow(() => A.render());
   // the actions
@@ -263,8 +264,8 @@ const base0 = () => ({ tasks: [], lists: [], tags: [], habits: [], slots: [], no
   for (const v of ['#fff', 'rgba(0, 0, 0, .3)', 'hsl(200 50% 40%)', '0 10px 30px rgba(0,0,0,.4)']) assert.notEqual(A.pkThemeVal(v), '', v);
   // refusals say what is wrong
   const no = (x, re, m) => assert.throws(() => (typeof x === 'string' ? A.packParse(x) : A.packClean(x)), re, m);
-  no('', /empty/i); no('{nope', /not a pack file/i); no('[]', /not an OpenTick pack/); no({ format: 1 }, /not an OpenTick pack/); no({ opentick: 'pack' }, /format/); no({ opentick: 'pack', format: 2, sections: [{ name: 'x' }] }, /newer OpenTick/);
-  no({ opentick: 'pack', format: 1 }, /nothing|no sections/i); no({ opentick: 'pack', format: 1, sections: [{ fields: [] }] }, /no sections or themes/); no({ opentick: 'pack', format: 1, themes: [{ name: 'T', vars: { '--bg': '#000' } }] }, /no sections or themes/, 'a theme needs --bg, --text and --acc');
+  no('', /empty/i); no('{nope', /not a pack file/i); no('[]', /not an OpenTick pack/); no({ format: 1 }, /not an OpenTick pack/); no({ opentick: 'pack' }, /format/); { const w = A.packClean({ opentick: 'pack', format: 99, sections: [{ name: 'x' }] }); assert.ok(w.warnings.some(x => /newer than this OpenTick/.test(x)), '0.10: a pack made for a newer OpenTick opens with a warning, it is not refused'); }
+  no({ opentick: 'pack', format: 1 }, /nothing|no sections/i); no({ opentick: 'pack', format: 1, sections: [{ fields: [] }] }, /nothing in it that OpenTick can use/); no({ opentick: 'pack', format: 1, themes: [{ name: 'T', vars: { '--bg': '#000' } }] }, /nothing in it that OpenTick can use/, 'a theme needs --bg, --text and --acc');
   no('x'.repeat(2 * 1024 * 1024 + 5), /too large/);
   // limits
   const big = { opentick: 'pack', format: 1, sections: Array.from({ length: 30 }, (_, i) => ({ name: 'S' + i, fields: Array.from({ length: 40 }, (_, j) => ({ name: 'f' + j })), entries: Array.from({ length: 600 }, (_, j) => ({ title: 'e' + j })) })) };
@@ -280,7 +281,7 @@ const base0 = () => ({ tasks: [], lists: [], tags: [], habits: [], slots: [], no
   const dune = S.centries.find(e => e.sid === sec.id && e.title === 'Dune'); assert.equal(dune.vals[fa.id], 'Herbert'); assert.equal(dune.vals[fr.id], 5); assert.equal(dune.notes, 'great');
   assert.equal(S.settings.theme, before.th, 'a pack never changes the theme in use'); assert.ok(S.settings.customThemes.some(t => t.name === 'Ocean'), 'but the theme is there to pick');
   { const t = S.settings.customThemes.find(x => x.name === 'Ocean'); assert.ok(t.css.includes('--bg') && !/url\(|evil/.test(t.css)); }
-  const inst2 = A.packInstall(p); assert.equal(S.csections.length, before.s + 2, 'installing twice makes a second copy and leaves the first alone'); assert.notEqual(inst2.sections[0].id, sec.id);
+  const inst2 = A.packInstall(p); assert.equal(S.csections.length, before.s + 1, '0.10: installing the same pack again updates it in place, there is no second copy'); assert.equal(inst2.sections.length, 0); assert.equal(inst2.updated[0].id, sec.id);
   assert.equal(S.centries.filter(e => e.sid === sec.id).length, 2);
   U.page = sec.id; assert.doesNotThrow(() => A.render());
   // export, and back in
@@ -290,11 +291,11 @@ const base0 = () => ({ tasks: [], lists: [], tags: [], habits: [], slots: [], no
   { const back = A.packClean(JSON.parse(outText)).pack; assert.equal(back.sections[0].entries.length, 2); assert.equal(back.sections[0].fields.length, 4); assert.equal(back.sections[0].group, fs.id, 'keys are the old field ids'); eq(back.sections[0].entries.find(e => e.title === 'Dune').vals, { [fa.id]: 'Herbert', [fs.id]: 'Done', [fr.id]: 5, [sec.fields.find(f => f.name === 'Link').id]: 'https://x.y' }); }
   assert.equal(A.packFromSections([sec], { name: 'Mine' }, false).sections[0].entries.length, 0, 'the entries are optional');
   // the settings page and the New section dialog
-  assert.ok(A.packsSettingsHtml().includes('Marketplace') && A.packsSettingsHtml().includes('Reading')); assert.ok(A.packsImportHtml().includes('data-m="packfile"'));
+  assert.ok(A.packsSettingsHtml().includes('Pack library') && A.packsSettingsHtml().includes('Reading')); assert.ok(A.packsImportHtml().includes('data-m="packfile"'));
   assert.equal(A.packsSettingsAct('nothing', { dataset: {} }), false);
   // none of it is device-local state that leaks: the packs themselves are ordinary synced sections
-  const snap = A.snapshot(); assert.ok(snap.csections.length >= 2 && snap.centries.length >= 4 && Array.isArray(snap.contacts));
-  const pl = JSON.parse(A.buildPayload().text); assert.equal(pl.schema, 7); for (const k of ['contacts', 'csections', 'centries']) assert.ok(Array.isArray(pl[k]), k + ' is in the sync file');
+  const snap = A.snapshot(); assert.ok(snap.csections.length >= 1 && snap.centries.length >= 2 && Array.isArray(snap.contacts)); // (one installed copy now: 0.10 updates in place)
+  const pl = JSON.parse(A.buildPayload().text); assert.equal(pl.schema, 8); for (const k of ['contacts', 'csections', 'centries']) assert.ok(Array.isArray(pl[k]), k + ' is in the sync file');
   // an older app (schema 6) sends no new collections: they stay as they are here
   const merged = A.mergeData(A.snapshot(), { ...base0() }); assert.ok(Array.isArray(merged.csections));
 }

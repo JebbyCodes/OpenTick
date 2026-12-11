@@ -13,6 +13,9 @@ function applyTheme() {
   const th = THEMES.some(t => t[0] === S.settings.theme) || customTheme(S.settings.theme) ? S.settings.theme : DEFAULT_THEME;
   document.documentElement.dataset.theme = THEMES.some(t => t[0] === th) ? th : DEFAULT_THEME;
   themeApplyCustom(); // an imported theme sits on top of its base theme
+  if (typeof lookApply === 'function') lookApply(); // fonts, line spacing and CSS snippets
+  if (typeof icoSync === 'function') icoSync(); // the chosen icon set: also after a sync brought other settings in
+  try { if (typeof qbPaint === 'function') qbPaint(); } catch (e) { /* the page is not up yet */ } // the quick buttons: also after a sync or a lock brought other settings in
   if (typeof bgApply === 'function') bgApply();
   try { const c = getComputedStyle(document.documentElement).getPropertyValue('--side').trim(), m = document.querySelector('meta[name=theme-color]'); if (c && m) m.setAttribute('content', c); } catch (e) { /* cosmetic only */ }
 }
@@ -128,11 +131,13 @@ async function pickText(exts = ['json'], label = 'JSON', named = false) {
   return new Promise(res => { const i = document.createElement('input'); i.type = 'file'; i.accept = exts.map(x => '.' + x).join(','); i.onchange = async () => res(i.files[0] ? (named ? { text: await i.files[0].text(), name: i.files[0].name } : await i.files[0].text()) : null); i.click(); });
 }
 // With "Backups" encryption on the file is sealed (and carries the wrapped key, so the passphrase opens it on any device)
+// the text of a backup file, before any encryption: what "Export backup" saves and what the automatic backups (backup.js) save, so the two are the same format
+const exportBody = () => JSON.stringify({ ...S, _app: { name: 'OpenTick', version: APP_VERSION, schema: syncSchemaFor(S), exported: new Date().toISOString() } }, null, 1);
 async function exportData() {
   try {
-    const body = JSON.stringify({ ...S, _app: { name: 'OpenTick', version: APP_VERSION, exported: new Date().toISOString() } }, null, 1), sealed = vaultScope('backup');
+    const body = exportBody(), sealed = vaultScope('backup');
     if (sealed && !(await vaultEnsureKey(true))) return;
-    if (await saveText(`opentick-${todayStr()}${sealed ? '-encrypted' : ''}.json`, sealed ? await vFile(body, 'backup', SYNC_V) : body)) toast(sealed ? 'Exported, encrypted' : 'Exported');
+    if (await saveText(`opentick-${todayStr()}${sealed ? '-encrypted' : ''}.json`, sealed ? await vFile(body, 'backup', syncSchemaFor(S)) : body)) toast(sealed ? 'Exported, encrypted' : 'Exported');
   } catch (e) { toast('Export failed: ' + (e.message || e)); }
 }
 
@@ -205,10 +210,11 @@ function pAdd(min) {
 }
 function pDone() {
   const wasFocus = P.mode === 'focus';
-  if (wasFocus) { S.pomo.push({ ts: Date.now(), min: Math.max(1, Math.round(P.total / 60)), task: P.task || null }); save(); }
+  if (wasFocus) { const fm = Math.max(1, Math.round(P.total / 60)); S.pomo.push({ ts: Date.now(), min: fm, task: P.task || null }); actFocus(fm, P.task); save(); }
   beep(); notify(wasFocus ? 'Focus session complete 🎉' : 'Break is over', wasFocus ? 'Time for a break.' : 'Ready to focus again?');
   const n = S.pomo.filter(p => ymd(new Date(p.ts)) === todayStr()).length;
-  pSet(wasFocus ? (n % 4 === 0 ? 'long' : 'short') : 'focus');
+  const po = S.settings.pomo, next = wasFocus ? (n % (po.rounds || 4) === 0 ? 'long' : 'short') : 'focus';
+  pSet(next); if (po.auto === 'all' || (po.auto === 'break' && next !== 'focus')) pToggle(); // (Settings → Sound & focus: the next period can start by itself)
   if (U.page === 'focus') renderMain();
 }
 function pTick() {
@@ -268,47 +274,55 @@ async function loadSnaps(m) {
   box.innerHTML = (list.length ? list.map(x => `<div class="snap"><span><b>${esc(fmt(x.at))}</b><small>${x.tag ? 'Before deleting everything · ' : ''}${x.tasks < 0 ? 'Encrypted' : `${x.tasks} task${x.tasks === 1 ? '' : 's'}${x.sealed ? ' · encrypted' : ''}`}</small></span><button data-snaprs="${esc(x.key)}">Restore</button><button class="ib" data-snapdl="${esc(x.key)}" title="Download this backup" aria-label="Download this backup">${ic('download', 15)}</button></div>`).join('') : '<p class="hint">The first automatic backup is made a few seconds after you open the app.</p>')
     + `<div class="snapfoot"><button data-m="snapnow">${ic('refresh', 14)} Back up now</button><span class="hint">One copy a day, the last ${SNAP_KEEP} kept, on this device only.</span></div>`;
 }
-const SET_TABS = [['general', 'General', 'sliders'], ['appearance', 'Appearance', 'sparkles'], ['notifications', 'Notifications', 'bell'], ['access', 'Accessibility', 'eye'], ['sound', 'Sound & focus', 'volume'], ['keys', 'Keyboard', 'code'], ['sections', 'Sections & packs', 'package'], ['data', 'Data & sync', 'cloud'], ['widgets', 'Widgets', 'layers'], ['integrations', 'Integrations', 'link'], ['about', 'About & privacy', 'info']];
+const SET_TABS = [['general', 'General', 'sliders'], ['appearance', 'Appearance', 'sparkles'], ['notifications', 'Notifications', 'bell'], ['access', 'Accessibility', 'eye'], ['sound', 'Sound & focus', 'volume'], ['buttons', 'Quick buttons', 'plus'], ['keys', 'Keyboard', 'code'], ['sections', 'Sections & packs', 'package'], ['data', 'Data & sync', 'cloud'], ['backups', 'Backups', 'download'], ['widgets', 'Widgets', 'layers'], ['integrations', 'Integrations', 'link'], ['about', 'About & privacy', 'info']];
 function openSettings(tab) {
   const s = S.settings; if (typeof tab === 'string') U.setTab = tab; if (!SET_TABS.some(t => t[0] === U.setTab)) U.setTab = 'general';
   const sec = (id, html) => `<section class="stab" data-tab="${id}" role="tabpanel"${U.setTab === id ? '' : ' hidden'}>${html}</section>`;
   openModal(`<div class="set-h"><h3>Settings</h3><label class="set-q">${ic('search', 15)}<input type="search" id="setq" placeholder="Search settings" aria-label="Search settings" autocomplete="off" spellcheck="false"></label></div><div class="set-b"><nav class="set-n" role="tablist" aria-label="Settings sections">${SET_TABS.map(([k, n, i]) => `<button role="tab" class="stb${U.setTab === k ? ' on' : ''}" data-stab="${k}" aria-selected="${U.setTab === k}">${ic(i, 15)}<span>${n}</span></button>`).join('')}</nav><div class="set-c" id="setc"><div id="setres" class="set-res" hidden></div>`
-    + sec('general', `<div class="form"><label>Start screen${homeSelectHtml()}</label><label>Week starts on<select data-s="weekStart">${opts([[1, 'Monday'], [0, 'Sunday'], [6, 'Saturday']], s.weekStart)}</select></label></div>
+    + sec('general', `<div class="form"><label>Start screen${homeSelectHtml()}</label><label>Week starts on<select data-s="weekStart">${opts([[1, 'Monday'], [0, 'Sunday'], [6, 'Saturday']], s.weekStart)}</select></label><label>Date style<select data-pf="dateFmt">${opts([['mdy', 'Mar 5, ' + (new Date().getFullYear() + 1)], ['dmy', '5 Mar ' + (new Date().getFullYear() + 1)], ['iso', (new Date().getFullYear() + 1) + '-03-05']], s.dateFmt)}</select></label></div>
 ${tasksSettingsHtml()}
+${typeof undoSettingsHtml === 'function' ? undoSettingsHtml() : ''}
 <h4 class="mh">Clock</h4><div class="mrow tight"><label class="chkl"><input type="checkbox" data-ck="on"${s.clock.on !== false ? ' checked' : ''}> Show date &amp; time</label><label class="chkl"><input type="checkbox" data-ck="h24"${s.clock.h24 ? ' checked' : ''}> 24-hour clock</label><label class="chkl"><input type="checkbox" data-ck="sec"${s.clock.sec ? ' checked' : ''}> Seconds</label></div><p class="hint">At the foot of the sidebar, or a small corner label when the sidebar is hidden.</p>
 <div class="mrow tight" style="margin-top:10px"><label class="chkl"><input type="checkbox" data-bnr="on"${s.banners !== false ? ' checked' : ''}> Show banners on lists and projects</label></div>
 
 <details class="gtd" style="margin-top:12px"><summary>Sidebar views</summary><div id="sbv">${uiSidebarSettings()}</div></details>
 `)
-  + sec('appearance', `<div id="thsec">${themeSectionHtml()}</div>${scaleSetting()}${densitySetting()}${typeof einkSettingsHtml === 'function' ? einkSettingsHtml() : ''}${typeof watchSettingsHtml === 'function' ? watchSettingsHtml() : ''}<div class="dgrid" style="margin-top:10px"><button data-m="bgfx">${ic('sparkles', 18)}<span><b>Background effects</b><small>${bgNorm(s.bg).on ? 'On · ' + (BG_STYLES.find(x => x[0] === bgNorm(s.bg).style) || [])[1] : 'Off'} — soft moving shapes behind the app</small></span></button></div><div class="form" style="margin-top:10px"><label>Animations<select data-sx="motion">${opts([['normal', 'Normal'], ['calm', 'Calm (subtle)'], ['off', 'Off']], s.motion || 'normal')}</select></label></div>`)
+  + sec('appearance', `<div id="thsec">${themeSectionHtml()}</div>${scaleSetting()}${densitySetting()}${lookSettingsHtml()}${typeof icoSettingsHtml === 'function' ? icoSettingsHtml() : ''}${typeof einkSettingsHtml === 'function' ? einkSettingsHtml() : ''}${typeof watchSettingsHtml === 'function' ? watchSettingsHtml() : ''}<div class="dgrid" style="margin-top:10px"><button data-m="bgfx">${ic('sparkles', 18)}<span><b>Background effects</b><small>${bgNorm(s.bg).on ? 'On · ' + (BG_STYLES.find(x => x[0] === bgNorm(s.bg).style) || [])[1] : 'Off'} — soft moving shapes behind the app</small></span></button></div><div class="form" style="margin-top:10px"><label>Animations<select data-sx="motion">${opts([['normal', 'Normal'], ['calm', 'Calm (subtle)'], ['off', 'Off']], s.motion || 'normal')}</select></label></div>`)
   + sec('notifications', notifSettingsHtml())
   + sec('access', a11ySettingsHtml())
   + sec('sound', `<h4 class="mh">Sound</h4><div class="snd"><div class="mrow tight"><label class="chkl"><input type="checkbox" data-snd="on"${s.sound.on !== false ? ' checked' : ''}> Sound effects</label><label class="chkl"><input type="checkbox" data-snd="haptic"${s.sound.haptic !== false ? ' checked' : ''}> Vibrate on phones</label></div><label class="vol">${ic('volume', 16)}<input type="range" min="0" max="1" step="0.05" data-snd="vol" value="${s.sound.vol}" aria-label="Volume"></label><div class="mrow tight">${Object.entries(SOUNDS).map(([k, v]) => `<button class="sbtn" data-play="${k}" title="Play this sound"><span class="pi">${ic('play', 13)}</span>${esc(v.label)}</button>`).join('')}</div></div>${csoundSettingsHtml()}
 <h4 class="mh">Focus timer</h4><div class="form"><label>Focus (min)<input type="number" min="1" max="180" data-p="focus" value="${s.pomo.focus}"></label>
 <label>Short break (min)<input type="number" min="1" max="60" data-p="short" value="${s.pomo.short}"></label>
-<label>Long break (min)<input type="number" min="1" max="120" data-p="long" value="${s.pomo.long}"></label></div>`)
+<label>Long break (min)<input type="number" min="1" max="120" data-p="long" value="${s.pomo.long}"></label></div>
+<div class="form"><label>Long break after<select data-pf="pomo.rounds" data-pfn="1">${opts([2, 3, 4, 5, 6, 8].map(n => [n, n + ' focus sessions']), s.pomo.rounds)}</select></label>
+<label>Next period<select data-pf="pomo.auto">${opts([['off', 'Waits for you to press Start'], ['break', 'Break starts by itself'], ['all', 'Breaks and focus start by themselves']], s.pomo.auto)}</select></label></div>`)
+  + sec('buttons', qbSettingsHtml())
   + sec('keys', keysSettingsHtml())
   + sec('sections', packsSettingsHtml())
-  + sec('data', `<h4 class="mh">Data, sync &amp; backup</h4><div class="dgrid">
+  + sec('data', `${historySettingsHtml()}<h4 class="mh">Data, sync &amp; backup</h4><div class="dgrid">
 <button data-m="vault">${ic(vaultOn() ? 'lock' : 'shield', 18)}<span><b>Encryption</b><small>${!vaultAvail() ? 'Needs https or the app' : vaultOn() ? 'On · ' + esc(vScopeLine(Vault.cfg)) + (Vault.key ? '' : ' · locked') : 'Off — protect your data with a passphrase'}</small></span></button>
 <button data-m="sync">${ic('cloud', 18)}<span><b>Sync</b><small>${Sync.on ? 'On · ' + esc((PROVIDERS[Sync.cfg.provider] || {}).label || '') : 'Off — WebDAV, Git, S3 or a file'}</small></span></button>
 <button data-m="export">${ic('download', 18)}<span><b>Export backup</b><small>Everything as one JSON file</small></span></button>
 <button data-m="impapps">${ic('upload', 18)}<span><b>Import from another app</b><small>TickTick, Todoist, Anytype, Trello…</small></span></button>
 <button data-m="import">${ic('upload', 18)}<span><b>Import a backup</b><small>Merge or replace · OpenTick JSON file</small></span></button>
 </div><h4 class="mh">Danger zone</h4><div class="dgrid"><button class="dz" data-m="wipe">${ic('trash', 18)}<span><b>Delete everything…</b><small>Tasks, lists, notes, habits and more · asks first</small></span></button></div>
-<h4 class="mh">Automatic backups</h4><div id="snaps" class="snaps"><p class="hint">Loading…</p></div>
+<h4 class="mh">Restore points on this device</h4><p class="hint">OpenTick keeps a copy inside the app once a day. Backups to a folder or a cloud account are under <b>Backups</b>.</p><div id="snaps" class="snaps"><p class="hint">Loading…</p></div>
 `)
-  + sec('widgets', `${isAndroidApp() ? `<div class="dgrid"><button data-m="widget">${ic('layers', 18)}<span><b>Home-screen widgets</b><small>Long-press the home screen → Widgets → OpenTick. There is one for tasks, lists, projects, notes, calendar, timetable, matrix, habits and focus.</small></span></button></div>` : `<div class="dgrid">${WG_KINDS.map(k => `<button data-m="widget" data-w="${k[0]}">${ic(k[2], 18)}<span><b>${k[1]}</b><small>${esc(k[3])}</small></span></button>`).join('')}</div><p class="hint">Small windows that stay on top and look like the app. They update as you work.</p>`}
+  + sec('backups', typeof backupSettingsHtml === 'function' ? backupSettingsHtml() : '')
+  + sec('widgets', `${isAndroidApp() ? `<div class="dgrid"><button data-m="widget">${ic('layers', 18)}<span><b>Home-screen widgets</b><small>Long-press the home screen → Widgets → OpenTick. There is one for tasks, lists, projects, notes, calendar, timetable, matrix, habits and focus.</small></span></button></div>` : `<div class="dgrid">${WG_KINDS.map(k => `<button data-m="widget" data-w="${k[0]}">${ic(k[2], 18)}<span><b>${k[1]}</b><small>${esc(k[3])}</small></span></button>`).join('')}</div><p class="hint">Small windows that stay on top and look like the app. They update as you work.</p><div class="dgrid"><button data-m="widget-close">${ic('x', 18)}<span><b>Close all widgets</b><small>Closes every open widget window, including one that stopped responding.</small></span></button></div>`}
 `)
   + sec('integrations', bridgeSettingsHtml())
   + sec('about', `<h4 class="mh">Help &amp; about</h4><div class="dgrid"><button data-m="help">${ic('book-open', 18)}<span><b>Help &amp; user guide</b><small>How everything works · printable</small></span></button><button data-m="aboutdlg">${ic('info', 18)}<span><b>About OpenTick</b><small>v${esc(APP_VERSION)} · source, licences &amp; credits</small></span></button></div>
 <div class="about">${logoHtml(40)}<div><b>OpenTick</b> <span class="ver">v${esc(APP_VERSION)}</span><br><span class="hint">${OTMETA.built ? 'Built ' + esc(OTMETA.built) + ' · ' : ''}Your data lives on this device. Turn on Sync to share it between devices, or export a JSON backup. Theme, sound and view settings stay per device.</span></div></div>
 ${updSettingsHtml()}
-${privacySettingsHtml()}`)
+${privacySettingsHtml()}${typeof logSettingsHtml === 'function' ? logSettingsHtml() : ''}`)
   + `</div></div><div class="mact"><button class="pri" data-m="ok">Done</button></div>`, m => { if (typeof prefTabShow === 'function') prefTabShow(m); if (!narrow(820) && $('#setq', m)) $('#setq', m).focus();
-    loadSnaps(m); scaleBind(m);
+    loadSnaps(m); scaleBind(m); if (typeof lgStatus === 'function') lgStatus(m);
     m.onchange = e => {
       const el = e.target;
+      if (typeof backupSettingsChange === 'function' && backupSettingsChange(el, m)) return;
+      if (typeof logSettingsChange === 'function' && logSettingsChange(el, m)) return;
+      if (typeof lacctChange === 'function' && lacctChange(el, m)) return;
       if (el.dataset.bnr) { S.settings.banners = el.checked; save(); return; }
       if (el.dataset.ck) { S.settings.clock[el.dataset.ck] = el.checked; save(); clockPaint(); return; }
       if (el.dataset.upd === 'auto') { updToggle(el.checked); return; }
@@ -335,16 +349,22 @@ ${privacySettingsHtml()}`)
       const mvb = e.target.closest('[data-pgmv]');
       if (mvb) { uiMovePage(mvb.dataset.pgmv, +mvb.dataset.d); const b = $('#sbv', m); if (b) b.innerHTML = uiSidebarSettings(); return; }
       const th = e.target.closest('[data-th]');
-      if (th) { S.settings.theme = th.dataset.th; applyTheme(); save(); const sec = $('#thsec', m); if (sec) sec.innerHTML = themeSectionHtml(); return; }
+      if (th) { S.settings.theme = th.dataset.th; applyTheme(); save(); pkstTheme(th.dataset.th); const sec = $('#thsec', m); if (sec) sec.innerHTML = themeSectionHtml(); return; }
       const b = e.target.closest('[data-m]');
       if (!b) { if (e.target.classList.contains('mback')) { closeModal(); render(); } return; }
       const a = b.dataset.m;
       if (typeof packsSettingsAct === 'function' && packsSettingsAct(a, b, m)) return;
+      if (typeof backupSettingsAct === 'function' && backupSettingsAct(a, b, m)) return;
+      if (typeof logSettingsAct === 'function' && logSettingsAct(a, b, m)) return;
+      if (lookSettingsAct(a, b, m)) return;
+      if (qbSettingsAct(a, b)) return;
+      if (statsSettingsAct(a)) return;
       if (a === 'ok') { closeModal(); render(); }
       else if (a === 'vault') { closeModal(); openVault(); }
       else if (a === 'export') exportData();
       else if (a === 'import') { closeModal(); importData(); }
       else if (a === 'widget') { if (isAndroidApp()) { widgetPush(true); toast('Long-press the home screen, choose Widgets, then OpenTick'); } else openMiniWidget(b.dataset.w || 'tasks'); }
+      else if (a === 'widget-close') closeAllWidgets().then(n => toast(n ? `Closed ${n} widget${n === 1 ? '' : 's'}` : 'No widgets are open'));
       else if (a === 'bgfx') { closeModal(); openBgSettings(); }
       else if (a === 'help') { closeModal(); openHelp(); }
       else if (a === 'aboutdlg') { closeModal(); openAbout(); }
@@ -628,7 +648,7 @@ function openHabit(h) {
   }, 'wide');
 }
 // one form for a new or an existing list: name, icon (or any emoji), colour and the list it sits inside
-const isEmojiIcon = i => !!i && !IC[i];
+const isEmojiIcon = i => !!i && !IC[i] && !icoLost(i);
 function iconColourFields(d, what) {
   return `<div class="lbl">Icon<input id="pk-isearch" type="search" placeholder="Search icons" autocomplete="off" aria-label="Search icons"><div class="ic-scroll" id="pk-icons">${iconGridHtml(d.icon, d.color)}<p class="hint ic-none" hidden>No icon matches that.</p></div><label class="hb-own">or use an emoji <input id="pk-emoji" maxlength="8" value="${isEmojiIcon(d.icon) ? esc(d.icon) : ''}" placeholder="🙂" autocomplete="off"></label></div>
 <div class="lbl">Colour<div class="sw">${COLORS.map(([c, n]) => `<button type="button" style="--c:${c}" data-c="${c}" title="${n}" aria-label="${n}"></button>`).join('')}<input type="color" id="pk-cust" value="${/^#[0-9a-f]{6}$/i.test(d.color) ? d.color : '#4772fa'}" title="Custom colour"></div></div>`;
@@ -663,6 +683,7 @@ function openListForm(l, parent = '') {
 <label>Name<input id="pk-name" value="${esc(d.name)}" placeholder="e.g. Groceries" autocomplete="off"></label>
 ${iconColourFields(d)}
 <label>Inside<select id="pk-parent">${parents()}</select></label>
+<label>Tags<input id="pk-tags" value="${esc(tlTags(l).map(g => '#' + g).join(' '))}" placeholder="#anna #website" autocomplete="off"></label>${l ? tlFormHint(l) : '<p class="hint">Everything with the same tag is linked to this list: tasks, notes, projects, people.</p>'}
 ${bannerFields(d, d.color)}</div>
 <div class="mact">${isNew ? '' : '<button class="danger" data-m="del">Delete</button>'}<span class="sp"></span><button data-m="no">Cancel</button><button class="pri" data-m="save">Save</button></div>`, m => {
     const click = iconColourWire(m, d); $('#pk-name', m).focus();
@@ -678,8 +699,9 @@ ${bannerFields(d, d.color)}</div>
       else if (b.dataset.m === 'save') {
         d.name = $('#pk-name', m).value.trim(); if (!d.name) { toast('Give the list a name'); $('#pk-name', m).focus(); return; }
         const em = $('#pk-emoji', m).value.trim(); if (em) d.icon = em;
-        if (isNew) { const nl = { id: uid(), name: d.name, color: d.color, sections: [], created: Date.now(), parent: d.parent || null }; if (d.icon) nl.icon = d.icon; bannerSet(nl, d.banner); S.lists.push(nl); if (d.parent) S.settings.ui.fold['l:' + d.parent] = false; save(); closeModal(); sfx('add'); setNav('list:' + nl.id); }
-        else { l.name = d.name; l.color = d.color; l.parent = d.parent || null; if (d.icon) l.icon = d.icon; else delete l.icon; bannerSet(l, d.banner); save(); closeModal(); refresh(); }
+        const tg = tlParse($('#pk-tags', m).value);
+        if (isNew) { const nl = { id: uid(), name: d.name, color: d.color, sections: [], created: Date.now(), parent: d.parent || null }; if (d.icon) nl.icon = d.icon; if (tg.length) nl.tags = tg; bannerSet(nl, d.banner); S.lists.push(nl); if (d.parent) S.settings.ui.fold['l:' + d.parent] = false; save(); closeModal(); sfx('add'); setNav('list:' + nl.id); }
+        else { l.name = d.name; l.color = d.color; l.parent = d.parent || null; if (d.icon) l.icon = d.icon; else delete l.icon; if (tg.length) l.tags = tg; else delete l.tags; bannerSet(l, d.banner); save(); closeModal(); refresh(); }
       } else if (b.dataset.m === 'del') { closeModal(); U.nav = 'list:' + l.id; ACT.listmenu({ dataset: { lid: l.id } }); }
     };
   }, 'wide');
@@ -691,6 +713,7 @@ function openProjectForm(p) {
   const tree = listTree(), pickers = () => tree.length ? tree.map(({ l, depth }) => `<label class="pk-l" style="--d:${depth}"><input type="checkbox" data-lid="${esc(l.id)}"${d.ids.has(l.id) ? ' checked' : ''}><span class="ni" style="color:${l.color}">${listIcon(l, 16)}</span><span>${esc(l.name)}</span></label>`).join('') : '<p class="hint">Create a list first, then link it here.</p>';
   openModal(`<h3>${isNew ? 'New project' : 'Edit project'}</h3><div class="pk-prev" id="pk-prev"></div><div class="form one">
 <label>Name<input id="pk-name" value="${esc(d.name)}" placeholder="e.g. Website relaunch" autocomplete="off"></label>
+<label>Tags<input id="pk-tags" value="${esc(tlTags(p).map(g => '#' + g).join(' '))}" placeholder="#anna #website" autocomplete="off"></label>${p ? tlFormHint(p) : '<p class="hint">Everything with the same tag is linked to this project: tasks, notes, lists, people.</p>'}
 <div class="lbl">Lists in this project<div class="pk-lists">${pickers()}</div><p class="hint">Ticking a list brings its sublists along. A list can belong to several projects.</p></div>
 ${iconColourFields(d)}
 ${bannerFields(d, d.color)}</div>
@@ -706,9 +729,9 @@ ${bannerFields(d, d.color)}</div>
       else if (b.dataset.m === 'save') {
         d.name = $('#pk-name', m).value.trim(); if (!d.name) { toast('Give the project a name'); $('#pk-name', m).focus(); return; }
         const em = $('#pk-emoji', m).value.trim(); if (em) d.icon = em;
-        const ids = tree.map(x => x.l.id).filter(id => d.ids.has(id));
-        if (isNew) { const np = { id: uid(), name: d.name, color: d.color, listIds: ids, created: Date.now() }; if (d.icon) np.icon = d.icon; bannerSet(np, d.banner); S.projects.push(np); save(); closeModal(); sfx('add'); setNav('project:' + np.id); }
-        else { Object.assign(p, { name: d.name, color: d.color, listIds: ids }); if (d.icon) p.icon = d.icon; else delete p.icon; bannerSet(p, d.banner); save(); closeModal(); refresh(); }
+        const ids = tree.map(x => x.l.id).filter(id => d.ids.has(id)), tg = tlParse($('#pk-tags', m).value);
+        if (isNew) { const np = { id: uid(), name: d.name, color: d.color, listIds: ids, created: Date.now() }; if (d.icon) np.icon = d.icon; if (tg.length) np.tags = tg; bannerSet(np, d.banner); S.projects.push(np); save(); closeModal(); sfx('add'); setNav('project:' + np.id); }
+        else { Object.assign(p, { name: d.name, color: d.color, listIds: ids }); if (tg.length) p.tags = tg; else delete p.tags; if (d.icon) p.icon = d.icon; else delete p.icon; bannerSet(p, d.banner); save(); closeModal(); refresh(); }
       } else if (b.dataset.m === 'del') {
         closeModal();
         if (await askConfirm(`Delete the project “${p.name}”? Its lists, tasks and notes are not affected.`)) { notesDetach('project', p.id); S.projects = S.projects.filter(x => x !== p); save(); if (U.nav === 'project:' + p.id) setNav('today'); else refresh(); } else openProjectForm(p);
@@ -842,6 +865,7 @@ const ACT = {
     if (e.target.closest('a,input')) return; // links and checkboxes act on their own
     U.nMode = 'write'; renderDetail(); const ta = $('textarea[data-f="notes"]'); if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
   },
+  nundo: el => undoPress(el, false), nredo: el => undoPress(el, true), // the undo and redo buttons of the editors (undo.js)
   nfmt: el => { const f = el.dataset.for; if (f && /^#[nx]-ta$/.test(f) && BE.cur && BE.cur.o.pre === f[1] && $(`#${f[1]}-ed`) && $(`#${f[1]}-ed`).classList.contains('ed-blocks') && bedFormat(el.dataset.k)) return; mdFormat(el.dataset.k, f ? $(f) : null); },
   ...NOTE_ACT,
   ...RECUR_ACT,
@@ -871,7 +895,7 @@ const ACT = {
   hkind: el => { const k = el.dataset.k, l = U.hist.kinds; U.hist.kinds = l.includes(k) ? l.filter(x => x !== k) : [...l, k]; U.hist.shown = 150; renderMain(); },
   hreset: () => { U.hist.acts = []; U.hist.kinds = []; U.hist.q = ''; U.hist.shown = 150; renderMain(); },
   hmore: () => { U.hist.shown += 150; $('#hlist').innerHTML = histListHtml(); },
-  hclear: async () => { if (await askConfirm('Clear the whole history? Your tasks and notes are not affected.', 'Clear')) { S.history = []; save(); renderMain(); } },
+  hclear: async () => { if (await askConfirm('Clear the whole history list? Your tasks and notes are not affected, and Statistics keep their counts.', 'Clear')) { S.history = []; save(); renderMain(); } },
   hopen: el => {
     const k = el.dataset.k, id = el.dataset.id;
     if (k === 'task') {
@@ -925,6 +949,7 @@ const ACT = {
   pcustom: () => { const i = $('#pcus'); if (i && pCustom(i.value)) renderMain(); },
   pskip: () => { pSet(P.mode === 'focus' ? 'short' : 'focus'); renderMain(); },
 };
+Object.assign(ACT, ST_ACT, B2_ACT, TB_ACT, PR_ACT); // Statistics' (stats.js) and the batch bar's (batch2.js) buttons
 document.addEventListener('click', e => {
   if (U.suppress && Date.now() - U.suppress < 80) { U.suppress = 0; e.preventDefault(); return; } // the click that ends a block resize
   const a = e.target.closest('a[href]');
@@ -987,6 +1012,7 @@ document.addEventListener('change', async e => {
     save(); P.act = pActive(); wlSync(); renderMain(); return;
   }
   if (el.dataset.hsel) { U.hist[el.dataset.hsel] = el.value; renderMain(); return; }
+  if (el.dataset.stf !== undefined) { stChange(el); return; }
   if (el.dataset.gs) { if (el.dataset.gs === 'list') U.gList = el.value; else { S.settings.gantt[el.dataset.gs] = el.value; save(); } U.gScrollReset = true; renderMain(); return; }
   if (el.dataset.sel) {
     if (el.dataset.sel === 'ptask') P.task = el.value; else if (el.dataset.sel === 'projlist') { U.projList[el.dataset.pid] = el.value; renderMain(); } else { S.settings[el.dataset.sel] = el.value; if (el.dataset.sel === 'sort') S.settings.sortDir = null; /* each sort starts in its natural direction */ save(); renderMain(); }
@@ -1045,18 +1071,13 @@ document.addEventListener('keydown', e => {
     if (e.key === 'Tab') { mdTab(el, e); return; }
   }
   if (e.key === 'Escape') { if (U.nFull && !$('#modal.on') && !$('.bed-pop')) { noteFull(false); return; } if ($('#modal.on')) { const b = $('.mback'); if (b) b.click(); } else if (U.sel) closeDetail(); else document.body.classList.remove('drawer'); return; }
-  if ((e.key === 'k' && (e.ctrlKey || e.metaKey)) || (e.key === '/' && !typing)) { e.preventDefault(); const sq = $('#modal.on #setq'); if (sq) { sq.focus(); return; } if (!$('#modal.on')) openSearch(''); return; }
-  if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && !($('#modal.on'))) {
-    if (e.key === '[') { e.preventDefault(); uiToggle('side'); return; }
-    if (e.key === ']') { e.preventDefault(); uiToggle('detail'); return; }
-    if (e.key === '\\') { e.preventDefault(); uiFocus(); return; }
-  }
-  if (e.key === 'n' && !typing && !e.ctrlKey && !e.metaKey) { const a = $('#add'); if (a) { e.preventDefault(); a.focus(); } }
+  // Search, the side panels, New task, the palette and the shortcut list are in the shortcut registry now (keys.js), so the person can choose their keys
 });
 
 /* ---------- notes editing helpers ---------- */
 function mdFormat(kind, ta) {
   ta = ta || $('textarea[data-f="notes"]'); if (!ta) return;
+  if (typeof undoMark === 'function') undoMark(ta); // so Ctrl+Z can take this back, with the caret where it was (undo.js)
   let a = ta.selectionStart, b = ta.selectionEnd, v = ta.value;
   const sel = v.slice(a, b);
   const wrap = (l, r, ph) => { const inner = sel || ph; v = v.slice(0, a) + l + inner + r + v.slice(b); a += l.length; b = a + inner.length; };
@@ -1084,6 +1105,8 @@ function mdFormat(kind, ta) {
   else if (kind === 'h') lines(/^#{1,6}\s/, '## ', /^#{1,6}\s+/);
   else if (kind === 'hr') insert('---\n', 4, 0);
   else if (kind === 'table') insert('| Column | Column |\n|---|---|\n|  |  |\n', 2, 6);
+  else if (kind === 'tref') { taskRefInsert(ta); return; }
+  else if (kind === 'tgref') { tagRefInsert(ta); return; }
   else if (kind === 'mention') { ctMentionPick(ta); return; } // pick a person from Contacts; @[Name] goes in at the caret
   ta.value = v; ta.setSelectionRange(a, b); ta.focus();
   ta.dispatchEvent(new Event('input', { bubbles: true })); // the editor's own input handler stores the text, so every editor behaves the same
@@ -1102,7 +1125,7 @@ function mdTab(ta, e) {
 }
 // Enter at the end of a list item continues the list (an empty item ends it)
 function mdEnter(ta, e) {
-  if (e.shiftKey || ta.selectionStart !== ta.selectionEnd) return;
+  if (e.shiftKey || ta.selectionStart !== ta.selectionEnd || (S.settings.notes || {}).autoList === false) return;
   const v = ta.value, p = ta.selectionStart, eol = v.indexOf('\n', p);
   if (eol !== -1 && eol !== p) return;
   const s0 = v.lastIndexOf('\n', p - 1) + 1, m = v.slice(s0, p).match(/^(\s*)([-*+]|(\d+)([.)]))\s+(\[[ xX]\]\s+)?(.*)$/);
@@ -1270,6 +1293,7 @@ document.addEventListener('touchend', e => { if (!swipe) return; const t = e.cha
 let APP_STARTED = false;
 function appStart() {
   APP_STARTED = true;
+  logI('app', WIDGET ? 'widget window started' : 'started', { version: APP_VERSION, platform: lgPlatform(), tasks: S.tasks.length, notes: S.notes.length, encrypted: !!(Vault.cfg && Vault.cfg.scopes && (Vault.cfg.scopes.local || Vault.cfg.scopes.sync)) }); // counts only, never what is in them
   if (!WIDGET) homeApply();
   motionApply(); a11yApply();
   applyTheme();
@@ -1289,6 +1313,7 @@ function appStart() {
   startSync();
   if (!WIDGET) setTimeout(() => { try { tzWatch(); } catch (e) { /* later */ } }, 600); // did the device change zone while OpenTick was closed?
   if (!WIDGET) updStart(); // does nothing unless the person turned the update check on
+  if (!WIDGET && typeof backupStart === 'function') backupStart(); // does nothing unless the person chose where backups go (Settings → Backups)
   if (!WIDGET) { setTimeout(widgetPull, 900); window.addEventListener('focus', widgetPull); widgetPush(); bgStart(); }
 }
 // the data is open again (unlocked after a lock, or switched to another vault): show it, and bring the reminders and sync back
@@ -1297,6 +1322,7 @@ function appResume() {
   motionApply(); a11yApply(); applyTheme(); applyScale(null, { quiet: true }); bgApply(); uiApply(); clockPaint(); paintDock();
   render(); checkReminders(); csoundLoad(true); widgetPush(true); bgSync(true);
   if (Sync.on) setTimeout(() => syncNow(), 400);
+  if (!WIDGET && typeof backupTick === 'function') setTimeout(backupTick, 3000); // a backup that waited for the unlock
 }
 // a change made in another window of the app (a mini widget, a second tab) arrives through storage; encrypted data is opened first
 async function storageReload() {

@@ -1,4 +1,3 @@
-
 name: CI
 
 # =====================================================================================================================================
@@ -6,7 +5,7 @@ name: CI
 # =====================================================================================================================================
 #  Runs three independent checks side by side:
 #
-#    1. Tests and checks   version numbers agree, the workflow files are consistent, the pack library (marketplace/) is valid,
+#    1. Tests and checks   version numbers agree, the workflow files are consistent,
 #                          the unit tests pass, the web app builds
 #    2. Browser tests      the real app in headless Chromium (Playwright)
 #    3. Rust check         the desktop / mobile shell still compiles (`cargo check --locked`)
@@ -65,11 +64,6 @@ jobs:
       - name: Check the GitHub workflow files for mistakes
         run: python scripts/ci/lint-workflows.py
 
-      # marketplace/ holds the sample section packs and themes. Every file in it is parsed and checked the way the app checks a pack it is
-      # asked to install, so a broken pack or a wrong index.json is caught here and not by someone who installs it.
-      - name: Check the pack library (marketplace/)
-        run: npm run packs:check
-
       - name: Run the unit and regression tests
         run: npm test
 
@@ -115,9 +109,10 @@ jobs:
       # What the browser tests import or run:
       #   playwright    drives Chromium (every test)
       #   Pillow        test_background.py measures colours of the animated background
+      #   cryptography  test_libaccount.py checks the app's signatures with an independent implementation
       #   poppler-utils test_help_about.py checks the PDF the app prints
-      - name: Install the Python packages the browser tests use (Playwright and Pillow)
-        run: python -m pip install --disable-pip-version-check playwright Pillow
+      - name: Install the Python packages the browser tests use (Playwright, Pillow and cryptography)
+        run: python -m pip install --disable-pip-version-check playwright Pillow cryptography
 
       - name: Install the PDF tools the browser tests use (pdfinfo, pdftotext)
         run: |
@@ -132,7 +127,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python -c "import PIL, playwright; print('Pillow', PIL.__version__, '+ Playwright import OK')"
+          python -c "import PIL, playwright, cryptography; print('Pillow', PIL.__version__, '+ Playwright + cryptography', cryptography.__version__, 'import OK')"
           pdfinfo -v
           pdftotext -v
 

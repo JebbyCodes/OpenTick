@@ -32,7 +32,6 @@ function widgetTasks(limit = 12) {
 const widgetCount = () => S.tasks.filter(t => !t.deleted && !t.log && t.status === 'open' && t.due && t.due <= todayStr()).length;
 /* what the Android widgets show besides tasks. Each piece is small, and a failure in one leaves the others working. */
 const wgSafe = (fn, d) => { try { return fn(); } catch (e) { return d; } };
-const wgOpen = ids => S.tasks.filter(t => !t.deleted && !t.log && t.status === 'open' && ids.has(t.listId));
 function wgLists() { const td = todayStr(); return S.lists.slice(0, 9).map(l => { const ts = S.tasks.filter(t => !t.deleted && !t.log && t.status === 'open' && t.listId === l.id); return { id: l.id, n: l.name, c: cssHex(l.color, '#4772fa'), o: ts.length, l: ts.filter(t => t.due && t.due < td).length }; }); }
 function wgProjects() { const td = todayStr(); return S.projects.slice(0, 5).map(p => { const st = homeStats(scopeTasks('project:' + p.id)); return { id: p.id, n: p.name, c: cssHex(p.color, '#4772fa'), pct: st.pct, o: st.open, l: st.late }; }); }
 function wgNotes() { return [...S.notes].filter(n => !n.deleted).sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || b.updated - a.updated).slice(0, 6).map(n => ({ id: n.id, t: noteTitle(n), s: noteSnippet(n).slice(0, 90), pin: !!n.pinned })); }
@@ -122,7 +121,27 @@ async function openMiniWidget(kind = 'tasks') {
     w.once('tauri://error', e => toast('Could not open the widget: ' + (e && e.payload || e)));
   } catch (e) { toast('Could not open the widget: ' + (e.message || e)); }
 }
-async function closeMiniWidget() { const T = TAURI(); try { if (T && T.window) await T.window.getCurrentWindow().close(); else window.close(); } catch (e) { window.close(); } }
+// Closes THIS widget window. Inside the desktop app a window can only be closed through the window API: window.close() does nothing there (a webview may not close
+// itself), and falling back to it is what used to leave an empty, undraggable window behind. If the API refuses (permission, platform), say so and keep the widget
+// working; Settings → Widgets has "Close all widgets" for the same job from the main window.
+async function closeMiniWidget() {
+  const T = TAURI(), cur = T && T.window && T.window.getCurrentWindow && T.window.getCurrentWindow();
+  if (!T) { window.close(); return; } // a browser popup opened by openMiniWidget closes itself
+  if (cur) for (const how of ['close', 'destroy']) { try { await cur[how](); return; } catch (e) { /* try the next way */ } }
+  toast('This widget could not close itself. Use “Close all widgets” in OpenTick’s settings.');
+}
+// every mini-widget window that is open, closed from the main window (also clears one that went blank). Returns how many were closed.
+async function closeAllWidgets() {
+  const T = TAURI(), WW = T && T.webviewWindow && T.webviewWindow.WebviewWindow; if (!WW) return 0;
+  let n = 0;
+  for (const label of [...WG_KINDS.map(k => 'widget-' + k[0]), 'widget']) {
+    let w = null; try { w = await WW.getByLabel(label); } catch (e) { w = null; }
+    if (!w) continue;
+    let ok = false; for (const how of ['close', 'destroy']) { try { await w[how](); ok = true; break; } catch (e) { /* next */ } }
+    if (ok) n++;
+  }
+  return n;
+}
 async function focusMain() { const T = TAURI(); try { const WW = T.webviewWindow.WebviewWindow, m = await WW.getByLabel('main'); if (m) { await m.show(); await m.setFocus(); } } catch (e) { /* ignore */ } }
 
 /* ---------- the widget views (?widget=1&w=…) ----------

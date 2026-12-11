@@ -76,7 +76,7 @@ const BR_CMDS = {
     const min = Math.round(+a.minutes), ts = +a.endedAt || Date.now(); if (!(min >= 1 && min <= 600)) throw brErr('bad_args', 'minutes must be 1 to 600');
     const task = a.taskId ? getT(brStr(a.taskId, 40)) : null; if (a.taskId && (!task || task.deleted)) throw brErr('not_found', 'No such task');
     if (ts > Date.now() + 6e4 || ts < Date.now() - 30 * 864e5) throw brErr('bad_args', 'endedAt must be within the last 30 days');
-    S.pomo.push({ ts, min, task: task ? task.id : null, src: app }); save(); return { recorded: true };
+    S.pomo.push({ ts, min, task: task ? task.id : null, src: app }); actFocus(min, task ? task.id : null, ts); save(); return { recorded: true };
   } },
   'countdowns.list': { perm: 'countdowns:read', run: a => ({ countdowns: S.countdowns.filter(c => !c.archived && scopeHas(brStr(a.scope, 120), c)).map(brCountdown) }) },
   // bring OpenTick forward on a task, page or list
@@ -146,6 +146,8 @@ function brReply(base, params) {
   openExternal(u.toString()); return true;
 }
 async function bridgeHandleUrl(raw) {
+  if (typeof oaHandleUrl === 'function' && oaHandleUrl(raw)) return true; // a cloud-backup sign-in coming back (cloudbk.js): checked against the state of the attempt, so a made-up link does nothing
+  if (typeof llHandleUrl === 'function' && llHandleUrl(raw)) return true; // a link from the pack library's website (liblink.js): opens “Add a pack by code”, needs no integrations
   const r = bridgeParseUrl(raw); if (!r) return false;
   const res = r.bad ? brErr('bad_args', r.bad) : await bridgeCall({ app: r.app, token: r.token, cmd: r.cmd, args: r.args });
   if (res.ok) { if (!brReply(r.success, { ok: '1', result: JSON.stringify(res.result) })) toast('Done: ' + r.cmd); }
@@ -202,7 +204,7 @@ const BR_ACT = {
 /* ---------- desktop and iOS apps: links arrive from the shell ----------
    The Rust side (src-tauri/src/link.rs) keeps links that came before the page was ready; link_take hands them over and from then on each
    one arrives as the "opentick-link" event. The scheme itself is registered for this user (Windows registry, Linux desktop entry) only
-   while integrations are switched on; macOS and iOS declare it in Info.plist, Android in its manifest. */
+   while integrations are switched on (or a cloud sign-in is under way, or “Open library links in this app” is on); macOS and iOS declare it in Info.plist, Android in its manifest. */
 let brNativeOn = false;
 async function bridgeNative() {
   const T = typeof TAURI === 'function' ? TAURI() : null;
@@ -213,7 +215,7 @@ async function bridgeNative() {
       if (T.event && T.event.listen) await T.event.listen('opentick-link', e => bridgeHandleUrl(String(e && e.payload || '')));
       for (const u of (await T.core.invoke('link_take')) || []) bridgeHandleUrl(String(u));
     }
-    if (typeof desktopApp === 'function' && desktopApp()) await T.core.invoke('link_scheme', { on: brOn() });
+    if (typeof desktopApp === 'function' && desktopApp()) await T.core.invoke('link_scheme', { on: brOn() || (typeof clSchemeWanted === 'function' && clSchemeWanted()) || (typeof llSchemeWanted === 'function' && llSchemeWanted()) });
   } catch (e) { brNativeOn = false; /* an older shell without the commands: links simply do not arrive */ }
 }
 

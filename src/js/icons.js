@@ -110,14 +110,14 @@ const ICON_CATS = [
 { const all = []; for (const [, ks] of ICON_CATS) for (const k of ks) if (IC[k] && !all.includes(k)) all.push(k); LIST_ICONS.length = 0; LIST_ICONS.push(...all); }
 
 // an icon of any kind: one of ours, or an emoji. `fallback` is the icon name drawn when there is none ('' draws nothing)
-const iconAny = (i, n = 18, fallback = '') => (i && IC[i] ? ic(i, n) : i ? `<span class="emo" style="font-size:${Math.round(n * 0.9)}px">${esc(i)}</span>` : fallback ? ic(fallback, n) : '');
+const iconAny = (i, n = 18, fallback = '') => (i && IC[i] ? ic(i, n) : i && !icoLost(i) ? `<span class="emo" style="font-size:${Math.round(n * 0.9)}px">${esc(i)}</span>` : fallback ? ic(fallback, n) : '');
 // a task's own icon, drawn before its title (nothing when it has none)
 const taskIcon = (t, n = 15) => (t && t.icon ? `<span class="tic" style="color:${listOf(t.listId).color}">${iconAny(t.icon, n)}</span>` : '');
 
 /* ---------- the picker ---------- */
-const iconSearchText = k => k.replace(/-/g, ' ');
+const iconSearchText = k => k.replace(/^[^.]*\./, '').replace(/[-_]/g, ' '); // (an icon from a pack is named "pack.icon"; people search for the icon)
 function iconGridHtml(cur, color) {
-  return ICON_CATS.map(([name, ks]) => `<div class="ic-cat" data-cat><div class="ic-h">${esc(name)}</div><div class="ic-grid">${ks.filter(k => IC[k]).map(k => `<button type="button" data-i="${k}" data-q="${esc(iconSearchText(k) + ' ' + name.toLowerCase())}" class="${k === cur ? 'on' : ''}" title="${esc(iconSearchText(k))}" aria-label="${esc(iconSearchText(k))}" style="color:${color}">${ic(k, 20)}</button>`).join('')}</div></div>`).join('');
+  return ICON_CATS.concat(typeof icoCats === 'function' ? icoCats() : []).map(([name, ks]) => `<div class="ic-cat" data-cat><div class="ic-h">${esc(name)}</div><div class="ic-grid">${ks.filter(k => IC[k]).map(k => `<button type="button" data-i="${k}" data-q="${esc(iconSearchText(k) + ' ' + name.toLowerCase())}" class="${k === cur ? 'on' : ''}" title="${esc(iconSearchText(k))}" aria-label="${esc(iconSearchText(k))}" style="color:${color}">${ic(k, 20)}</button>`).join('')}</div></div>`).join('');
 }
 // narrow the grid to the icons matching a search; a heading with nothing under it is hidden as well
 function iconFilter(root, q) {
@@ -132,7 +132,7 @@ function iconFilter(root, q) {
 // a stand-alone picker: resolves to an icon name or emoji, '' for "no icon", or null when cancelled
 const pickIcon = (cur = '', color = 'var(--acc)', title = 'Choose an icon') => new Promise(res => {
   const done = v => { closeModal(); res(v); };
-  openModal(`<h3>${esc(title)}</h3><div class="ic-pick"><input id="ip-q" type="search" placeholder="Search icons" autocomplete="off" aria-label="Search icons"><div class="ic-scroll" id="ip-g">${iconGridHtml(cur, color)}<p class="hint ic-none" hidden>No icon matches that.</p></div></div><div class="mrow"><label class="hb-own">or use an emoji <input id="ip-emoji" maxlength="8" value="${cur && !IC[cur] ? esc(cur) : ''}" placeholder="🙂" autocomplete="off"></label><button data-n="1">No icon</button></div><div class="mact"><button data-m="no">Cancel</button><button class="pri" data-m="emoji">Use emoji</button></div>`, m => {
+  openModal(`<h3>${esc(title)}</h3><div class="ic-pick"><input id="ip-q" type="search" placeholder="Search icons" autocomplete="off" aria-label="Search icons"><div class="ic-scroll" id="ip-g">${iconGridHtml(cur, color)}<p class="hint ic-none" hidden>No icon matches that.</p></div></div><div class="mrow"><label class="hb-own">or use an emoji <input id="ip-emoji" maxlength="8" value="${cur && !IC[cur] && !icoLost(cur) ? esc(cur) : ''}" placeholder="🙂" autocomplete="off"></label><button data-n="1">No icon</button></div><div class="mact"><button data-m="no">Cancel</button><button class="pri" data-m="emoji">Use emoji</button></div>`, m => {
     m.oninput = e => { if (e.target.id === 'ip-q') iconFilter(m, e.target.value); };
     m.onkeydown = e => { if (e.key === 'Enter' && e.target.id === 'ip-emoji' && e.target.value.trim()) done(e.target.value.trim()); };
     m.onclick = e => {

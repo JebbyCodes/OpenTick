@@ -19,14 +19,15 @@ const svcCfg = () => ({ on: true, tray: true, autostart: false, persist: true, k
 const bgNative = () => { const p = bgPlat(); return svcCfg().on && (p === 'android' || p === 'desktop'); };
 
 /* ---- the plan ---- */
-function bgTimeline(now) {
+// minimal: the shape that may be shown with encryption on (times, subject, room; no teacher names)
+function bgTimeline(now, minimal) {
   if (typeof ttItems !== 'function' || typeof scHas !== 'function') return [];
   const out = [], day0 = new Date(now); day0.setHours(0, 0, 0, 0);
   for (let i = 0; i < 3; i++) {
     const d = addDays(day0, i), k = ymd(d), t = ttItems(d), items = [];
     if (!t.off) for (const it of t.items) {
       if (it.k !== 'lesson' && it.k !== 'slot') continue;
-      const lsn = it.k === 'lesson', te = lsn ? (scTeacherOf(it.l, it.s) || {}).name || '' : '';
+      const lsn = it.k === 'lesson', te = lsn && !minimal ? (scTeacherOf(it.l, it.s) || {}).name || '' : '';
       items.push({ as: new Date(`${k}T${fmtHM(it.a)}`).getTime(), bs: new Date(`${k}T${fmtHM(it.b)}`).getTime(), tm: fmtRange(fmtHM(it.a), fmtHM(it.b)), n: lsn ? scLessonName(it) : it.s.title, r: lsn ? scRoom(it.l, it.s) : (it.s.loc || ''), te, c: cssHex(lsn ? (it.s ? it.s.color : '#888888') : it.s.color, '#888888') });
     }
     items.sort((a, b) => a.as - b.as);
@@ -34,13 +35,21 @@ function bgTimeline(now) {
   }
   return out;
 }
+/* With local encryption on, the plan is "generic" (no titles, no lessons) unless the person allowed more:
+     • Vault.cfg.widgets (Android): a readable summary of today for the home-screen widgets;
+     • Vault.cfg.tray (desktop, 0.10.1): the timetable in the tray icon. It is shown ONLY while OpenTick is unlocked, it is only times, subjects and rooms
+       (no teacher names, no tasks, no reminder text), and it lives in the Rust side's memory, never in a file. Locking (by hand, by the idle timer, or by
+       closing the vault) pushes a plan without it straight away, so the tray goes back to "hidden" the moment the key is gone. */
+const bgEncrypted = () => !!(Vault.cfg && Vault.cfg.scopes && Vault.cfg.scopes.local);
+const bgTrayAllowed = () => bgPlat() === 'desktop' && bgEncrypted() && !!Vault.cfg.tray && !Vault.locked && !!Vault.key && !!svcCfg().tray;
 function bgPlan(now = Date.now()) {
-  const c = svcCfg(), locked = widgetLocked(), generic = !!(Vault.cfg && Vault.cfg.scopes && Vault.cfg.scopes.local && !Vault.cfg.widgets) || !!Vault.locked;
-  const plan = { v: 1, at: now, plat: bgPlat(), cfg: { on: !!c.on, tray: !!c.tray, close: !!c.keep, autostart: !!c.autostart, persist: !!c.persist }, locked, rem: [], tl: [] };
+  const c = svcCfg(), generic = (bgEncrypted() && !Vault.cfg.widgets) || !!Vault.locked, trayOk = bgTrayAllowed(), hidden = generic && !trayOk;
+  const plan = { v: 1, at: now, plat: bgPlat(), cfg: { on: !!c.on, tray: !!c.tray, close: !!c.keep, autostart: !!c.autostart, persist: !!c.persist }, locked: hidden, rem: [], tl: [] };
   if (!c.on || Vault.locked) return plan;
   plan.rem = remEntries(now, now + BG_DAYS * 864e5).filter(e => !S.fired[e.key]).slice(0, BG_MAX)
     .map(e => ({ k: e.key, at: e.at, exp: e.exp, t: generic ? 'OpenTick reminder' : e.title, b: generic ? 'Open OpenTick to see it' : e.body, kind: e.kind }));
   if (c.persist && !generic) plan.tl = wgSafe(() => bgTimeline(now), []);
+  else if (trayOk) plan.tl = wgSafe(() => bgTimeline(now, true), []);
   return plan;
 }
 
@@ -96,7 +105,7 @@ function svcSettingsHtml() {
 ${row('on', 'Run in the background', 'Keeps reminders and the timetable going when OpenTick is not on screen.', c.on)}
 ${p === 'desktop' ? row('keep', 'Keep running when the window is closed', 'Closing the window hides OpenTick to the system tray instead of quitting. Quit from the tray menu.', c.keep) + row('tray', 'Tray icon with today’s timetable', 'Shows the current and next lesson (and today’s whole timetable) from the tray. The room is shown as its title where the system allows.', c.tray) + row('autostart', 'Start when I sign in', 'Starts hidden in the tray so reminders are never missed.', c.autostart) : ''}
 ${p === 'android' ? row('persist', 'Keep OpenTick active (shows under Active apps)', 'Runs a small foreground service so Android keeps OpenTick alive and lists it under Active apps. Its notification shows the lesson you are in or the next one (the room is its icon), or your next reminder when you have no timetable. Expand it for more. Turn this off to remove the notification; reminders still arrive.', c.persist) : ''}
-<p class="hint">Nothing is sent anywhere: the schedule stays on this device. With encryption on, background notifications are generic unless you allow widgets to show a summary.</p>`;
+<p class="hint">Nothing is sent anywhere: the schedule stays on this device. With encryption on, background notifications are generic unless you allow widgets to show a summary.</p>${p === 'desktop' && c.tray && bgEncrypted() && !Vault.cfg.tray ? `<div class="dgrid"><button data-m="vault">${ic('shield', 18)}<span><b>Timetable in the tray is hidden by encryption</b><small>You can allow it while OpenTick is unlocked, in the encryption settings</small></span></button></div>` : ''}`;
 }
 
 /* the page side: start, and keep the plan fresh */
