@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.4
+
+**Fixed**
+- **Boot issues** - fixed specific boot issues more related to pack usage and benchmarking.
+
+**Dependencies**
+- Updated some dependencies to their latest version.
+
 ## 0.10.3
 
 **Fixed**

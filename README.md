@@ -110,10 +110,9 @@ Open http://localhost:8080 (the e-ink edition is at `/eink/`, the smartwatch edi
 
 Every [release](https://github.com/JebbyCodes/OpenTick/releases) also has the image as plain downloads, so you can install without the registry: `OpenTick_<version>_docker-amd64.tar.gz` (also `arm64`, `armv7`, `i386`) loaded with `gunzip -c <file> | docker load`, and a compose file pinned to that version (`OpenTick_<version>_docker-compose.yml`).
 
-## What's new in 0.10.3
+## What's new in 0.10.4
 
-**Fixed**
-- **Backend CI testing** - particularly with the zoom testing.
+- TODO: describe what is new in this release.
 
 Earlier releases are listed in [CHANGELOG.md](CHANGELOG.md).
 
