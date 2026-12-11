@@ -107,6 +107,13 @@ for (const f of WF) {
   }
 }
 
+const desktop = wf('build-desktop.yml');
+assert.match(
+  desktop,
+  /! -name 'linuxdeploy-plugin-appimage\.AppImage'/,
+  'Linux AppImage build-tool helpers are not uploaded as desktop release packages',
+);
+
 const rel = wf('release.yml');
 
 assert.match(
@@ -273,6 +280,7 @@ if (lint.error) console.log('python3 not found: workflow lint skipped'); else as
 const tmp = mkdtempSync(join(tmpdir(), 'ot-rel-')); mkdirSync(join(tmp, 'a/x'), { recursive: true }); mkdirSync(join(tmp, 'b'), { recursive: true });
 for (const [i, n] of FULL.entries()) writeFileSync(join(tmp, i % 2 ? 'a/x' : 'b', n), 'file ' + n);
 writeFileSync(join(tmp, 'a/x', 'notes.txt'), 'ignored'); writeFileSync(join(tmp, 'b', 'OpenTick.AppImage.sig'), 'ignored');
+writeFileSync(join(tmp, 'a/x', 'linuxdeploy-plugin-appimage.AppImage'), 'helper');
 let r = spawnSync('node', ['scripts/release/collect-assets.mjs', '--from', join(tmp, '.'), '--to', join(tmp, 'out'), '--version', V], { cwd: root, encoding: 'utf8' });
 assert.equal(r.status, 0, r.stdout + r.stderr);
 const out = ls(join(tmp, 'out')); assert.ok(out.includes('SHA256SUMS.txt') && out.length === FULL.length + 1 + 0, 'every package plus the checksums: ' + out.length);
