@@ -139,6 +139,7 @@ jobs:
           mkdir -p staged
           find src-tauri/target -path '*/release/bundle/*' -type f \
             \( -name '*.exe' -o -name '*.msi' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.dmg' \) \
+            ! -name 'linuxdeploy-plugin-appimage.AppImage' \
             -exec cp -v {} staged/ \;
           ls -l staged
           [ -n "$(ls -A staged)" ] || { echo "::error::Nothing was built"; exit 1; }

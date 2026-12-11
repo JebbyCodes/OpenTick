@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 export const EXT = /\.(apk|aab|ipa|exe|msi|msix|msixbundle|deb|rpm|AppImage|dmg|snap|zip|nupkg|wgt|tar\.gz|yml)$/i;
+export const IGNORED = new Set(['linuxdeploy-plugin-appimage.AppImage']);
 // [label, test(version)] — what a complete release holds
 const R = (re) => v => new RegExp(re.replace(/\{v\}/g, v.replace(/\./g, '\\.')));
 export const REQUIRED = [
@@ -49,6 +50,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const seen = new Map();
   for (const f of walk(from).sort().filter(f => EXT.test(f))) {
     const n = basename(f);
+    if (IGNORED.has(n)) continue;
     if (seen.has(n)) { console.error(`::error::Two build jobs made a file called ${n}:\n  ${seen.get(n)}\n  ${f}`); process.exit(1); }
     seen.set(n, f); copyFileSync(f, join(to, n));
   }
