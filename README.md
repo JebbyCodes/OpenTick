@@ -112,7 +112,11 @@ Every [release](https://github.com/JebbyCodes/OpenTick/releases) also has the im
 
 ## What's new in 0.10.4
 
-- TODO: describe what is new in this release.
+**Fixed**
+- **Boot issues** - fixed specific boot issues more related to pack usage and benchmarking.
+
+**Dependencies**
+- Updated some dependencies to their latest version.
 
 Earlier releases are listed in [CHANGELOG.md](CHANGELOG.md).
 
