@@ -36,7 +36,7 @@
   <img src="docs/images/screenshots/mobile-notes.png" width="19%" alt="Notes, with a note open next to the list (phone)">
   <img src="docs/images/screenshots/mobile-habits.png" width="19%" alt="Habits and their streaks (phone)">
 </p>
-<p align="center"><sub>Screenshots of OpenTick 0.10.3, taken automatically from the released web app (<a href="docs/SCREENSHOTS.md">how</a>). Everything in them is invented demo data.</sub></p>
+<p align="center"><sub>Screenshots of OpenTick 0.10.4, taken automatically from the released web app (<a href="docs/SCREENSHOTS.md">how</a>). Everything in them is invented demo data.</sub></p>
 <!-- screenshots:end -->
 <p align="center">
   <img src="docs/images/watch.png" width="60%" alt="The smartwatch layout on round watch screens: Now, Tasks and Next">
