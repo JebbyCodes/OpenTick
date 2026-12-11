@@ -226,7 +226,9 @@ function pkpUndo(eventId) {
 }
 
 /* ---------- declarative actions and the related panel (what a section may carry) ---------- */
-const PKA_MAPKEY = /^(?:[a-z][a-z0-9-]{0,29}|f:[\w-]{1,24})$/; // the name of a field a declared action fills (checked again, against the real section, when it runs)
+// the name of a field a declared action fills (checked again, against the real section, when it runs). A function declaration, never a const: pkaKeepActions
+// reaches it through migrate() while core.js is still loading, before any const of this file exists.
+function pkaMapKeyOk(k) { return /^(?:[a-z][a-z0-9-]{0,29}|f:[\w-]{1,24})$/.test(k); }
 function pkaOps() { // op -> what it needs; `link`: the action may also link what it made; `maps`: which of its fields can be filled from the entry
   return {
     create_task: { target: 'tasks', caps: ['create_record'], link: true, maps: ['title', 'due', 'notes', 'priority', 'tags'], name: 'Create a task' },
@@ -248,19 +250,26 @@ function pkaKeepActions(list) {
   for (const a of (Array.isArray(list) ? list : []).slice(0, 8)) {
     if (!a || typeof a !== 'object' || !ops[a.op]) continue; const id = /^[\w-]{1,24}$/.test(a.id || '') ? a.id : ''; if (!id || seen[id]) continue;
     const tg = ops[a.op].dynamic || (ops[a.op].retarget && a.target) ? (typeof a.target === 'string' && saTargetOk(a.target) ? a.target : '') : ''; if ((ops[a.op].dynamic || (ops[a.op].retarget && a.target)) && !tg) continue; seen[id] = 1;
-    const map = {}; if (ops[a.op].maps === null) { for (const k of Object.keys(a.map && typeof a.map === 'object' ? a.map : {}).slice(0, 12)) if (PKA_MAPKEY.test(k) && typeof a.map[k] === 'string') map[k] = a.map[k].slice(0, 300); } else for (const k of ops[a.op].maps) if (a.map && typeof a.map[k] === 'string') map[k] = a.map[k].slice(0, 300);
+    const map = {}; if (ops[a.op].maps === null) { for (const k of Object.keys(a.map && typeof a.map === 'object' ? a.map : {}).slice(0, 12)) if (pkaMapKeyOk(k) && typeof a.map[k] === 'string') map[k] = a.map[k].slice(0, 300); } else for (const k of ops[a.op].maps) if (a.map && typeof a.map[k] === 'string') map[k] = a.map[k].slice(0, 300);
     out.push({ id, name: String(a.name || '').trim().slice(0, 40) || ops[a.op].name, icon: typeof a.icon === 'string' ? a.icon.slice(0, 16) : '', op: a.op, ...(tg ? { target: tg } : {}), map, link: ops[a.op].link ? a.link === true : false });
   }
   return out;
 }
 // the fields a panel may show for a section: whatever the section really has, apart from long text (the person's own words stay behind "read in full")
-const pkaRelOk = t => (t === 'tasks' ? ['title', 'status', 'due-date', 'priority', 'tags', 'kind', 'class'] : t === 'notes' ? ['title', 'tags', 'updated'] : typeof SN !== 'undefined' && SN[t] ? SN[t].fields.filter(f => !f.detail).map(f => f.key) : ['title']);
+// (a function declaration, never a const: migrate() reaches this through xsNormalise while core.js is still loading, when neither this const nor SN exist yet.
+//  Until the registry exists it answers null, meaning "cannot narrow yet": the fields stored with the section were already cleaned when it was saved)
+function pkaRelOk(t) {
+  if (t === 'tasks') return ['title', 'status', 'due-date', 'priority', 'tags', 'kind', 'class'];
+  if (t === 'notes') return ['title', 'tags', 'updated'];
+  let sn; try { sn = SN[t]; } catch (e) { return null; } // SN is a const of a later file: reading it while the app is starting throws (temporal dead zone)
+  return sn ? sn.fields.filter(f => !f.detail).map(f => f.key) : ['title'];
+}
 function pkaKeepRelated(list) {
   const seen = {}, out = [];
   for (const r of (Array.isArray(list) ? list : []).slice(0, 4)) {
     const show = r && r.show === 'all' ? 'all' : 'linked'; // 0.10.2: "all" shows the first records of the whole section (it needs list_records, not links); "linked" (the default) only what this entry is linked to
     if (!r || typeof r !== 'object' || typeof r.target !== 'string' || !saTargetOk(r.target) || seen[r.target + show]) continue; seen[r.target + show] = 1; // a built-in section, or a slot of the pack (the section is the person's choice)
-    const ok = pkaRelOk(r.target), f = (Array.isArray(r.fields) ? r.fields : []).filter(x => ok.includes(x));
+    const ok = pkaRelOk(r.target), f = (Array.isArray(r.fields) ? r.fields : []).filter(x => typeof x === 'string' && (!ok || ok.includes(x)));
     out.push({ target: r.target, fields: [...new Set(f.length ? f : ['title'])].sort(), title: String(r.title || '').trim().slice(0, 40), ...(show === 'all' ? { show, limit: Math.max(1, Math.min(20, r.limit | 0 || 10)) } : {}) });
   }
   return out;
