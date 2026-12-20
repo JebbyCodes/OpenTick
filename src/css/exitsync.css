@@ -1,0 +1,22 @@
+/* the "Syncing…" screen shown while the app finishes sending your changes before it closes (exitsync.js) */
+.exs{position:fixed;inset:0;z-index:10050;display:flex;align-items:center;justify-content:center;padding:16px;background:color-mix(in srgb,var(--bg,#fff) 72%,transparent);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.exs[hidden]{display:none}
+.exs-card{width:min(360px,100%);box-sizing:border-box;padding:24px 22px 18px;border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--text);box-shadow:0 18px 50px rgba(0,0,0,.28);text-align:center;outline:none}
+.exs-card h2{margin:14px 0 6px;font-size:18px;line-height:1.3;font-weight:650;overflow-wrap:anywhere}
+.exs-card p{margin:0 0 14px;font-size:14px;line-height:1.45;color:var(--muted);overflow-wrap:anywhere}
+.exs-spin{width:34px;height:34px;margin:0 auto;border:3px solid color-mix(in srgb,var(--acc) 22%,transparent);border-top-color:var(--acc);border-radius:50%;animation:exs-turn .9s linear infinite}
+.exs[data-state=done] .exs-spin{border-color:var(--acc);animation:none}
+.exs[data-state=warn] .exs-spin{border-color:var(--muted);animation:none}
+.exs-bar{height:4px;margin:0 0 16px;border-radius:99px;background:color-mix(in srgb,var(--acc) 16%,transparent);overflow:hidden}
+.exs-bar i{display:block;height:100%;width:38%;border-radius:99px;background:var(--acc);animation:exs-slide 1.3s ease-in-out infinite}
+.exs[data-state=done] .exs-bar i{width:100%;animation:none}
+.exs[data-state=warn] .exs-bar{display:none}
+.exs-act{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.exs-act .btn{min-width:110px}
+.exs-ask[hidden]{display:none}
+.exs[data-ask]>.exs-card>:not(.exs-ask){display:none}
+.exs-ask h2{margin-top:2px}
+@keyframes exs-turn{to{transform:rotate(360deg)}}
+@keyframes exs-slide{0%{transform:translateX(-110%)}100%{transform:translateX(280%)}}
+@media (prefers-reduced-motion:reduce){.exs-spin{animation:none;border-top-color:var(--acc)}.exs-bar i{animation:none;width:60%}}
+@media (forced-colors:active){.exs-card{border:2px solid CanvasText}}

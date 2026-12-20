@@ -4,34 +4,39 @@
 
 ## Quick start
 
-There are two ways to start. Both end the same way: a tag, which starts the **Release** workflow.
-
-**A. On your computer**
+**Push a tag. That is the whole release.**
 
 ```sh
-npm run bump -- 0.6.0        # sets the version in every file, adds the CHANGELOG section, the README's "What's new" and the F-Droid notes
-$EDITOR CHANGELOG.md         # write what is new (the release refuses to publish while it says TODO)
-npm run version:sync         # copies that section into the README (only the latest release is kept there; older ones stay in CHANGELOG.md)
-npm test                     # optional: CI runs it again
-git commit -am "Release 0.6.0"
 git tag v0.6.0
-git push origin main v0.6.0  # or: git push origin v0.6.0
+git push origin v0.6.0
 ```
 
-**B. From the Actions tab (no terminal)**
+You do **not** run `npm run bump`, edit the CHANGELOG, or touch any version number first. The first stage of the **Release** workflow does all of it from the tag:
 
-1. Actions → **Prepare release** → Run workflow → type the version (for example `0.6.0`). Tick *Dry run* first if you want to see what would change.
-2. It runs the same `npm run bump`, checks every file agrees, pushes a branch `release/v0.6.0` and opens a pull request with a checklist. It also starts CI on the branch.
-3. On that branch: write the CHANGELOG section, run `npm run version:sync` (or edit the README's *What's new* to match), and wait for CI.
-4. Optional but recommended: Actions → **Release** → Run workflow → choose the `release/v0.6.0` branch, leave *publish* off. That is a full dry run of the real thing.
-5. Merge the pull request, then tag the merge: `git switch main && git pull && git tag v0.6.0 && git push origin v0.6.0`.
+1. sets the version in every file that carries one (`package.json`, `package-lock.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `Cargo.lock`,
+   `snap/snapcraft.yaml`, `packaging/msix/Package.appxmanifest`, `docs/fdroid/*.yml`, the README's *What's new*, the F-Droid changelog file);
+2. writes the **CHANGELOG** section from what git knows (see [Release notes](#release-notes)), with nobody typing anything;
+3. regenerates `docs/TIMELINE.md` (the project's timeline) and `src/js/licenses.gen.js`;
+4. commits that as `chore(release): v0.6.0` to the default branch (or to a branch `release/v0.6.0` and a pull request if the default branch is protected or has moved on),
+   **moves the tag onto that commit**, and builds, tests and publishes that commit. The tag, the code and the notes therefore always agree, and the build
+   never fails because a version number was forgotten.
 
-Prepare release needs one setting, once: Settings → Actions → General → Workflow permissions → tick **Allow GitHub Actions to create and approve pull requests**.
-Without it the branch is still pushed and the run's summary gives the link to open the pull request by hand. It never tags and never publishes: only a person pushes the tag.
+The step refuses a tag that is older than the version in `package.json` (a release cannot go backwards) and anything that is not `vX.Y.Z` or `vX.Y.Z-pre`.
+Pushes made with the workflow's own token never start another workflow, so there is no loop. It needs no setting beyond Actions having write access to the repository
+(Settings → Actions → General → Workflow permissions → *Read and write permissions*); if tags are protected from being moved, the run says exactly which command to run instead.
 
-`npm run version:sync` re-writes every versioned file from `package.json` (use it after editing `package.json` by hand); `npm run version:check`
-fails if anything disagrees. Files covered: `package.json`, `package-lock.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `Cargo.lock`,
-`snap/snapcraft.yaml`, `packaging/msix/Package.appxmanifest`, `docs/fdroid/*.yml`, README, CHANGELOG and `fastlane/.../changelogs/<versionCode>.txt`.
+**Try it without releasing:** Actions → **Release** → Run workflow, leave *publish* off (a dry run: everything is built and tested, nothing is pushed or released).
+
+**Optional, by hand.** The same thing is available locally, which is useful for looking at what will be written before tagging:
+
+```sh
+node scripts/release/sync-version.mjs --tag v0.6.0    # does steps 1-3 in your working copy (git tags and history give the changelog)
+npm run bump -- 0.6.0                                  # older helper: versions and a CHANGELOG section only
+npm run version:check                                  # fails if any versioned file disagrees (npm test and CI run it)
+```
+
+**From the Actions tab (no terminal):** Actions → **Prepare release** → type the version → it opens a pull request with the same changes, if you prefer to review them before tagging.
+Merge it, then push the tag (the Release workflow finds nothing left to change). It needs *Allow GitHub Actions to create and approve pull requests* once.
 
 ## What a release run does
 
@@ -39,7 +44,7 @@ Pushing the tag is all it takes. The **Release** workflow works in six stages:
 
 | # | Stage | What happens |
 |---|---|---|
-| 1 | **prepare** | The tag must match `package.json`, every other versioned file must agree, and `CHANGELOG.md` must have a finished section for it. Fails fast, before anything is built. |
+| 1 | **prepare** | Brings every versioned file, the CHANGELOG, the timeline and the licence data to the tag's version, commits that, moves the tag onto the commit, then proves every file agrees and the release has notes. Fails fast, before anything is built. |
 | 2 | **tests** | The CI workflow (unit tests, pack library check, browser tests, Rust check). It runs *while* the builds run to save time, but step 4 refuses to make a release unless it passed. |
 | 3 | **build** | Desktop, Android, web, Docker, iOS and the smartwatch packages run side by side; Snap and the MSIX bundle wrap the desktop builds. |
 | 4 | **release** | **One** GitHub Release containing every file, `SHA256SUMS.txt`, signed build attestations, a description that starts with *what's new* and has a downloads table, and GitHub's own *What's Changed* list underneath. |
@@ -75,7 +80,7 @@ the `build-*` and `publish-*` files are building blocks that Release calls (each
 | `publish-chocolatey.yml` | builds the Chocolatey package, attaches it to the release, pushes it | called by Release (stable only) |
 | `publish-scoop.yml` | opens a pull request on the Scoop bucket | called by Release (stable only) |
 | `publish-homebrew.yml` | downloads the real macOS `.dmg`, hashes it, checks the hash against `SHA256SUMS.txt` and opens a pull request on the Homebrew tap ([HOMEBREW.md](HOMEBREW.md)) | called by Release (stable only) |
-| `publish-winget.yml` | opens a pull request on `microsoft/winget-pkgs` (off until configured) | called by Release (stable only) |
+| `publish-winget.yml` | opens a pull request on `microsoft/winget-pkgs` for the MSI of every Windows CPU (`OpenTick_<version>_x64_en-US.msi`, `_x86_en-US.msi`, `_arm64_en-US.msi`; off until configured) | called by Release (stable only) |
 | `deploy-pages.yml` | website (and `/eink/`, `/watch/` and the privacy policy) on GitHub Pages | pushes to `main` |
 | `update-screenshots.yml` | photographs the **released** web zip (verified against `SHA256SUMS.txt` and its attestation) with invented data and opens a pull request with new README pictures. Fails rather than falling back to the source; does nothing when the pictures already show that release. See [SCREENSHOTS.md](SCREENSHOTS.md). **Optional**: a failure never stops a release | called by Release (stable only), a published release, every Monday, or by hand |
 
@@ -90,9 +95,30 @@ Required files missing from a release fail it; optional ones (32-bit, ARM, x86 p
 
 A release description has three parts, top to bottom:
 
-1. **What's new**: the version's section of `CHANGELOG.md`. You write this. The release refuses to publish while it is missing or still says TODO.
+1. **What's new**: the version's section of `CHANGELOG.md`. It writes itself (below); one you wrote by hand is kept exactly as it is. The release refuses to publish while it is missing or still says TODO, which the automatic step makes impossible.
 2. **Downloads**: a table of the files that really exist (Windows, macOS, Linux, Android, iOS, Smartwatch, Docker, Web) and how to verify them with `SHA256SUMS.txt`.
 3. **What's Changed**: GitHub's own list of merged pull requests since the last release, grouped by `.github/release.yml`.
+
+**How the CHANGELOG writes itself.** `scripts/release/changelog.mjs` reads the commits (or squash-merged pull-request titles) since the previous release tag and files each one under
+**Added**, **Changed**, **Fixed**, **Security**, **Performance** or **Dependencies**, in the style of the rest of the file. It understands:
+
+| Written as | Goes under |
+|---|---|
+| `feat: ...`, `feat(notes): ...`, `Add ...`, `Added ...` | Added |
+| `fix: ...`, `Fix ...`, `Fixed ...` | Fixed |
+| `perf: ...`, `Speed up ...` | Performance |
+| `security: ...` | Security |
+| `Bump x from 1.0 to 2.0` (Dependabot), `chore(deps): ...` | Dependencies (one line per package, from the oldest "from" to the newest "to") |
+| `refactor:`, `docs:`, `Update ...`, `Improve ...`, anything else | Changed |
+| `feat!: ...` or a `BREAKING CHANGE:` line in the body | also a **Breaking changes** note at the top of the section |
+
+A `(#123)` at the end of a title becomes a link to the pull request. A pull request label (`bug`, `enhancement`, `security`, `performance`, `dependencies`) decides the group when the title does not.
+Merges, `chore(release)`, version bumps, generated-file commits, screenshot updates and anything containing `[skip changelog]` are left out.
+Run `node scripts/release/changelog.mjs --version X.Y.Z` to see the section without writing it; add `--write` to put it in `CHANGELOG.md`.
+Prefer your own words? Write the section (or `## Unreleased`) yourself before tagging: it is used as written.
+
+**The timeline.** `docs/TIMELINE.md` is the project's timeline, newest release first, with the date of each release (read from the tag), made from the CHANGELOG by `scripts/release/timeline.mjs` on every release
+and checked by `npm test`. Never edit it by hand.
 
 The groups come from **pull request labels**. A pull request lands in the first group whose label it carries; unlabelled ones fall into *Other changes*. Add a label when merging and it files itself:
 
@@ -120,6 +146,9 @@ Pull requests labelled `skip-changelog`, `duplicate`, `invalid`, `wontfix` or `q
 
 1. **Tests and checks:** every file carries the same version (`npm run version:check`), the workflow files are consistent (`python scripts/ci/lint-workflows.py`),
    the unit and regression tests (`npm test`), and the web app builds.
+   *Licence data:* `src/js/licenses.gen.js` is generated from `package-lock.json`, `Cargo.lock` and `scripts/legal/`, and **the build regenerates it every time**, so it can no longer make a pull request fail
+   by being behind (it used to: "licenses.gen.js is out of date"). `node scripts/legal/licenses.mjs --check` now only proves the data can be generated; add `--strict` to insist the committed copy is current.
+   The full list of Rust crates comes from a committed file, `scripts/legal/rust-licenses.json`, never from whatever `cargo` finds on the machine: refresh it deliberately with `npm run licenses -- --refresh-rust`.
 2. **Browser tests:** the built app in headless Chromium (`npm run test:browser`).
 3. **Rust check:** `cargo check --locked`, so a stale `Cargo.lock` is an error.
 

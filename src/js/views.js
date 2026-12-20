@@ -274,7 +274,7 @@ function vtabsHtml() {
   return `<nav class="vtabs" role="tablist" aria-label="${esc(name)} views">${vs.map(k => `<button role="tab" class="${U.page === k ? 'on' : ''}" aria-selected="${U.page === k}" data-act="page" data-page="${k}">${ic(viewTab(k)[1], 15)}<span>${esc(viewTab(k)[0])}</span></button>`).join('')}</nav>`;
 }
 const topHtml = (title, tools = '') => vtabsHtml() ? topHead(title, tools) + vtabsHtml() : topHead(title, tools);
-const topHead = (title, tools = '') => `<header class="top"><button class="ib burger" data-act="burger" aria-label="Menu">${ic('menu', 22)}</button><h1>${title}</h1><div class="tools">${tools}${typeof tbTool === 'function' ? tbTool() : ''}${typeof prTool === 'function' ? prTool() : ''}${typeof b2Tool === 'function' ? b2Tool() : ''}</div><button class="ib pt pt-det" data-act="uitoggle" data-k="detail" title="Show / hide task details  ]" aria-label="Show or hide the task details">${ic('panel-right', 20)}</button></header>`;
+const topHead = (title, tools = '') => `<header class="top"><button class="ib burger" data-act="burger" aria-label="Menu">${ic('menu', 22)}</button><h1>${secTitle(title)}</h1><div class="tools">${tools}${typeof tbTool === 'function' ? tbTool() : ''}${typeof prTool === 'function' ? prTool() : ''}${typeof b2Tool === 'function' ? b2Tool() : ''}</div><button class="ib pt pt-det" data-act="uitoggle" data-k="detail" title="Show / hide task details  ]" aria-label="Show or hide the task details">${ic('panel-right', 20)}</button></header>`;
 function render() {
   if (typeof icoSync === 'function') icoSync(); // an icon pack's icons and the chosen set (icopack.js): cheap unless something changed
   // a section reopens on the view you last used in it (Classes is the exception: it is not a view of the Calendar to come back to, it has its own button or pin)
@@ -293,10 +293,11 @@ function render() {
 // phone navigation: the sections and pinned views as bottom tabs (in the order they have in the sidebar), "More" opens the full menu
 function renderTabbar() {
   const el = $('#tabbar'); if (!el) return;
-  el.innerHTML = navHtml('bar') + `<button data-act="burger">${ic('menu', 22)}<small>More</small></button>`;
+  el.innerHTML = navHtml('bar') + `<button data-act="burger"${navMoreOn() ? ' class="on"' : ''}>${ic('menu', 22)}<small>More</small></button>`;
+  tabHeightSync();
 }
 function renderTimetable() { schoolOn() ? renderSchool() : renderTimetablePlan(); }
-function renderMain() { if (typeof WIDGET !== 'undefined' && WIDGET) return renderWidget(); if (typeof csecOn === 'function' && csecOn(U.page)) { renderCustomSection(); fxFlush(); return; } ({ contacts: renderContacts, home: renderHome, tasks: renderTasks, notes: renderNotes, templates: renderTemplates, calendar: renderCal, timetable: renderTimetable, gantt: renderGantt, matrix: renderMatrix, habits: renderHabits, help: renderHelp, focus: renderFocus, history: renderHistory, stats: renderStats, countdowns: renderCountdowns, zones: renderZones, kanban: renderKanbanPage })[U.page](); fxFlush(); if (typeof batchPaint === 'function') batchPaint(); }
+function renderMain() { if (typeof WIDGET !== 'undefined' && WIDGET) return renderWidget(); if (typeof csecOn === 'function' && csecOn(U.page)) { renderCustomSection(); fxFlush(); if (typeof pkpnMount === 'function') pkpnMount(); return; } ({ contacts: renderContacts, home: renderHome, tasks: renderTasks, notes: renderNotes, templates: renderTemplates, calendar: renderCal, timetable: renderTimetable, gantt: renderGantt, matrix: renderMatrix, habits: renderHabits, help: renderHelp, focus: renderFocus, history: renderHistory, stats: renderStats, countdowns: renderCountdowns, zones: renderZones, kanban: renderKanbanPage })[U.page](); fxFlush(); if (typeof batchPaint === 'function') batchPaint(); if (typeof pkpnMount === 'function') pkpnMount(); }
 
 function renderSide() {
   const q = $('#q'), keep = q ? q.value : '';
@@ -353,10 +354,11 @@ function tagBar(eff) {
 }
 function rowHtml(t, showList) {
   const l = listOf(t.listId), done = t.subtasks.filter(s => s.done).length, fin = t.status !== 'open';
-  return `<div class="task${fin ? ' fin' : ''}${U.sel === t.id ? ' sel' : ''}${U.bsel && U.bsel.has(t.id) ? ' picked' : ''}${editedCls(t.id)}" data-act="open" data-id="${t.id}"${U.page === 'matrix' ? ' tabindex="0" role="button"' : canDrag() ? ' draggable="true"' : ''}>
+  const sOpen = typeof subIsOpen === 'function' && subIsOpen(t);
+  return `<div class="task${fin ? ' fin' : ''}${sOpen ? ' subopen' : ''}${U.sel === t.id ? ' sel' : ''}${U.bsel && U.bsel.has(t.id) ? ' picked' : ''}${editedCls(t.id)}" data-act="open" data-id="${t.id}"${U.page === 'matrix' ? ' tabindex="0" role="button"' : canDrag() ? ' draggable="true"' : ''}>
 <button class="chk p${t.priority}${t.status === 'done' ? ' on' : ''}" data-act="toggle" data-id="${t.id}" aria-label="Complete task">${t.status === 'done' ? ic('check', 13) : t.status === 'wontdo' ? ic('slash', 13) : ''}</button>
-<div class="tb"><div class="ttl">${taskIcon(t)}${titleHtml(t)}</div><div class="meta">${t.due ? `<span class="due${isOverdue(t) ? ' late' : ''}">${esc(dueLabel(t))}</span>` : ''}${t.repeat ? ic('repeat', 12) : ''}${metaX(t)}${remsOf(t).length ? ic('bell', 12) : ''}${noteBadge(t)}${t.subtasks.length ? `<span>${ic('list', 12)} ${done}/${t.subtasks.length}</span>` : ''}${t.tags.map(tagChip).join('')}</div></div>
-${showList ? `<span class="ln" title="${esc(listLabel(l.id))}"><i style="background:${l.color}"></i>${esc(l.name)}</span>` : ''}</div>`;
+<div class="tb"><div class="ttl">${taskIcon(t)}${titleHtml(t)}</div><div class="meta">${t.due ? `<span class="due${isOverdue(t) ? ' late' : ''}">${esc(dueLabel(t))}</span>` : ''}${t.repeat ? ic('repeat', 12) : ''}${metaX(t)}${remsOf(t).length ? ic('bell', 12) : ''}${noteBadge(t)}${t.subtasks.length ? (typeof subBadge === 'function' ? subBadge(t, done) : `<span>${ic('list', 12)} ${done}/${t.subtasks.length}</span>`) : ''}${t.tags.map(tagChip).join('')}</div></div>
+${showList ? `<span class="ln" title="${esc(listLabel(l.id))}"><i style="background:${l.color}"></i>${esc(l.name)}</span>` : ''}</div>${sOpen && typeof subTreeHtml === 'function' ? subTreeHtml(t) : ''}`;
 }
 function cardHtml(t) {
   return `<div class="card p${t.priority}${U.sel === t.id ? ' sel' : ''}${U.bsel && U.bsel.has(t.id) ? ' picked' : ''}${editedCls(t.id)}" draggable="true" data-act="open" data-id="${t.id}"><div class="ttl">${taskIcon(t)}${titleHtml(t)}</div><div class="meta">${t.due ? `<span class="due${isOverdue(t) ? ' late' : ''}">${esc(dueLabel(t))}</span>` : ''}${noteBadge(t)}${t.tags.map(tagChip).join('')}</div></div>`;
@@ -432,7 +434,8 @@ function renderTasks() {
 
 /* ---------- history page ---------- */
 const HIST_ICON = { add: 'plus', edit: 'notes', done: 'check-circle', reopen: 'refresh', wontdo: 'slash', delete: 'trash', restore: 'upload', purge: 'x', import: 'download' };
-const HIST_KIND_NAME = { task: 'Task', list: 'List', project: 'Project', habit: 'Habit', note: 'Note', template: 'Template', countdown: 'Countdown', zone: 'Time zone', board: 'Board', slot: 'Slot', contact: 'Contact', section: 'Section', entry: 'Entry', app: '' };
+const HIST_NOTE_KIND = ['app', 'settings', 'pack', 'theme', 'import']; // lines about the app, not about one record: their text is shown as it is, not in quotes
+const HIST_KIND_NAME = { task: 'Task', list: 'List', project: 'Project', habit: 'Habit', note: 'Note', template: 'Template', countdown: 'Countdown', zone: 'Time zone', board: 'Board', slot: 'Slot', contact: 'Contact', section: 'Section', entry: 'Entry', settings: 'Settings', pack: 'Pack', theme: 'Theme', import: 'Import', app: '' };
 const HIST_FIELD = { title: 'Title', due: 'Due date', time: 'Time', dur: 'Duration', priority: 'Priority', tags: 'Tags', listId: 'List', section: 'Section', repeat: 'Repeat', reminder: 'Reminder', notes: 'Notes', subtasks: 'Subtasks', start: 'Plan start', astart: 'Actual start', slotId: 'Timetable slot', name: 'Name', color: 'Colour', icon: 'Icon', goal: 'Goal', sections: 'Sections', view: 'View', days: 'Days', end: 'End', loc: 'Location', body: 'Text', pinned: 'Pin', projectId: 'Project', banner: 'Banner', columns: 'Columns', scope: 'Scope', tz: 'Time zone', kb: 'Board column', org: 'Organisation', role: 'Role', emails: 'Emails', phones: 'Phone numbers', avail: 'Available hours', contactIds: 'People', classIds: 'Classes', fields: 'Fields', vals: 'Details' };
 function histVal(k, v) {
   if (v == null || v === '') return 'none';
@@ -466,11 +469,11 @@ function histFiltered() {
   const h = U.hist, q = h.q.trim().toLowerCase();
   return S.history.filter(e => (!h.kinds.length || h.kinds.includes(e.k)) && (!q || (e.n + ' ' + (e.d || '')).toLowerCase().includes(q)));
 }
-const histTime = t => { const d = new Date(t), td = todayStr(); return `${pad(d.getHours() % 12 || 12)}:${pad(d.getMinutes())} ${d.getHours() < 12 ? 'AM' : 'PM'}`; };
+const histTime = t => { const d = new Date(t); return fmtMin(d.getHours() * 60 + d.getMinutes()); }; // in the clock format chosen in Settings
 const histDay = t => { const k = ymd(new Date(t)); return k === todayStr() ? 'Today' : k === ymd(addDays(new Date(), -1)) ? 'Yesterday' : `${FULLDAYS[pYmd(k).getDay()]} ${pYmd(k).getDate()} ${MONTHS[pYmd(k).getMonth()]}${k.slice(0, 4) !== String(new Date().getFullYear()) ? ' ' + k.slice(0, 4) : ''}`; };
 function histRow(e) {
   const gone = e.k === 'task' && e.a !== 'purge' && !getT(e.id);
-  return `<div class="hrow" data-act="hopen" data-k="${e.k}" data-id="${esc(e.id)}"><span class="hic a-${e.a}">${ic(HIST_ICON[e.a] || 'notes', 16)}</span><div class="hb"><div class="ht"><b class="a-${e.a}">${HIST_ACT[e.a] || e.a}</b>${HIST_KIND_NAME[e.k] ? ` <span class="hk">${HIST_KIND_NAME[e.k]}</span>` : ''} <span class="hnm">${e.k === 'app' ? esc(e.n) : '“' + esc(e.n) + '”'}</span>${gone ? ' <span class="hk">(gone)</span>' : ''}</div>${histDetail(e) ? `<div class="hdt">${histDetail(e)}</div>` : ''}</div><time title="${esc(new Date(e.t).toLocaleString())}">${histTime(e.t)}</time></div>`;
+  return `<div class="hrow" data-act="hopen" data-k="${e.k}" data-id="${esc(e.id)}"><span class="hic a-${e.a}">${ic(HIST_ICON[e.a] || 'notes', 16)}</span><div class="hb"><div class="ht"><b class="a-${e.a}">${HIST_ACT[e.a] || e.a}</b>${HIST_KIND_NAME[e.k] ? ` <span class="hk">${HIST_KIND_NAME[e.k]}</span>` : ''} <span class="hnm">${HIST_NOTE_KIND.includes(e.k) ? esc(e.n) : '“' + esc(e.n) + '”'}</span>${gone ? ' <span class="hk">(gone)</span>' : ''}</div>${histDetail(e) ? `<div class="hdt">${histDetail(e)}</div>` : ''}</div><time title="${esc(fmtStamp(e.t, { year: true }))}">${histTime(e.t)}</time></div>`;
 }
 function histListHtml() {
   const h = U.hist, base = histFiltered(), list = base.filter(e => !h.acts.length || h.acts.includes(e.a));
@@ -488,10 +491,10 @@ function renderHistory() {
   if (!histOn() && !S.history.length) { $('#main').innerHTML = topHtml('History') + `<div class="body stpage">${stOffHtml('History')}</div>`; return; }
   const h = U.hist, base = histFiltered(), cnt = a => base.filter(e => e.a === a).length;
   const acts = Object.keys(HIST_ACT).filter(a => S.history.some(e => e.a === a));
-  const kinds = ['task', 'list', 'project', 'habit', 'note', 'template', 'countdown', 'zone', 'board', 'slot', 'contact', 'section', 'entry'].filter(k => S.history.some(e => e.k === k));
+  const kinds = ['task', 'list', 'project', 'habit', 'note', 'template', 'countdown', 'zone', 'board', 'slot', 'contact', 'section', 'entry', 'settings', 'pack', 'theme', 'import'].filter(k => S.history.some(e => e.k === k));
   $('#main').innerHTML = topHtml('History', `<select data-hsel="sort" title="Order">${opts([['new', 'Newest first'], ['old', 'Oldest first'], ['action', 'By action'], ['name', 'By name']], h.sort)}</select>${S.history.length ? `<button class="btn" data-act="hclear">Clear</button>` : ''}`)
     + (histOn() ? '' : `<div class="stoff sm" role="status"><p><b>History is off.</b> Nothing new is being recorded. These are the entries from before you turned it off.</p><button class="btn pri" data-act="histon">Turn on history</button></div>`)
-    + `<div class="hfilters"><div class="search hs">${ic('search', 16)}<input id="hq" placeholder="Search the history" autocomplete="off" value="${esc(h.q)}"></div><div class="hchips">${acts.map(a => `<button class="tfc hc a-${a}${h.acts.includes(a) ? ' on' : ''}" data-act="hact" data-a="${a}" aria-pressed="${h.acts.includes(a)}">${HIST_ACT[a]}<small>${cnt(a)}</small></button>`).join('')}${kinds.length > 1 ? '<span class="hsep"></span>' + kinds.map(k => `<button class="tfc${h.kinds.includes(k) ? ' on' : ''}" data-act="hkind" data-k="${k}" aria-pressed="${h.kinds.includes(k)}">${HIST_KIND_NAME[k]}s</button>`).join('') : ''}${h.acts.length || h.kinds.length || h.q ? '<button class="btn sm" data-act="hreset">Reset</button>' : ''}</div></div>`
+    + `<div class="hfilters"><div class="search hs">${ic('search', 16)}<input id="hq" placeholder="Search the history" autocomplete="off" value="${esc(h.q)}"></div><div class="hchips">${acts.map(a => `<button class="tfc hc a-${a}${h.acts.includes(a) ? ' on' : ''}" data-act="hact" data-a="${a}" aria-pressed="${h.acts.includes(a)}">${HIST_ACT[a]}<small>${cnt(a)}</small></button>`).join('')}${kinds.length > 1 ? '<span class="hsep"></span>' + kinds.map(k => `<button class="tfc${h.kinds.includes(k) ? ' on' : ''}" data-act="hkind" data-k="${k}" aria-pressed="${h.kinds.includes(k)}">${HIST_KIND_NAME[k]}${k === 'settings' ? '' : 's'}</button>`).join('') : ''}${h.acts.length || h.kinds.length || h.q ? '<button class="btn sm" data-act="hreset">Reset</button>' : ''}</div></div>`
     + `<div class="body hist" id="hlist">${histListHtml()}</div><p class="hint pad">Kept on this device only (last ${HIST_MAX}). Quick edits to one item are combined.</p>`;
 }
 
@@ -704,7 +707,7 @@ function renderDetail() {
   const slots = [...S.slots].sort((a, b) => (a.days[0] || 0) - (b.days[0] || 0) || a.start.localeCompare(b.start));
   const RN = { daily: 'Daily', weekdays: 'Weekdays', weekly: 'Weekly', monthly: 'Monthly', yearly: 'Yearly' };
   el.innerHTML = `
-<div class="dhead"><button class="chk p${t.priority}${t.status === 'done' ? ' on' : ''}" data-act="toggle" data-id="${t.id}" aria-label="Complete task">${t.status === 'done' ? ic('check', 13) : ''}</button><input class="dtitle" data-f="title" value="${esc(t.title)}" placeholder="Task title"><button class="ib mob" data-act="closedetail" aria-label="Close">${ic('x', 20)}</button></div>
+<div class="dhead"><button class="chk p${t.priority}${t.status === 'done' ? ' on' : ''}" data-act="toggle" data-id="${t.id}" aria-label="Complete task">${t.status === 'done' ? ic('check', 13) : ''}</button><input class="dtitle" data-f="title" value="${esc(t.title)}" placeholder="Task title"><button class="ib mob" data-act="closedetail" aria-label="Close">${ic('x', 20)}</button><button class="ib dhide" data-act="uitoggle" data-k="detail" title="Hide task details  ]" aria-label="Hide the task details panel">${ic('panel-right', 18)}</button></div>
 <div class="dstat"><span class="sv" data-sv aria-live="polite"></span><span id="d-ed">${editedText(t)}</span><span class="dc">Created ${esc(fmtDate(ymd(new Date(t.created || Date.now()))))}</span></div>
 <div class="dbody">
 <div class="dr"><span>${ic('calendar', 16)}</span><input type="date" data-f="due" value="${t.due || ''}"><input type="time" data-f="time" value="${t.time || ''}"${t.due ? '' : ' disabled'}></div>

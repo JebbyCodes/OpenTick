@@ -133,17 +133,19 @@ function prefTabShow(m, tapped) {
 /* search: every setting is an entry (its label, the small print under it and its section's name and keywords); a result switches to the
    section and flashes the setting. The entries are read from the page each time, so they always match what is there. */
 const SET_ALIAS = {
-  general: 'start screen home week monday sunday clock time 24-hour date format style day month iso spelling spellcheck autocorrect list continue enter banners sidebar views default list priority reminder tasks pin pinned views shortcuts layout sections order undo redo writing history steps buttons ctrl z',
-  appearance: 'icons icon set icon pack theme dark light colours colors font fonts typeface line spacing css snippet snippets options size zoom scale density spacing animation motion background effects e-ink eink smartwatch watch wear os round square wrist',
+  general: 'start screen home week monday sunday clock time 12-hour 24-hour am pm time format date format style day month iso banners seconds',
+  appearance: 'icons icon set icon pack theme dark light glass liquid glass colours colors font fonts typeface line spacing css snippet snippets options size zoom scale density spacing animation motion background effects e-ink eink smartwatch watch wear os round square wrist sidebar sections views order pinned pins rename section icon colour layout hide',
+  input: 'tasks default list priority reminder quick add keywords keyword highlight custom keywords fields custom fields buttons quick buttons floating button fab plus sticky free drag move corner position shortcut key custom action command timer note entry section pack text parsing',
+  notes: 'notes writing spelling spellcheck autocorrect list continue enter undo redo history steps ctrl z drawing draw pen stylus ink sketch handwriting',
   notifications: 'reminders alerts notify notifications push banner',
-  access: 'accessibility contrast reduce motion large text tap targets screen reader dyslexia tactile haptic vibration vibrate feedback buzz touch',
   sound: 'sound volume vibrate haptic focus pomodoro timer break long break sessions rounds automatic auto start next chime custom notification sound ringtone reminder tone audio file mp3',
-  buttons: 'quick buttons floating button add task fab plus sticky free drag move corner position shortcut key custom action command timer note entry section pack',
+  access: 'accessibility contrast reduce motion large text tap targets screen reader dyslexia tactile haptic vibration vibrate feedback buzz touch',
   keys: 'keyboard shortcuts keys hotkeys hints key caps',
-  data: 'history statistics stats activity log changes heatmap data sync backup export import encryption vault passphrase delete wipe webdav git s3 restore snapshot',
-  widgets: 'widgets home screen android floating window',
-  integrations: 'integrations bridge api link tools connect',
-  about: 'about privacy policy help guide version licence license credits update updates upgrade new version release check for updates automatically',
+  data: 'sync encryption vault passphrase webdav git s3 cloud lock recovery key',
+  backups: 'backup backups export import restore snapshot restore point automatic backup folder google drive onedrive dropbox ticktick todoist trello',
+  integrity: 'data integrity check verify health corrupt damaged missing lost loss repair history statistics stats activity log changes heatmap delete wipe danger',
+  widgets: 'widgets home screen android floating window integrations bridge api link tools connect',
+  about: 'about privacy policy help guide version licence license credits update updates upgrade new version release check for updates automatically diagnostic log',
 };
 const SET_ITEM = 'h4.mh, label, .a11y-r, .dgrid > button, details > summary, .vrow.vsh, .about';
 const SET_OUTER = 'label, .a11y-r, .dgrid > button, summary';

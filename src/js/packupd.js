@@ -48,6 +48,8 @@ function pkuPlan(pack) {
   if (typeof pkxPlan === 'function') changes.push(...pkxPlan(pack)); // extra fields and buttons (their own files)
   if (typeof qbPlan === 'function') changes.push(...qbPlan(pack));
   if (typeof icoPlan === 'function') changes.push(...icoPlan(pack));
+  if (typeof pkjPlan === 'function') changes.push(...pkjPlan(pack)); // panels (packjs.js)
+  if (typeof pkdPlan === 'function') changes.push(...pkdPlan(pack)); // the drawing kit (packdraw.js)
   const rr = pksRec(pack.id);
   return { mode, from, changes, otherAuthor: !!(rr && rr.author && pack.author && rr.author !== pack.author) };
 }
@@ -76,7 +78,7 @@ function pkuSpec(pack, ps, ids, secIds) {
     name: ps.name, icon: ps.icon, color: ps.color || '#4772fa', title: ps.title, view: ps.view, checkable: ps.checkable, group: ids[ps.group] || '',
     sort: ps.sort.f === 'created' || ps.sort.f === 'title' ? { ...ps.sort } : { f: ids[ps.sort.f] || 'created', dir: ps.sort.dir },
     fields: pkfInstallFields(ps, ids, secIds).map((f, i) => ({ ...f, pk: ps.fields[i].key })), ...pkfInstallExtras(ps, ids),
-    actions: ps.actions ? packMapTok(ps.actions, ids) : undefined, related: ps.related, reminders: ps.reminders ? pkrMapDefs(ps.reminders, ids) : undefined,
+    actions: ps.actions ? packMapTok(ps.actions, ids) : undefined, related: ps.related, reminders: ps.reminders ? pkrMapDefs(ps.reminders, ids) : undefined, sync: ps.sync && typeof pksyMapIds === 'function' ? pksyMapIds(ps.sync, ids) : undefined,
     ui: ps.ui && typeof pkuInstall === 'function' ? pkuInstall(ps.ui, ids) : undefined, pack: pack.name, packId: pack.id, packVer: pack.version, pk: ps.key,
   };
   return spec;
@@ -106,7 +108,7 @@ function pkuMergeSection(cur, pack, ps, now, secIds) {
   const spec = pkuSpec(pack, ps, ids, secIds || {}), d = cur.pkd;
   for (const k of ['name', 'icon', 'color', 'title', 'view', 'checkable', 'sort', 'group']) if (d && pkuJ(cur[k]) === pkuJ(d[k])) cur[k] = spec[k]; // unchanged by you: follows the pack. Changed by you (or no record of the pack's choice): yours.
   cur.fields = [...spec.fields, ...cur.fields.filter(f => !spec.fields.some(x => x.id === f.id))].slice(0, 24); // the pack's fields in the pack's order, then yours
-  cur.fgroups = spec.fgroups; cur.tpls = spec.tpls; cur.actions = spec.actions; cur.related = spec.related; cur.reminders = spec.reminders; cur.ui = spec.ui;
+  cur.fgroups = spec.fgroups; cur.tpls = spec.tpls; cur.actions = spec.actions; cur.related = spec.related; cur.reminders = spec.reminders; cur.sync = spec.sync; cur.ui = spec.ui;
   cur.pack = spec.pack; cur.packVer = spec.packVer; cur.pk = spec.pk; cur.pkd = pkuSnap(xsNormalise({ ...JSON.parse(pkuJ(spec)), id: 'x-tmp' })); // (the pack's own choices, cleaned the way the section's are, so they compare equal later)
   xsNormalise(cur);
   const has = new Set(xsEntries(cur).map(e => e.pk).filter(Boolean)); let n = 0;
@@ -127,11 +129,12 @@ function packUpdate(pack, src = {}) {
   (S.settings.packsDone = S.settings.packsDone && typeof S.settings.packsDone === 'object' ? S.settings.packsDone : {})[pack.id] = { v: pack.version, at: now };
   pksRecordInstall(pack, made, src); if (typeof icoSync === 'function') icoSync(true); save();
   logI('packs', 'pack updated', { pack: pkLogId(pack, src), version: pack.version, source: src.kind || 'file', added: made.length, updated: updated.length });
+  histNote('import', `Pack “${pack.name}” updated${pack.version ? ' to v' + pack.version : ''}: ` + [updated.length && plural(updated.length, 'section') + ' updated', made.length && plural(made.length, 'section') + ' added'].filter(Boolean).join(', '), 'pack');
   if (typeof lacctChanged === 'function') lacctChanged();
   return { sections: made, updated, entries, themes, ...extra };
 }
 function pkuThemes(pack) { let n = 0; for (const t of pack.themes) { try { themeImport(pkuThemeText(t), t.name, false, pack.id); n++; } catch (e) { /* a bad theme must not stop the sections */ } } return n; }
-const pkuThemeText = t => pkuJ({ name: t.name, base: t.base, vars: t.vars, ...(t.css ? { css: t.css } : {}), ...(t.options ? { options: t.options } : {}) });
+const pkuThemeText = t => pkuJ({ name: t.name, base: t.base, vars: t.vars, ...(t.css ? { css: t.css } : {}), ...(t.options ? { options: t.options } : {}), ...(t.look || {}) });
 
 // ---------- checking the library ----------
 async function pkuCheck() {
@@ -167,7 +170,7 @@ function pkuSettingsHtml() {
     + `<div class="mrow tight"><label class="chkl"><input type="checkbox" data-pku="check"${u.check ? ' checked' : ''}> Check for pack updates automatically (about once a day)</label></div>`
     + `<div class="mrow tight"><label class="chkl"><input type="checkbox" data-pku="auto"${u.auto ? ' checked' : ''}${u.check ? '' : ' disabled'}> Install updates without asking, only when they need no new permission</label></div>`
     + `<div class="ct-acts"><button type="button" class="btn" data-m="pkucheck">${ic('refresh', 14)} Check now</button>${rows ? '<button type="button" class="btn pri" data-m="pkuall">Update all…</button>' : ''}</div>`
-    + `<p class="hint" id="pku-msg" role="status">${u.last ? 'Last checked ' + esc(new Date(u.last).toLocaleString()) + (rows ? '' : ' · everything is up to date') : 'Not checked yet.'}</p>${rows ? `<div class="pk-rows">${rows}</div>` : ''}`;
+    + `<p class="hint" id="pku-msg" role="status">${u.last ? 'Last checked ' + esc(fmtStamp(u.last, { year: true })) + (rows ? '' : ' · everything is up to date') : 'Not checked yet.'}</p>${rows ? `<div class="pk-rows">${rows}</div>` : ''}`;
 }
 function pkuSettingsAct(a, b, m, back) { // returns true at once when the click is ours; the work then goes on by itself
   if (a === 'pkucheck') {

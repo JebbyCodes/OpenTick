@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 // [job id, what it is, group, how much it matters]  required = the release is not made without it; optional = it may fail or be skipped.
 export const STAGES = [
-  ['prepare', 'Tag, code and CHANGELOG agree', 'Check', 'required'],
+  ['prepare', 'Versions synced to the tag, notes ready', 'Check', 'required'],
   ['tests', 'Unit, browser and Rust tests', 'Check', 'required'],
   ['desktop', 'Windows, macOS and Linux', 'Build', 'required'],
   ['android', 'Android APKs and App Bundle', 'Build', 'required'],
@@ -47,13 +47,15 @@ export function summarise(needs, { repo = '', runUrl = '' } = {}) {
 
   let headline;
   if (released) headline = `✅ **${tag || 'The release'} was released.**`;
-  else if (res('prepare') !== 'success') headline = '❌ **Nothing was built: the tag could not be checked.** Read the *Check the tag* job.';
+  else if (res('prepare') !== 'success') headline = '❌ **Nothing was built: the tag could not be checked.** Read the *Sync the versions and check the tag* job.';
   else if (failedRequired.length) headline = `❌ **No release was made.** A required stage failed: ${failedRequired.map(s => '`' + s + '`').join(', ')}.`;
   else if (!publish) headline = '🧪 **Dry run: everything was built and tested, nothing was released.** The files are in this run\'s artifacts.';
   else headline = '⚠️ **The release was not made** although no stage failed. Open the *GitHub Release* job.';
 
   const lines = [`## ${tag ? 'Release ' + tag : 'Release'}`, '', headline, ''];
   if (released && failedOptional.length) lines.push(`Optional stages that did not work: ${failedOptional.map(s => '`' + s + '`').join(', ')}. The release was still made; their files (or store uploads) are missing.`, '');
+  if (out.synced === 'branch') lines.push('The version files, the changelog and the timeline were committed to the default branch by this run, and the tag was moved onto that commit.', '');
+  if (out.synced === 'pull-request') lines.push('The default branch could not be pushed to, so the version files, the changelog and the timeline are in a pull request (`release/' + tag + '`). The release was built from that commit: **merge the pull request** so the default branch has them too.', '');
   if (released && !stable) lines.push('This is a **pre-release**: it goes to the Snap Store `beta` channel and is not sent to the Microsoft Store, Chocolatey, Scoop or Winget.', '');
 
   let group = '';

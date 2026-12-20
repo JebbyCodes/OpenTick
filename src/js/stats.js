@@ -209,7 +209,7 @@ function statsSettingsAct(a) {
   if (a === 'histwipe') {
     askConfirm('Delete the history list from this device and the Statistics counts from all your devices (once they sync)? Your tasks, notes and everything else stay.', 'Delete').then(ok => {
       if (ok) { S.history = []; actClear(); S.activity = actNew(); S.activity.on = histOn() ? Date.now() : 0; S.activity.filled = Date.now(); save(); toast('History and statistics deleted'); }
-      openSettings('data');
+      openSettings('integrity');
     });
     return true;
   }

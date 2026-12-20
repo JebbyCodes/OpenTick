@@ -1,0 +1,44 @@
+/* OpenTick packembed: panels drawn by OpenTick (embeds) and the frame every panel sits in. Everything is built from the theme's own colours. */
+.pn-wrap{flex:none;align-items:start;width:100%;max-width:100%;box-sizing:border-box;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:12px;margin:0 0 14px}
+.pn-wrap.bottom{margin:14px 0 0}
+.body.focus .pn-wrap{max-width:560px}
+.pn-host{border:1px solid var(--line);border-radius:var(--pl-r,12px);background:var(--card,var(--side));padding:10px 12px 12px;min-width:0;display:flex;flex-direction:column;gap:8px}
+.pn-h{display:flex;align-items:center;gap:8px;min-width:0}
+.pn-n{display:inline-flex;align-items:center;gap:6px;min-width:0;font-size:13px}
+.pn-n b{white-space:normal;overflow-wrap:anywhere}
+.pn-h small{color:var(--muted);font-size:11.5px;white-space:normal;overflow-wrap:anywhere;flex:1;min-width:0}
+.pn-h .ib{margin-left:auto;flex:none}
+.pn-b{min-width:0}
+.pn-ask p{margin:0 0 8px;font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+.pn-err{margin:6px 0 0;font-size:12px;color:var(--red);overflow-wrap:anywhere}
+.pe-no{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+.pe-no span{flex:1;min-width:160px;overflow-wrap:anywhere}
+/* the Focus timer */
+.pe-timer{display:flex;flex-direction:column;align-items:center;gap:8px;padding:2px 0}
+.pe-rw{position:relative;width:132px;height:132px}
+.pe-ring{width:100%;height:100%;display:block}
+.pe-rb,.pe-rf{fill:none;stroke-width:8}
+.pe-rb{stroke:var(--line)}
+.pe-rf{stroke:var(--acc);stroke-linecap:round;transition:stroke-dashoffset .4s linear}
+.pe-mid{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.pe-time{font-size:26px;font-variant-numeric:tabular-nums;letter-spacing:.01em}
+.pe-mode,.pe-day{color:var(--muted);font-size:12px}
+.pe-ctl{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
+@media (prefers-reduced-motion:reduce){.pe-rf{transition:none}}
+/* a list of records */
+.pe-rec h4,.pe-txt h4{margin:0 0 6px;font-size:13px}
+.pe-rec ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+.pe-row{display:flex;flex-direction:column;align-items:flex-start;gap:1px;width:100%;padding:5px 7px;border:0;border-radius:8px;background:none;color:inherit;font:inherit;text-align:left;cursor:default}
+button.pe-row{cursor:pointer}
+button.pe-row:hover{background:var(--hover)}
+.pe-row b{font-weight:600;font-size:13px;white-space:normal;overflow-wrap:anywhere}
+.pe-row small{color:var(--muted);font-size:12px;white-space:normal;overflow-wrap:anywhere}
+/* one value */
+.pe-val{display:flex;flex-direction:column;gap:2px}
+.pe-val b{font-size:30px;line-height:1.1;font-variant-numeric:tabular-nums}
+.pe-sfx{font-size:14px;font-weight:500;color:var(--muted)}
+.pe-val small{color:var(--muted);font-size:12.5px}
+/* a drawing and some words */
+.pe-draw{display:flex;justify-content:center}
+.pe-dw{max-width:100%;max-height:var(--pe-h,220px);width:auto;height:auto;border-radius:8px}
+.pe-txt p{margin:0;font-size:13.5px;line-height:1.5;overflow-wrap:anywhere}

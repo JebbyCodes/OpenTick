@@ -81,7 +81,7 @@ function updStart() {
 }
 
 /* ---------- Settings → About & privacy ---------- */
-const updWhen = t => new Date(t).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const updWhen = t => fmtStamp(t);
 function updStatusHtml(r) {
   const c = updCfg();
   if (r && r.state === 'new') return `<b>Version ${esc(r.version)} is available</b> (you have ${esc(updHave())}). <a href="${esc(r.url)}" data-updact="open">Open the release page</a>`;

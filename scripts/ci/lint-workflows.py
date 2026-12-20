@@ -21,9 +21,26 @@ errors = []
 def err(f, where, msg):
     errors.append(f'{f.relative_to(ROOT)}: {where}: {msg}')
 
+class _StrictLoader(yaml.SafeLoader):
+    """safe_load that refuses a key written twice in one mapping (YAML silently keeps the last one, which hides copy-and-paste mistakes)."""
+
+
+def _no_duplicate_keys(loader, node, deep=False):
+    seen = set()
+    for key_node, _ in node.value:
+        key = loader.construct_object(key_node, deep=deep)
+        if key in seen:
+            raise yaml.constructor.ConstructorError(None, None, f'the key {key!r} is written twice in one mapping', key_node.start_mark)
+        seen.add(key)
+    return yaml.SafeLoader.construct_mapping(loader, node, deep)
+
+
+_StrictLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _no_duplicate_keys)
+
+
 def load(f):
     try:
-        return yaml.safe_load(f.read_text(encoding='utf-8'))
+        return yaml.load(f.read_text(encoding='utf-8'), Loader=_StrictLoader)
     except yaml.YAMLError as e:
         err(f, 'yaml', str(e).replace('\n', ' '))
 

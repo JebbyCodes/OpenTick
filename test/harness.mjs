@@ -1,8 +1,8 @@
 // Loads the app's scripts into an isolated VM context with a fake DOM, so several "devices" can run side by side.
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
-import { JS_ORDER } from '../build-app.mjs';
-const code = JS_ORDER.map(n => readFileSync(new URL(`../src/js/${n}.js`, import.meta.url), 'utf8')).join('\n');
+import { JS_ORDER, readJs } from '../build-app.mjs';
+const code = JS_ORDER.map(readJs).join('\n');
 
 export const clock = { t: Date.UTC(2026, 9, 8, 10, 0, 0) };
 class FDate extends Date { static now() { return clock.t; } constructor(...a) { if (a.length) super(...a); else super(clock.t); } }
@@ -45,7 +45,9 @@ export function makeApp({ fetch = globalThis.fetch, store = {}, indexedDB, versi
     wgLists, wgProjects, wgNotes, wgCal, wgTt, wgMx, wgHabits, wgCountdowns, wgFocus, wgRunCommand, wgBody, WG_KINDS, mqCandidates, motionApply, projectListIds,
     tzValid, tzParts, tzOffset, tzToUtc, tzDate, tzHM, tzAbbr, tzOffLabel, tzFull, tzFmt, tzLocal, tzOf, tzCity, tzNewZone, tzNormalise, tzRows, tzState, tzPlan, tzClass, tzSummary, tzOptions, scopeOptions, scopeHas, TZ_ACT,
     cdNormalise, cdMoment, cdDateFor, cdLeft, cdShort, cdBig, cdWhen, cdList, cdStripHtml, cdFromTask, cdById, CD_ACT, renderCountdowns, renderZones, renderKanbanPage,
-    navKeys, navMove, navReorder, navHtml, navShown, navButtonHtml, navSave, secsAll, scPut, HIST_KIND, NOTE_FMT, uiSidebarSettings,
+    exDirty, exArm, exSendNow, exAsked, EX,
+    kwNorm, kwWordNorm, kwSafeRegex, kwDue, kwReading, kwSpansOf, kwSpansLines, kwMirrorHtml, kwPresets, kwApply, kwTake,
+    navKeys, navMove, navReorder, navHtml, navShown, navMoreOn, navButtonHtml, navSave, secsAll, scPut, HIST_KIND, NOTE_FMT, uiSidebarSettings,
     ctNormalise, ctIds, ctById, ctByName, ctByToken, ctKey, ctAvail, ctAvailText, ctNowIn, ctHasHours, ctTasks, ctNotes, ctClasses, ctIsClass, ctPeople, ctOf, ctSetLink, ctRenameRefs, ctCleanRefs, ctTeacherPush, ctTeacherPull, ctTeacherRecs, ctMigrateTeachers, ctMatch, ctVisible, ctProfileHtml, ctCard, ctListHtml, renderContacts, CT_ACT, ctPeopleHtml, ctNoteRowHtml, ctMentioned, ctMentionsIn, ctDelete, ctProfile, ctFilters, ctWeek, ctInitials, ctPickPeople,
     paletteItems, homeValid, homeApply, homeSelectHtml, xsNormalise, xeNormalise, xsFromTemplate, XS_TEMPLATES, XS_TYPES, xsVisible, xsBodyHtml, xsEntries, xsById, xsEntryById, xsDelete, csecEntries, csecOn, renderCustomSection, XS_ACT, xsShow, xsCmp, xsHref, xsEditEntry, xsEditSection,
     packParse, packClean, packInstall, packFromSections, packCounts, packPreview, packsSettingsHtml, packsSettingsAct, packsImportHtml, PACK_LIMIT, PACK_FORMAT, pkThemeVal, pkValue,

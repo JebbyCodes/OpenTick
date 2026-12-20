@@ -56,6 +56,8 @@ function pkaNativeCaps(sp) {
   const detailed = sp.fields.some(f => f.detail), sens = sp.fields.filter(f => f.sens).map(f => f.key);
   const std = pkaStd(sp.noun, sp.plural, { words, search, summary, summaryDef: ['title'], detail: detailed ? (sens.length ? 'every detail, including the personal ones (' + words(sens) + ')' : 'every field and the notes') : '', update: writable, updateDef: [writable.includes('title') ? 'title' : writable[0]].filter(Boolean), complete: !!sp.done });
   if (!sp.make) delete std.create_record; if (!sp.remove) { delete std.delete_own_records; delete std.delete_records; } if (!writable.length) delete std.update_specific_fields;
+  if (sp.noDelete) { delete std.delete_own_records; delete std.delete_records; } // (0.11.0: the app's own state is never deleted by a pack)
+  if (sp.allOnly) for (const k of ['update_specific_fields', 'complete_record', 'reopen_record']) if (std[k]) std[k] = { ...std[k], records: ['all'], titleFor: undefined }; // (a section of the app's own state has no "records a pack made": a change is always "any of your records")
   for (const c of Object.values(std)) c.fieldName = name;
   if (sp.id === 'habits') {
     std.discover_section = pkaCap('discover', 'Find out that habits exist', () => 'See that the Habits section exists. Nothing inside it.');
@@ -121,6 +123,14 @@ function pkApi(packId) {
       const hay = r => fields.map(f => { const v = ad.get(r, f); return Array.isArray(v) ? v.join(' ') : v == null || typeof v === 'object' ? '' : String(v); }).join(' ').toLowerCase();
       const hits = words.length ? ad.list().filter(r => words.every(w => hay(r).includes(w))).slice(0, lim) : [];
       return done('search', target, 'search_records', '', { records: hits.map(r => saGet(ad, r, fields)) });
+    },
+    // 0.11: the records of a section WITH the fields the pack asked for, in one read (what "keep in step" uses: packsync.js). It needs both list_records and view_record_summary for those fields,
+    // and it is written down once, not once per record.
+    table(target, fields, o = {}) {
+      const want = [...new Set((Array.isArray(fields) ? fields : []).filter(f => typeof f === 'string'))].slice(0, 12), g1 = gate('table', target, 'list_records', {}, ''); if (g1.fail) return g1.fail;
+      const g2 = gate('table', target, 'view_record_summary', { fields: want }, ''); if (g2.fail) return g2.fail; const ad = adp(target);
+      const lim = Math.max(1, Math.min(200, o.limit | 0 || 200)), recs = ad ? ad.list().slice(0, lim).map(r => saGet(ad, r, want)) : [];
+      if (o.quiet) return { ok: true, records: recs }; return done('table', target, 'view_record_summary', '', { records: recs });
     },
     summary(target, id, fields) {
       const first = pkpCap(packId, pkpKey(target, 'view_record_summary')), want = fields && fields.length ? fields : (first && first.scope.fields) || ['title'];
@@ -302,6 +312,7 @@ function pkaPermsFor(sections) {
   const by = {};
   for (const sec of sections) {
     for (const a of sec.actions || []) for (const [t, c] of pkaNeeds(a)) { const sc = (by[t] = by[t] || {})[c] = by[t][c] || pkpDefaultScope(t, c); if (c === 'update_specific_fields' && pkaOps()[a.op].maps === null && sc && Object.keys(a.map || {}).length) sc.fields = pkpSort([...(sc.fields || []), ...Object.keys(a.map)]); } // (an action that fills fields needs those fields in its permission; never wider records than the default)
+    for (const r of sec.sync || []) for (const [t, c] of pksyNeeds(r)) { const sc = (by[t] = by[t] || {})[c] = by[t][c] || pkpDefaultScope(t, c); if (c === 'view_record_summary') sc.fields = pkpSort([...(sc.fields || []), ...pksyFieldsOf(r)]); }
     if ((sec.reminders || []).length) (by.reminders = by.reminders || {}).create_reminder = by.reminders.create_reminder || pkpDefaultScope('reminders', 'create_reminder');
     for (const r of sec.related || []) for (const [t, c] of pkaRelNeeds(r)) { const sc = (by[r.target] = by[r.target] || {})[c] = by[r.target][c] || pkpDefaultScope(t, c); if (c === 'view_record_summary') sc.fields = pkpSort([...(sc.fields || []), ...r.fields]); }
   }
@@ -318,11 +329,14 @@ function pkaData(action, sec, e) {
 }
 /* undo of what a button changed or removed: the records the action may touch are copied first; Undo puts back each one that is still exactly as the action left it
    (anything you or a sync changed in the meantime is left alone, so Undo can never overwrite newer work). Memory only: nothing is stored, and it ends with the toast. */
-const PKA_COLL = { tasks: ['tasks'], notes: ['notes'], habits: ['habits'], projects: ['projects', 'notes'], contacts: ['contacts', 'tasks', 'notes', 'school', 'centries'], countdowns: ['countdowns'], classes: ['school', 'tasks'], lessons: ['school', 'tasks'], periods: ['school', 'tasks'], timezones: ['zones'], templates: ['templates'], lists: ['lists'], slots: ['slots', 'tasks'] };
+const PKA_COLL = { focus: [], calendar: [], stats: [], history: [], files: [], boards: ['boards', 'tasks'], daysoff: ['school'], tags: ['tags', 'tasks', 'notes', 'contacts', 'templates'], settings: [], drawings: ['drawings'], tasks: ['tasks'], notes: ['notes'], habits: ['habits'], projects: ['projects', 'notes'], contacts: ['contacts', 'tasks', 'notes', 'school', 'centries'], countdowns: ['countdowns'], classes: ['school', 'tasks'], lessons: ['school', 'tasks'], periods: ['school', 'tasks'], timezones: ['zones'], templates: ['templates'], lists: ['lists'], slots: ['slots', 'tasks'] };
 const pkaColls = rt => (/^sec:/.test(rt) ? ['centries'] : PKA_COLL[rt] || []);
 const pkaSame = r => canon({ ...r, u: 0 });
 function pkaPlan(rt) {
-  const cs = pkaColls(rt), before = {}; for (const c of cs) before[c] = new Map((S[c] || []).map(r => [r.id, pkaClone(r)]));
+  if (rt === 'settings' && typeof stgSnap === 'function') { const snap = stgSnap(); return { done() { const after = stgSnap(); return () => stgRestore(snap, after); } }; } // the allow-listed settings are put back one by one, and only the ones still as the pack left them
+  const cs = pkaColls(rt), before = {};
+  if (!cs.length) return { done() { return null; } }; // (nothing the app could put back, so no Undo is offered)
+  for (const c of cs) before[c] = new Map((S[c] || []).map(r => [r.id, pkaClone(r)]));
   return { done() {
     const after = {}; for (const c of cs) after[c] = new Map((S[c] || []).map(r => [r.id, pkaSame(r)]));
     return () => { let n = 0; for (const c of cs) for (const [id, snap] of before[c]) { const cur = (S[c] || []).find(r => r.id === id); if (!cur) { S[c].push(pkaClone(snap)); n++; } else if (after[c].get(id) === pkaSame(cur) && pkaSame(cur) !== pkaSame(snap)) { pkaRestore(cur, snap); n++; } } if (n) save(); return n; };

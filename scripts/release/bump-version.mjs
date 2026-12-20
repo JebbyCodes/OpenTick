@@ -1,5 +1,6 @@
 // One version number for the whole project. package.json is the single source of truth.
 //
+//   (Pushing a tag does all of this by itself: see sync-version.mjs and docs/RELEASING.md. These commands are for doing it by hand, locally.)
 //   npm run bump -- 0.6.0     set package.json to 0.6.0, then write that version into EVERY file that carries one (see FILES below)
 //   npm run version:sync      re-write every file from package.json's current version (use after editing package.json by hand)
 //   npm run version:check     exit 1 if any file disagrees or a per-release file is missing (the test suite and CI run this)
@@ -13,12 +14,14 @@
 //   docs/fdroid/com.opentick.app.yml                the newest build's versionName / versionCode / commit and CurrentVersion / CurrentVersionCode
 //   README.md                                       the "What's new in x.y.z" section: a copy of this version's CHANGELOG section. Only the latest release is
 //                                                   kept there; the one it replaces is not carried over (CHANGELOG.md holds every release)
-//   CHANGELOG.md                                    a "## x.y.z" section ("## Unreleased" is renamed; otherwise a stub is added)
+//   CHANGELOG.md                                    a "## x.y.z" section ("## Unreleased" is renamed; otherwise it is written from the git history
+//                                                   by changelog.mjs)
 //   fastlane/metadata/android/en-GB/changelogs/<versionCode>.txt   F-Droid's per-release notes, made from the CHANGELOG section
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { androidVersionCode } from '../android/check-android-version.mjs';
+import { applySection, groupCommits, previousTag, commitsSince } from './changelog.mjs';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const P = f => join(root, f), rd = f => readFileSync(P(f), 'utf8'), wr = (f, t) => writeFileSync(P(f), t);
 const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
@@ -123,12 +126,12 @@ export function setVersion(v) {
     return (t.slice(0, last.index) + fixed + t.slice(last.index + last[0].length))
       .replace(/^CurrentVersion:.*$/m, `CurrentVersion: ${v}`).replace(/^CurrentVersionCode:.*$/m, `CurrentVersionCode: ${code}`);
   });
-  // CHANGELOG: "## Unreleased" becomes this version; with no section at all, a stub (the release check refuses to publish a TODO)
+  // CHANGELOG: "## Unreleased" becomes this version; with no section at all, one is written from the commits since the last tag
+  // (changelog.mjs), so a release never needs anybody to type notes and never carries a TODO
   sub(FILES.changelog, t => {
     if (changelogSection(t, v) != null) return t;
     if (/^## Unreleased\b/mi.test(t)) return t.replace(/^## Unreleased\b[^\n]*/mi, `## ${v}`);
-    const stub = `## ${v}\n\n- TODO: describe what is new in this release.\n\n`;
-    return /^# Changelog\s*\n/.test(t) ? t.replace(/^(# Changelog\s*\n+)/, `$1${stub}`) : stub + t;
+    return applySection(t, v, groupCommits(commitsSince(previousTag(v)), process.env.GITHUB_REPOSITORY || 'JebbyCodes/OpenTick'));
   });
   const body = changelogSection(rd(FILES.changelog), v);
   // README: only the latest release's notes are kept. This version's section replaces the one that was there; older releases are in CHANGELOG.md.
@@ -159,6 +162,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   } else {
     setVersion(arg); const { want, bad, more } = report();
     if (bad.length || more.length) process.exit(1);
-    console.log(`Version set to ${want} everywhere. Fill in CHANGELOG.md if it says TODO, commit, then:  git tag v${want} && git push origin v${want}`);
+    console.log(`Version set to ${want} everywhere. Commit, then:  git tag v${want} && git push origin v${want}`);
   }
 }

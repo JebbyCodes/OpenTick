@@ -44,7 +44,7 @@ with sync_playwright() as p:
     raw = text(pg, enc[0]); assert 'Buy milk' not in raw and json.loads(raw)['enc'] == 1
     assert 'Encrypted with your passphrase' in pg.locator('#bkp').inner_text()
     pg.select_option('select[data-bk=dest]', 'none'); assert 'off' in pg.locator('#bkp .bk-st').inner_text()
-    pg.screenshot(path=str(pathlib.Path(os.environ.get('SHOTS', '/tmp')) / 'backups-tab.png'))
+    if os.environ.get('SHOTS'): pg.screenshot(path=str(pathlib.Path(os.environ['SHOTS']) / 'backups-tab.png'))
     assert not [e for e in errs if 'favicon' not in e], errs
     b.close()
 srv.shutdown(); print('backups browser test passed')

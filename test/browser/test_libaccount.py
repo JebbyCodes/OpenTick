@@ -120,7 +120,10 @@ def run(mobile):
         # ---- the pack screen: a library pack has the two links, a file pack has none ----
         pg.evaluate("openSettings('sections')"); pg.wait_for_selector('#pkl-code'); pg.fill('#pkl-code', CODE[PID]); tap('#modal [data-m=pkgo]'); pg.wait_for_selector('#modal .pk-list')
         assert pg.locator('#modal [data-m=pkweb]').count() == 1 and pg.locator('#modal [data-m=pkreport]').count() == 1; fits(pg)
-        tap('#modal [data-m=pkweb]'); opened = pg.evaluate("window.__opened"); assert opened == [BASE + '#' + CODE[PID]], opened
+        tap('#modal [data-m=pkweb]'); opened = pg.evaluate("window.__opened")
+        # the page is told the look of this app (theme id and name, nothing else) after the code, in the part of the address no server receives
+        assert len(opened) == 1 and opened[0].startswith(BASE + '#' + CODE[PID] + '&ot='), opened
+        import base64; hello = json.loads(base64.urlsafe_b64decode(opened[0].split('&ot=')[1] + '==')); assert sorted(hello) == ['look', 'name', 'v'] and hello['v'] == 1, hello
         assert pg.locator('#modal [data-m=ok]').count() == 1, 'opening the website did not close the pack screen'
         tap('#modal [data-m=pkreport]'); pg.wait_for_selector('#lr-c'); txt = pg.inner_text('#modal'); assert 'Write nothing private' in txt and 'public issues' in txt, txt; fits(pg)
         assert pg.locator('#lr-s').is_hidden(); pg.select_option('#lr-c', 'security'); assert pg.locator('#lr-s').is_visible() and 'not made public' in pg.inner_text('#lr-s')

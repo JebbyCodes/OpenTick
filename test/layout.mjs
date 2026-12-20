@@ -37,7 +37,7 @@ U.page = 'zones'; assert.equal(secOf(U.page), 'calendar'); U.secLast = { calenda
 app.S.settings.ui.hidePages = ['zones', 'countdowns']; U.page = 'tasks'; U.secLast = { calendar: 'zones' };
 eq(viewsOf('calendar'), ['calendar']); assert.equal(sectionTarget('calendar'), 'calendar', 'a hidden view is not opened');
 app.S.settings.ui.hidePages = ['habits', 'focus']; eq(sectionsShown().map(s => s[0]), ['home', 'tasks', 'notes', 'calendar', 'contacts', 'stats'], 'a section with every view hidden goes');
-U.page = 'focus'; assert.ok(sectionsShown().some(s => s[0] === 'habits'), 'but not while you are in it');
+U.page = 'focus'; assert.ok(!sectionsShown().some(s => s[0] === 'habits'), 'and it does not pop in while you are in one of its hidden views either (a hidden section never comes and goes)');
 app.S.settings.ui.hidePages = []; U.page = 'tasks';
 uiMoveSection('calendar', -1); eq(sectionsShown().map(s => s[0]), ['home', 'tasks', 'calendar', 'notes', 'habits', 'contacts', 'stats']);
 uiMoveSection('calendar', -5); eq(sectionsShown().map(s => s[0]).slice(0, 3), ['home', 'tasks', 'calendar'], 'moving past the top does nothing');

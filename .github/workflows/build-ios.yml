@@ -28,6 +28,11 @@ on:
         required: false
         type: string
         default: release-testing
+      ref:
+        description: The commit to build (the release workflow passes the commit that holds the synced version files; empty means the commit this run started from)
+        required: false
+        type: string
+        default: ''
   workflow_dispatch:
     inputs:
       version:
@@ -84,6 +89,8 @@ jobs:
     steps:
       - name: Check out the repository
         uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Set up Node.js and install npm packages
         uses: ./.github/actions/setup-node

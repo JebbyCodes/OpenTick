@@ -1,0 +1,46 @@
+/* Quick-add keywords (kwords.js): the words of a typed task ("Pay rent tomorrow 9am !high #bills") are coloured by what they were read as.
+   Every colour is a variable, so a theme (or a pack's theme) can set it, and a person can pick their own in Settings → Tasks & input → Keywords & colours.
+   The defaults mix a hue with the theme's text colour, so they stay readable on light, dark and high-contrast themes alike. */
+:root{
+  /* --kw-<kind>-d is worked out for the theme in use (kwAdapt in kwords.js), so each word is readable on it; --kw-<kind> is what a theme may set itself; --kw-<kind>-u is the person's own pick */
+  --kw-date:var(--kw-date-d,#2f7de1);--kw-time:var(--kw-time-d,#12a58c);--kw-dur:var(--kw-dur-d,#b9770e);--kw-prio:var(--kw-prio-d,#e0443c);--kw-tag:var(--kw-tag-d,#8b55e0);
+  --kw-list:var(--kw-list-d,#d2691e);--kw-class:var(--kw-class-d,#d6338a);--kw-repeat:var(--kw-repeat-d,#3c9a2b);--kw-remind:var(--kw-remind-d,#c9561a);--kw-contact:var(--kw-contact-d,#1296c4);--kw-custom:var(--kw-custom-d,#d81b73);
+}
+.kw{--c:var(--text);color:var(--c);background:color-mix(in srgb,var(--c) 14%,transparent);border-radius:4px}
+.kw-date{--c:var(--kw-date-u,var(--kw-date))}.kw-time{--c:var(--kw-time-u,var(--kw-time))}.kw-dur{--c:var(--kw-dur-u,var(--kw-dur))}.kw-prio{--c:var(--kw-prio-u,var(--kw-prio))}.kw-tag{--c:var(--kw-tag-u,var(--kw-tag))}.kw-list{--c:var(--kw-list-u,var(--kw-list))}
+.kw-class,.kw-kind{--c:var(--kw-class-u,var(--kw-class))}.kw-repeat{--c:var(--kw-repeat-u,var(--kw-repeat))}.kw-remind{--c:var(--kw-remind-u,var(--kw-remind))}.kw-contact{--c:var(--kw-contact-u,var(--kw-contact))}.kw-custom{--c:var(--kw-custom-u,var(--kw-custom))}
+
+/* the text layer: a copy of what is typed, drawn exactly over the box (which keeps all of its behaviour, its caret, its selection and its accessibility) */
+#kw-layer{position:fixed;inset:0;z-index:9000;pointer-events:none;overflow:hidden}
+.kw-m{position:fixed;display:none;overflow:hidden;margin:0;border:0 solid transparent;background:none;pointer-events:none;user-select:none;-webkit-user-select:none;contain:layout paint style}
+.kw-m>span{display:block;min-width:100%;flex:none}
+/* nothing in a mirrored word may change its width: a coloured word must sit exactly where the caret thinks it is, so no padding, margin or weight here */
+.kw-m .kw{padding:0;margin:0;font-weight:inherit;font-style:inherit;letter-spacing:inherit}
+input.kw-on,textarea.kw-on{color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important}
+input.kw-on::placeholder,textarea.kw-on::placeholder{color:var(--muted);-webkit-text-fill-color:var(--muted);opacity:1}
+input.kw-on::selection,textarea.kw-on::selection{background:color-mix(in srgb,var(--acc) 32%,transparent)}
+@media (forced-colors:active){#kw-layer{display:none}input.kw-on,textarea.kw-on{color:FieldText!important;-webkit-text-fill-color:FieldText!important}}
+@media print{#kw-layer{display:none}}
+
+/* "this is how it was read" under the box while typing */
+.kw-tip{position:fixed;z-index:9001;display:flex;flex-wrap:wrap;gap:4px;padding:5px;border:1px solid var(--line);border-radius:10px;background:var(--card);box-shadow:0 6px 22px rgba(0,0,0,.18);pointer-events:none;font-size:12px;line-height:1.3}
+.kw-tip[hidden]{display:none}
+.kw-tip .kw,.kw-read .kw{padding:1px 8px;border-radius:99px;font-weight:600;white-space:nowrap}
+
+/* settings */
+.kw-cols{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;margin:8px 0 4px}
+.kw-col{display:flex;align-items:center;gap:8px;min-width:0}
+.kw-col .kw{flex:1;min-width:0;padding:2px 8px;border-radius:99px;font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kw-col input[type=color]{width:34px;height:28px;padding:0;border:1px solid var(--line);border-radius:6px;background:none;flex:none}
+.kw-words{display:flex;flex-direction:column;gap:6px;margin:8px 0}
+.kw-row{display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--line);border-radius:10px;background:var(--card);min-width:0;flex-wrap:wrap}
+.kw-row.off{opacity:.6}
+.kw-row .kw{padding:1px 8px;border-radius:99px;font-weight:600;font-size:13px}
+.kw-set{flex:1 1 160px;min-width:0;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.kw-act{display:flex;gap:4px;margin-left:auto}
+.kw-ed{margin:10px 0;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.kw-ed .form{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+.kw-trig{display:flex;gap:6px}.kw-trig select{flex:none;max-width:48%}.kw-trig input{flex:1;min-width:0}
+.kw-try{display:block;margin:6px 0}.kw-try input{width:100%;box-sizing:border-box}
+.kw-read{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0 2px;min-height:26px}
+.kw-title{flex-basis:100%;font-size:13px;color:var(--muted)}

@@ -64,7 +64,7 @@ const FILE = `/* @name: Ocean */
 // ---------- the look settings ----------
 {
   const A = makeApp(), n = x => J(A.lookNorm(x));
-  assert.deepEqual(n(undefined), { ui: 'default', uiName: '', text: 'same', textName: '', code: 'default', codeName: '', lh: 100, snip: [] }, 'the defaults change nothing'); assert.deepEqual(J(A.S.settings.look), n(undefined), 'and a new install has them');
+  assert.deepEqual(n(undefined), { ui: 'default', uiName: '', text: 'same', textName: '', code: 'default', codeName: '', lh: 100, snip: [], tp: {} }, 'the defaults change nothing'); assert.deepEqual(J(A.S.settings.look), n(undefined), 'and a new install has them');
   const x = n({ ui: 'comic', text: 'serif', code: 'custom', codeName: 'Fira "Code"; } body{display:none} /*', uiName: 'x'.repeat(200), lh: 3000, snip: 'no' });
   assert.equal(x.ui, 'default', 'an unknown font id is the default'); assert.equal(x.text, 'serif'); assert.equal(x.code, 'custom'); assert.ok(!/["{};/*]/.test(x.codeName), 'a font name cannot carry CSS: ' + x.codeName); assert.equal(x.uiName.length, 60); assert.equal(x.lh, 150); assert.equal(n({ lh: 1 }).lh, 85); assert.equal(n({ lh: 97 }).lh, 95, 'in steps of five'); assert.deepEqual(x.snip, []);
   const s = n({ snip: [{ id: 'A b!', name: '<b>Tweak</b>', css: 'a{background:url(http://evil.example/x)}.t{color:red}/* hi */', on: false }, { id: 'A b!', name: 'Two', css: '.u{color:blue}' }, { css: 5 }, null, { name: 'empty', css: '   ' }, { name: 'huge', css: 'a{}' + 'x'.repeat(100001) }] }).snip;

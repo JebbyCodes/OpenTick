@@ -37,7 +37,7 @@ with sync_playwright() as p:
     pg.locator('.ctx-i', has_text='Move earlier').click(); pg.wait_for_timeout(200)
     assert pg.evaluate("S.settings.ui.pins") == ['page:kanban', 'school']
     # Settings lists them in order
-    pg.evaluate("openSettings('layout')"); pg.wait_for_timeout(300)
+    pg.evaluate("openSettings('appearance')"); pg.wait_for_timeout(300)
     pg.evaluate("document.querySelectorAll('details:has(.pinlist)').forEach(d => d.open = true)"); pg.wait_for_timeout(150)
     rows = pg.evaluate("[...document.querySelectorAll('.pinrow')].map(e=>e.textContent.trim())")
     assert rows == ['Tasks › Board', 'Classes'] or [r.split('›')[-1].strip() for r in rows] == ['Board', 'Classes'], rows

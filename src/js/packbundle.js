@@ -63,8 +63,8 @@ function bundleBox(b, entry, items) {
       + `${it.ref.note ? `<small>${esc(it.ref.note)}</small>` : ''}<small>${esc(bundleWhat(it.pack))}${it.pack.permissions ? ' · asks for permissions' : ''}${it.pack.author ? ' · by ' + esc(it.pack.author) : ''}</small></span></label>`;
   }).join('');
   return `<h3>${ic('package', 18)} ${esc(b.name)}</h3><p class="hint">${[b.version ? 'Version ' + esc(b.version) : '', b.author ? 'by ' + esc(b.author) : '', b.license ? esc(b.license) : '', entry ? 'Code <code class="pkl-cc">' + esc(entry.code) + '</code>' : ''].filter(Boolean).join(' · ')}</p>`
-    + (b.description ? `<p>${esc(b.description)}</p>` : '') + `<div class="bn-list">${rows}</div>`
-    + `<p class="hint">${ic('shield', 13)} A bundle is only a list. Each pack in it is data, never code, and installs as a pack of its own: one that asks for permissions, or that you already have, is shown to you first.</p>`
+    + (b.description ? `<p>${esc(b.description)}</p>` : '') + (typeof pkshotBlock === 'function' ? pkshotBlock(entry) : '') + `<div class="bn-list">${rows}</div>`
+    + `<p class="hint">${ic('shield', 13)} A bundle is only a list. Each pack in it is data (the one kind of code a pack can carry, a panel, stays off until you turn it on) and installs as a pack of its own: one that asks for permissions, or that you already have, is shown to you first.</p>`
     + (typeof lacctLinksHtml === 'function' ? lacctLinksHtml(entry) : '')
     + `<div class="mact"><span class="sp"></span><button type="button" data-m="no">Cancel</button><button type="button" class="pri" data-m="ok" id="bn-ok">Install</button></div>`;
 }
@@ -73,7 +73,7 @@ function bundleChoose(bundle, warnings, items, entry, again) {
   openModal(bundleBox(bundle, entry, items) + (warnings.length ? `<p class="hint">${ic('alert', 12)} ${warnings.map(esc).join('<br>')}</p>` : ''), m => {
     const ok = $('#bn-ok', m), box = it => m.querySelector(`[data-bp="${it.ref.id}"]`), picked = () => items.filter(it => it.pack && box(it) && box(it).checked);
     const label = () => { const n = picked().length; ok.disabled = !n; ok.textContent = n ? (n === 1 ? 'Install 1 pack' : `Install ${n} packs`) : 'Nothing chosen'; };
-    m.onchange = label; label();
+    m.onchange = label; label(); if (typeof pkshotWire === 'function') pkshotWire(m, entry);
     m.onclick = e => {
       const b = e.target.closest('[data-m]'); if (!b) { if (e.target.classList.contains('mback')) { closeModal(); if (again) again(); } return; }
       if (typeof lacctLinkClick === 'function' && lacctLinkClick(b, entry, { kind: 'bundle', id: bundle.id, version: bundle.version, name: bundle.name }, () => bundleChoose(bundle, warnings, items, entry, again))) return;

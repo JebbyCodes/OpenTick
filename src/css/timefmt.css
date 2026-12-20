@@ -1,0 +1,4 @@
+/* OpenTick timefmt: the time boxes are text inputs now (so the 12/24-hour setting applies to them). A text input is wider than a native time box,
+   so it must not push a form or a two-column row past the edge of a phone: a percentage width has no minimum width of its own. */
+input.tf{box-sizing:border-box;min-width:0;font-variant-numeric:tabular-nums}
+.two input.tf,.form input.tf,label > input.tf,.mbox label input.tf{width:100%}

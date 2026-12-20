@@ -1,0 +1,22 @@
+/* packlook (pack format 6): the layout knobs a theme may set (packlook.js puts the attributes on <html>; the person's own choices are left alone) */
+html[data-pl-rows=tight] .task{padding-top:4px;padding-bottom:4px;gap:9px}
+html[data-pl-rows=airy] .task{padding-top:15px;padding-bottom:15px;gap:15px}
+html[data-pl-r] .task,html[data-pl-r] .card,html[data-pl-r] .blk,html[data-pl-r] .btn,html[data-pl-r] .mbox,html[data-pl-r] .ctx,html[data-pl-r] .nav,html[data-pl-r] .spanel,html[data-pl-r] .set-q,html[data-pl-r] #toast,
+html[data-pl-r] input[type=text],html[data-pl-r] input[type=search],html[data-pl-r] input[type=number],html[data-pl-r] input[type=date],html[data-pl-r] input[type=time],html[data-pl-r] textarea,html[data-pl-r] select{border-radius:var(--pl-r)}
+html[data-pl-sw] #app{--sw:var(--pl-sw)}
+html[data-pl-dw] #app{--dw:var(--pl-dw)}
+html[data-pl-sw] body.shide #app{--sw:0px}
+html[data-pl-dw] body.dhide #app{--dw:0px}
+@media(max-width:1100px){html[data-pl-dw] #app{--dw:0px}}
+@media(max-width:820px){html[data-pl-sw] #app{--sw:0px}}
+@media(min-width:821px){html[data-pl-sw] body:not(.shide) #dock{width:var(--pl-sw)}}
+/* the sidebar on the right: wide windows only, and not while the sidebar is a drawer (hidden); the drag handles are put away so they cannot sit on the wrong edge */
+@media(min-width:821px){
+  html[data-pl-side=right] body:not(.shide) #app{grid-template-columns:minmax(0,1fr) var(--dw) var(--sw)}
+  html[data-pl-side=right] body:not(.shide) #main{grid-column:1;grid-row:1}
+  html[data-pl-side=right] body:not(.shide) #detail{grid-column:2;grid-row:1}
+  html[data-pl-side=right] body:not(.shide) #side{grid-column:3;grid-row:1;border-right:0;border-left:1px solid var(--line);padding-left:0;padding-right:env(safe-area-inset-right)}
+  html[data-pl-side=right] body:not(.shide) #dock{left:auto;right:0;width:var(--pl-sw,var(--sw-u,300px))}
+  html[data-pl-side=right] body:not(.shide) #rs-side,html[data-pl-side=right] body:not(.shide) #rs-detail{display:none}
+}
+.plk{margin:2px 0 8px}.plk .chkl{display:flex;margin:4px 0}

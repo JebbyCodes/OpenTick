@@ -106,7 +106,7 @@ async function unzipEntries(buf) {
   for (let i = 0; i < n && v.getUint32(p, true) === 0x02014b50; i++) {
     const method = v.getUint16(p + 10, true), csize = v.getUint32(p + 20, true), nl = v.getUint16(p + 28, true), xl = v.getUint16(p + 30, true), cl = v.getUint16(p + 32, true), off = v.getUint32(p + 42, true);
     const name = dec.decode(u8.subarray(p + 46, p + 46 + nl)); p += 46 + nl + xl + cl;
-    if (name.endsWith('/') || /__MACOSX\//.test(name) || !/\.(json|csv|md|markdown|txt|ics|opml|xml)$/i.test(name)) continue;
+    if (name.endsWith('/') || /__MACOSX\//.test(name) || !/\.(json|csv|md|markdown|txt|ics|opml|xml|svg)$/i.test(name)) continue;
     const start = off + 30 + v.getUint16(off + 26, true) + v.getUint16(off + 28, true), data = u8.subarray(start, start + csize);
     let bytes;
     if (method === 0) bytes = data;
@@ -444,7 +444,7 @@ function importApply(D, o = {}) {
   let notes = 0; for (const n of D.notes) { if (o.dedupe !== false && S.notes.some(x => x.title === n.title && x.body === n.body)) continue; S.notes.push(newNote({ title: n.title || '', body: n.body || '' })); notes++; }
   let project = null;
   if (o.project && firstLists.length) { project = { id: uid(), name: o.project, color: COLORS[(S.projects.length + 3) % COLORS.length][0], listIds: firstLists, created: now }; S.projects.push(project); }
-  histNote('import', `Imported ${added} task${added === 1 ? '' : 's'}${o.source ? ' from ' + o.source : ''}`);
+  histNote('import', `Imported ${[added && plural(added, 'task'), notes && plural(notes, 'note'), made.length && plural(made.length, 'list')].filter(Boolean).join(', ') || 'nothing new'}${o.source ? ' from ' + o.source : ''}${skipped ? ` (${skipped} already here)` : ''}`, 'import');
   save(); logI('import', 'import applied', { tasks: added, duplicatesSkipped: skipped, notes, lists: made.length, merge: o.merge !== false });
   return { added, skipped, notes, lists: made.length, project, first: firstLists[0] || null };
 }

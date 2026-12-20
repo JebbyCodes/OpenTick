@@ -37,6 +37,8 @@ function pksNormalise(r) {
   r.ext = pkxNorm(r.ext); if (!r.ext.length) delete r.ext; // the extra fields it adds to tasks and notes (packext.js)
   r.btn = qbPackNorm(r.btn); if (!r.btn.length) delete r.btn; // the quick buttons it adds (qbtn.js)
   r.ico = icoNorm(r.ico); if (!r.ico.length) delete r.ico; // the icon sets it carries (icopack.js)
+  r.draw = typeof drKitKeep === 'function' ? drKitKeep(r.draw) : undefined; if (!r.draw) delete r.draw; // the colours, stencils and papers it brings for drawings (draw.js, packdraw.js)
+  r.panels = typeof pkjKeep === 'function' ? pkjKeep(r.panels) : undefined; if (!r.panels) delete r.panels; // the panels it draws, with their code (packjs.js, packembed.js)
   r.perms = pkpNormManifest(r.perms); if (!r.perms) delete r.perms; // what the pack asked for, kept so every device can show it (packperm.js)
   r.slots = pksSlotsNorm(r.slots); if (!Object.keys(r.slots).length) delete r.slots; // which section of THIS account each slot the pack declares means: chosen by the person only (secaccess.js)
   return r;
@@ -77,7 +79,7 @@ function pksAdopt() {
 function pksRecordInstall(pack, made, src = {}) {
   const now = Date.now(), dev = actDev(), id = 'pk-' + pack.id, need = typeof packFormatNeeded === 'function' ? packFormatNeeded(pack) : 1;
   let r = S.packs.find(x => x.id === id);
-  const fresh = { packId: pack.id, name: pack.name, version: pack.version, author: pack.author || '', format: need, source: { kind: src.kind === 'library' ? 'library' : 'file', code: src.code || '', sha256: src.sha256 || '', size: src.size || 0 }, themes: pack.themes.map(t => t.name), perms: pack.permissions || null, ext: typeof pkxExt === 'function' ? pkxExt(pack) : [], btn: typeof qbPackExt === 'function' ? qbPackExt(pack) : [], ico: typeof icoPackExt === 'function' ? icoPackExt(pack) : [] };
+  const fresh = { packId: pack.id, name: pack.name, version: pack.version, author: pack.author || '', format: need, source: { kind: src.kind === 'library' ? 'library' : 'file', code: src.code || '', sha256: src.sha256 || '', size: src.size || 0 }, themes: pack.themes.map(t => t.name), perms: pack.permissions || null, ext: typeof pkxExt === 'function' ? pkxExt(pack) : [], btn: typeof qbPackExt === 'function' ? qbPackExt(pack) : [], ico: typeof icoPackExt === 'function' ? icoPackExt(pack) : [], draw: pack.draw || null, panels: pack.panels || null };
   if (!r) { r = pksNormalise({ ...fresh, on: 'installed', onAt: now, rm: 0, ri: now, stateDev: dev, sectionIds: made.map(s => s.id), installedAt: now, dev }); S.packs.push(r); return r; }
   Object.assign(r, fresh, { sectionIds: [...r.sectionIds, ...made.map(s => s.id)], themes: [...r.themes, ...fresh.themes], on: 'installed', onAt: Math.max(now, r.onAt + 1), ri: Math.max(now, r.rm + 1, r.ri + 1), stateDev: dev });
   return pksNormalise(r); // (adding a pack on purpose also brings back one that was removed or switched off)
@@ -93,7 +95,7 @@ function pksSetState(packId, state) {
 async function pksRemove(packId, deleteData) {
   const r = pksRec(packId); if (!r) return false;
   let key = ''; if (deleteData) { try { key = (await snapSave(true, 'before-pack-delete')) || ''; } catch (e) { key = ''; } }
-  pksSetState(packId, 'removed'); logI('packs', 'pack removed', { pack: r.source && r.source.kind === 'library' ? String(packId).slice(0, 40) : '(local pack)', deleteData: !!deleteData }); if (r.slots) { delete r.slots; save(); } // (a section it was pointed at is no longer its business; adding it again asks again)
+  pksSetState(packId, 'removed'); histNote('delete', `Pack “${r.name || packId}” removed${deleteData ? ' with its data' : ' (its data was kept)'}`, 'pack'); logI('packs', 'pack removed', { pack: r.source && r.source.kind === 'library' ? String(packId).slice(0, 40) : '(local pack)', deleteData: !!deleteData }); if (r.slots) { delete r.slots; save(); } // (a section it was pointed at is no longer its business; adding it again asks again)
   if (typeof lacctChanged === 'function') lacctChanged();
   if (typeof pkpRevokeAll === 'function' && pkpRevokeAll(packId)) pkAudit({ packId, op: 'revoke-all', ok: true, cap: '' }); // what it was allowed to do ends with it: adding it again asks again
   if (deleteData) { if (typeof pkxPurge === 'function') pkxPurge(packId); if (typeof qbPurge === 'function') qbPurge(packId); if (typeof icoPurge === 'function') icoPurge(packId); const ids = new Set(pksSections(packId).map(s => s.id)); S.centries = S.centries.filter(e => !ids.has(e.sid)); S.csections = S.csections.filter(s => !ids.has(s.id)); if (ids.has(U.page)) U.page = 'tasks'; save(); flush(); }

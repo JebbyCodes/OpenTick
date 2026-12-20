@@ -203,7 +203,7 @@ function backupStart() {
 }
 
 /* ---------- Settings → Backups ---------- */
-const bkWhen = t => new Date(t).toLocaleString([], { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const bkWhen = t => fmtStamp(t, { year: true });
 const bkSize = n => (n < 1024 ? n + ' B' : n < 1048576 ? Math.round(n / 1024) + ' KB' : (n / 1048576).toFixed(1) + ' MB');
 function bkEncLine(c) {
   if (!vaultAvail()) return 'Not encrypted: encryption needs https or the OpenTick app.';

@@ -34,6 +34,7 @@ function xsNormalise(s) {
   const so = s.sort && typeof s.sort === 'object' ? s.sort : {}; s.sort = { f: typeof so.f === 'string' && so.f ? so.f.slice(0, 24) : 'created', dir: so.dir === 'asc' ? 'asc' : 'desc' };
   s.group = typeof s.group === 'string' && s.fields.some(f => f.id === s.group && (f.type === 'select' || f.type === 'check')) ? s.group : '';
   s.actions = pkaKeepActions(s.actions); s.related = pkaKeepRelated(s.related); if (!s.actions.length) delete s.actions; if (!s.related.length) delete s.related; // what a pack's section may do (packapi.js)
+  s.sync = pksyKeep(s.sync, s); s.syx = pksyKeepSeen(s.syx, s.sync); if (!s.sync.length) { delete s.sync; delete s.syx; } // keep in step (packsync.js)
   s.reminders = pkrKeepDefs(s.reminders); if (!s.reminders.length) delete s.reminders; // the reminders it declares (packrem.js)
   if (typeof pkuNormSection === 'function') pkuNormSection(s); // pk, pkd and the pack's own look (packupd.js, packui.js)
   if (s.view === 'board' && !(s.ui && s.ui.board)) s.view = 'list'; // (a Board needs the pack's board field)
@@ -162,7 +163,7 @@ function renderCustomSection() {
     + `<select data-xsf="sort" title="Sort by" aria-label="Sort by">${opts(sorts, s.sort.f)}</select><button class="ib" data-act="xsdir" title="${s.sort.dir === 'asc' ? 'Ascending' : 'Descending'}" aria-label="Reverse the order">${ic(s.sort.dir === 'asc' ? 'arrow-up' : 'arrow-down', 16)}</button>`
     + `<button class="ib" data-act="xsset" title="Edit this section" aria-label="Edit this section">${ic('sliders', 18)}</button><button class="btn pri" data-act="xsadd">${ic('plus', 16)}<span class="hide-m"> Add</span></button>`;
   $('#main').innerHTML = topHtml(esc(s.name), tools)
-    + `<div class="body xs-body"${typeof pkuLookAttr === 'function' ? pkuLookAttr(s) : ''}>${typeof pkuHeader === 'function' ? pkuHeader(s) : ''}<div class="pe-filters"><div class="search hs">${ic('search', 16)}<input id="xs-q" placeholder="Search ${esc(s.name)}" autocomplete="off" value="${esc((U.xsQ || {})[s.id] || '')}"></div>${groups.length > 1 ? `<select data-xsf="group" aria-label="Group">${opts(groups, s.group)}</select>` : ''}${attn}</div><div id="xs-list">${xsBodyHtml(s)}</div></div>`;
+    + `<div class="body xs-body"${typeof pkuLookAttr === 'function' ? pkuLookAttr(s) : ''}>${typeof pkuHeader === 'function' ? pkuHeader(s) : ''}${typeof pksyBar === 'function' ? pksyBar(s) : ''}<div class="pe-filters"><div class="search hs">${ic('search', 16)}<input id="xs-q" placeholder="Search ${esc(s.name)}" autocomplete="off" value="${esc((U.xsQ || {})[s.id] || '')}"></div>${groups.length > 1 ? `<select data-xsf="group" aria-label="Group">${opts(groups, s.group)}</select>` : ''}${attn}</div><div id="xs-list">${xsBodyHtml(s)}</div></div>`;
 }
 document.addEventListener('input', e => { if (e.target && e.target.id === 'xs-q') { const s = xsById(U.page); if (!s) return; (U.xsQ = U.xsQ || {})[s.id] = e.target.value; const l = $('#xs-list'); if (l) l.innerHTML = xsBodyHtml(s); } });
 document.addEventListener('change', e => {
@@ -184,7 +185,7 @@ function xsEditEntry(s, e, preset = {}) {
     const first = $('[data-k=title]', m); if (first && !narrow(700)) first.focus();
     ctl = xfuInit(m, s, st); // live fields: what is shown, what the formulas give, what is wrong (xfform.js)
     if (!isNew && s.packId && typeof pkrEntryChange === 'function') m.onchange = e2 => { pkrEntryChange(e2, m, s, e); }; // reminders of this entry (packrem.js)
-    m.onkeydown = e2 => { if (e2.key === 'Enter' && e2.target.tagName === 'INPUT' && e2.target.type !== 'checkbox' && e2.target.type !== 'date' && e2.target.type !== 'time' && e2.target.type !== 'search' && !e2.target.hasAttribute('data-pkran')) { e2.preventDefault(); $('[data-m=save]', m).click(); } };
+    m.onkeydown = e2 => { if (e2.key === 'Enter' && e2.target.tagName === 'INPUT' && e2.target.type !== 'checkbox' && e2.target.type !== 'date' && e2.target.type !== 'time' && !e2.target.hasAttribute('data-tf') && e2.target.type !== 'search' && !e2.target.hasAttribute('data-pkran')) { e2.preventDefault(); $('[data-m=save]', m).click(); } };
     m.onclick = async e2 => {
       if (!isNew && typeof pkpEntryClick === 'function' && pkpEntryClick(e2, m, s, st, e)) return; // a pack's action buttons, related panel and link picker (packpermui.js)
       if (!isNew && s.packId && typeof pkrEntryClick === 'function' && pkrEntryClick(e2, m, s, e)) return; // its reminders (packrem.js)

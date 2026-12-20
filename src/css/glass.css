@@ -1,0 +1,53 @@
+/* OpenTick Glass (0.11): panes of frosted glass over a colourful backdrop, in a light and a dark variety.
+   What makes it read as glass and not as "transparent grey": the blur AND the colour boost of what is behind (backdrop-filter: blur + saturate), a bright edge
+   along the top of every pane and a faint one all round (the rim of the glass), a soft shadow under it, a highlight that follows the pointer across the pane (glass.js sets
+   --gx/--gy), and controls that give under a press and spring back. The strength comes from Settings -> Appearance -> Glass (--g-blur, --g-tint, --g-sat, --g-edge, --g-shine);
+   a pack's theme can set the same numbers. Where the browser cannot blur what is behind, or the person asked the system for less transparency, the panes become nearly solid. */
+:root[data-theme=glass]{--bg:#e6ecfb;--side:#eef2fc;--text:#14171f;--muted:#465065;--line:#c9d2ea;--hover:#dde5f8;--sel:#cfdcfb;--acc:#2e5be0;--on-acc:#fff;--red:#c9302f;--p1:#2e5be0;--p2:#a45f00;--p3:#c9302f;--card:#f3f6fd;--shadow:0 18px 50px rgba(20,30,70,.28);
+  --g-hi:255,255,255;--g-lo:20,30,70;--g-wall:radial-gradient(60% 55% at 12% 8%,#a8c8ff 0%,transparent 70%),radial-gradient(55% 60% at 92% 12%,#f1b9ff 0%,transparent 66%),radial-gradient(65% 60% at 72% 100%,#8df0d6 0%,transparent 68%),radial-gradient(50% 50% at 0% 90%,#ffd9a8 0%,transparent 70%),#dfe8fb}
+:root[data-theme=glass-dark]{--bg:#141a2e;--side:#10152a;--text:#eef1fb;--muted:#a3adca;--line:#2f3a5e;--hover:#232c4b;--sel:#2b3a6d;--acc:#8fb0ff;--on-acc:#0e1530;--red:#ff7a7a;--p1:#8fb0ff;--p2:#ffc36b;--p3:#ff7a7a;--card:#1a2140;--shadow:0 18px 50px rgba(0,0,10,.6);
+  --g-hi:190,205,255;--g-lo:0,0,10;--g-wall:radial-gradient(60% 55% at 12% 8%,#3a56c8 0%,transparent 70%),radial-gradient(55% 60% at 92% 12%,#8a3fbf 0%,transparent 66%),radial-gradient(65% 60% at 72% 100%,#117c78 0%,transparent 68%),radial-gradient(50% 50% at 0% 90%,#a05a2c 0%,transparent 70%),#0d1226}
+:root[data-theme^=glass]{--g-blur:28px;--g-tint:62%;--g-sat:180%;--g-edge:.55;--g-shine:.22;color-scheme:light}
+:root[data-theme=glass-dark]{color-scheme:dark;--g-tint:58%;--g-edge:.28;--g-shine:.14}
+:root[data-theme^=glass] body{background:var(--g-wall) fixed;background-size:cover}
+:root[data-theme^=glass] #app{background:transparent}
+/* the panes */
+:root[data-theme^=glass] #side,:root[data-theme^=glass] #detail,:root[data-theme^=glass] #main,:root[data-theme^=glass] #tabbar,:root[data-theme^=glass] .mbox,:root[data-theme^=glass] .ctx,:root[data-theme^=glass] #toast,:root[data-theme^=glass] .gl{
+  background:radial-gradient(520px circle at var(--gx,50%) var(--gy,-30%),rgba(var(--g-hi),var(--g-shine)),transparent 62%),linear-gradient(color-mix(in srgb,var(--side) var(--g-tint),transparent),color-mix(in srgb,var(--side) var(--g-tint),transparent));
+  -webkit-backdrop-filter:blur(var(--g-blur)) saturate(var(--g-sat));backdrop-filter:blur(var(--g-blur)) saturate(var(--g-sat));
+  border-color:rgba(var(--g-hi),calc(var(--g-edge) * .55));
+  box-shadow:inset 0 1px 0 rgba(var(--g-hi),var(--g-edge)),inset 0 0 0 1px rgba(var(--g-hi),calc(var(--g-edge) * .3)),inset 0 -1px 0 rgba(var(--g-lo),.08),0 10px 34px rgba(var(--g-lo),.16)}
+:root[data-theme^=glass] #main{--side:var(--bg)} /* the reading pane is a little more solid than the side panels */
+:root[data-theme^=glass] #detail,:root[data-theme^=glass] #side{border-color:rgba(var(--g-hi),calc(var(--g-edge) * .5))}
+:root[data-theme^=glass] .mbox{--side:var(--bg);box-shadow:inset 0 1px 0 rgba(var(--g-hi),var(--g-edge)),inset 0 0 0 1px rgba(var(--g-hi),calc(var(--g-edge) * .35)),var(--shadow);border:1px solid rgba(var(--g-hi),calc(var(--g-edge) * .5))}
+:root[data-theme^=glass] .mback{background:rgba(var(--g-lo),.28);-webkit-backdrop-filter:blur(10px) saturate(120%);backdrop-filter:blur(10px) saturate(120%)}
+:root[data-theme^=glass] #scrim{background:rgba(var(--g-lo),.25);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+:root[data-theme^=glass] #toast{--side:var(--bg);color:var(--text);border:1px solid rgba(var(--g-hi),calc(var(--g-edge) * .5))}
+:root[data-theme^=glass] #toast button{color:var(--acc)}
+:root[data-theme^=glass] .ctx{--side:var(--bg)}
+/* controls: little panes of their own */
+:root[data-theme^=glass] .btn,:root[data-theme^=glass] input,:root[data-theme^=glass] select,:root[data-theme^=glass] textarea{background:rgba(var(--g-hi),.22);border-color:rgba(var(--g-hi),calc(var(--g-edge) * .6));box-shadow:inset 0 1px 0 rgba(var(--g-hi),calc(var(--g-edge) * .9)),0 1px 2px rgba(var(--g-lo),.08)}
+:root[data-theme^=glass] .btn:hover{background:rgba(var(--g-hi),.34)}
+:root[data-theme^=glass] .btn.pri{background:linear-gradient(rgba(var(--g-hi),.28),rgba(var(--g-hi),0)),var(--acc);border-color:rgba(var(--g-hi),.5)}
+:root[data-theme^=glass] .btn.on{background:rgba(var(--g-hi),.3)}
+:root[data-theme^=glass] .nav.on,:root[data-theme^=glass] .task.sel,:root[data-theme^=glass] .card.sel{background:linear-gradient(rgba(var(--g-hi),.25),rgba(var(--g-hi),.1)),var(--sel);box-shadow:inset 0 1px 0 rgba(var(--g-hi),calc(var(--g-edge) * .8))}
+:root[data-theme^=glass] .task{border-bottom-color:rgba(var(--g-lo),.07)}
+:root[data-theme^=glass] .card,:root[data-theme^=glass] .blk,:root[data-theme^=glass] .pcard,:root[data-theme^=glass] .lcard{background:rgba(var(--g-hi),.2);border-color:rgba(var(--g-hi),calc(var(--g-edge) * .55));box-shadow:inset 0 1px 0 rgba(var(--g-hi),calc(var(--g-edge) * .8))}
+/* the give of glass under a press: it dips and springs back */
+:root[data-theme^=glass] .btn,:root[data-theme^=glass] .ib,:root[data-theme^=glass] .nav,:root[data-theme^=glass] .seg button,:root[data-theme^=glass] #tabbar button{transition:transform .38s cubic-bezier(.34,1.56,.64,1),background-color .18s,box-shadow .18s}
+:root[data-theme^=glass] .btn:active,:root[data-theme^=glass] .ib:active,:root[data-theme^=glass] .nav:active,:root[data-theme^=glass] #tabbar button:active{transform:scale(.955)}
+:root[data-theme^=glass] .mbox{animation:glassin .42s cubic-bezier(.2,1.1,.3,1)}
+@keyframes glassin{from{opacity:0;transform:scale(.94) translateY(10px);filter:blur(6px)}to{opacity:1;transform:none;filter:none}}
+/* less of it, when the browser or the person asks */
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){:root[data-theme^=glass]{--g-tint:94%}}
+@media (prefers-reduced-transparency:reduce){:root[data-theme^=glass]{--g-tint:96%;--g-blur:0px;--g-sat:100%;--g-shine:0}}
+:root[data-theme^=glass][data-glass-solid]{--g-tint:96%;--g-blur:0px;--g-sat:100%;--g-shine:0}
+:root[data-theme^=glass][data-motion=off] .mbox,:root[data-theme^=glass][data-motion=off] .btn{animation:none;transition:none}
+@media (prefers-reduced-motion:reduce){:root[data-theme^=glass] .mbox{animation:none}:root[data-theme^=glass] .btn,:root[data-theme^=glass] .nav{transition:background-color .18s}}
+/* settings */
+.gl-set .row{display:flex;align-items:center;gap:10px;margin:8px 0}.gl-set .row label{flex:0 0 7.5em}.gl-set input[type=range]{flex:1 1 auto;min-width:0}.gl-set output{flex:0 0 3.2em;text-align:right;color:var(--muted)}
+.gl-prev{margin:10px 0 4px;height:120px;border-radius:14px;position:relative;overflow:hidden;background:var(--g-wall,linear-gradient(135deg,#a8c8ff,#f1b9ff));border:1px solid var(--line)}
+.gl-prev i{position:absolute;inset:22px 26px;border-radius:16px;background:linear-gradient(color-mix(in srgb,var(--side) var(--g-tint,60%),transparent),color-mix(in srgb,var(--side) var(--g-tint,60%),transparent));-webkit-backdrop-filter:blur(var(--g-blur,28px)) saturate(var(--g-sat,180%));backdrop-filter:blur(var(--g-blur,28px)) saturate(var(--g-sat,180%));box-shadow:inset 0 1px 0 rgba(255,255,255,var(--g-edge,.5)),0 8px 24px rgba(0,0,0,.18);display:grid;place-items:center;font-weight:600}
+/* a field that sits inside a box of its own (the search fields) is not a second box */
+:root[data-theme^=glass] .set-q>input,:root[data-theme^=glass] .search>input,:root[data-theme^=glass] .pal-q{background:transparent;border-color:transparent;box-shadow:none}
+:root[data-theme^=glass] .set-q,:root[data-theme^=glass] .search{background:rgba(var(--g-hi),.2);box-shadow:inset 0 1px 0 rgba(var(--g-hi),calc(var(--g-edge) * .9))}

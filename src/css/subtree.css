@@ -1,0 +1,19 @@
+/* sub-tasks as a tree under their task (subtree.js) */
+.task .subb{display:inline-flex;align-items:center;gap:3px;font:inherit;color:inherit;background:none;border:0;padding:0 4px 0 0;margin:0;cursor:pointer;border-radius:6px;min-height:20px}
+.task .subb:hover{color:var(--tx)}
+.task .subb .subc{display:inline-grid;place-items:center;transition:transform .15s}
+.task .subb.on .subc{transform:rotate(90deg)}
+body.reduce-effects .task .subb .subc,.reduce .task .subb .subc{transition:none}
+.task.subopen{position:relative;border-bottom-color:transparent}
+.task.subopen::before{content:'';position:absolute;left:19px;top:calc(50% + 12px);bottom:0;border-left:1px solid var(--sub-line,color-mix(in srgb,var(--muted) 55%,transparent))}
+.subtree{position:relative;padding:0 8px 4px 8px;border-bottom:1px solid var(--line)}
+.subnode{position:relative;display:flex;align-items:center;gap:8px;min-height:30px;padding-left:36px}
+.subnode::before{content:'';position:absolute;left:11px;top:0;bottom:0;border-left:1px solid var(--sub-line,color-mix(in srgb,var(--muted) 55%,transparent))}
+.subnode:last-child::before{bottom:auto;height:15px}
+.subnode::after{content:'';position:absolute;left:11px;top:15px;width:15px;border-top:1px solid var(--sub-line,color-mix(in srgb,var(--muted) 55%,transparent))}
+.subnode .chk.sm{flex:none}
+.subnode .subt{min-width:0;flex:1 1 auto;overflow-wrap:anywhere;font-size:.93em;cursor:pointer;padding:3px 0}
+.subnode.fin .subt{text-decoration:line-through;color:var(--muted)}
+.subnode .sd{flex:none;color:var(--muted);font-size:11px}
+.subnode:hover .subt{color:var(--acc)}
+@media (max-width:700px){.subnode{padding-left:34px}}

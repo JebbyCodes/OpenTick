@@ -186,7 +186,7 @@ const brSendable = () => { const u = String(brCfg().openUrl || '').trim(); retur
 /* ---------- Settings → Integrations ---------- */
 function brAppsHtml() {
   const apps = Object.entries(brCfg().apps);
-  return apps.length ? apps.map(([id, a]) => `<div class="vrow br-app"><span><b>${esc(a.name || id)}</b> <small>${esc(id)}</small><br><small>${a.perms.map(p => esc((BR_PERMS.find(x => x[0] === p) || [p, p])[1])).join(' · ') || 'No permissions'}${a.used ? ' · last used ' + esc(new Date(a.used).toLocaleString()) : ' · not used yet'}</small></span><button class="btn sm danger" data-act="brrevoke" data-app="${esc(id)}">Disconnect</button></div>`).join('') : '<p class="hint">No apps are connected.</p>';
+  return apps.length ? apps.map(([id, a]) => `<div class="vrow br-app"><span><b>${esc(a.name || id)}</b> <small>${esc(id)}</small><br><small>${a.perms.map(p => esc((BR_PERMS.find(x => x[0] === p) || [p, p])[1])).join(' · ') || 'No permissions'}${a.used ? ' · last used ' + esc(fmtStamp(a.used, { year: true })) : ' · not used yet'}</small></span><button class="btn sm danger" data-act="brrevoke" data-app="${esc(id)}">Disconnect</button></div>`).join('') : '<p class="hint">No apps are connected.</p>';
 }
 function bridgeSettingsHtml() {
   const c = brCfg(), rows = brAppsHtml();

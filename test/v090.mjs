@@ -71,6 +71,7 @@ const D0 = '2026-10-08', HR = new Date(clock.t).getHours();
   const days0 = JSON.stringify(A.actDays()); A.histToggled(); assert.equal(JSON.stringify(A.actDays()), days0, 'it is only filled in once'); S.settings.history.on = false; A.histToggled(); S.settings.history.on = true; A.histToggled(); assert.equal(JSON.stringify(A.actDays()), days0, 'not again when switched off and on');
 
   // now live
+  clock.t += 2000; A.flush(); // (the History switch flipped just above is itself a logged settings change since 0.11: let that be written first)
   S.history.length = 0; S.acts = S.acts.filter(r => r.day !== D0); clock.t += 5000; A.flush(); // (today's tally so far is the welcome tasks: start from clean)
   const a = mk('live task', { listId: 'inbox' }); clock.t += 1000; A.flush();
   assert.equal(S.history.length, 1); const dayOf = () => A.actDays()[D0] || {}, day = new Proxy({}, { get: (_, k) => dayOf()[k] }); assert.ok(dayOf(), 'today has a tally'); assert.equal(day[`task.add|inbox|${HR}`], 1, 'kind.action | filed under | hour');

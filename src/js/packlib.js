@@ -49,7 +49,7 @@ function pkIndexClean(raw) {
     seen.add(code);
     out.push({
       code, id, file: e.file, name: pkLine(e.name, 60) || id, version: pkLine(e.version, 20), author: pkLine(e.author, 60), description: pkLine(e.description, 300), license: pkLine(e.license, 40),
-      sections: pkN(e.sections), themes: pkN(e.themes), entries: pkN(e.entries), icons: pkN(e.icons), extras: pkN(e.extras), buttons: pkN(e.buttons), size: pkN(e.size), sha: sha(e), tags: tags(e), updated: day(e),
+      sections: pkN(e.sections), themes: pkN(e.themes), entries: pkN(e.entries), icons: pkN(e.icons), extras: pkN(e.extras), buttons: pkN(e.buttons), panels: pkN(e.panels), codePanels: pkN(e.codePanels), draw: pkN(e.draw), looks: pkN(e.looks), size: pkN(e.size), sha: sha(e), tags: tags(e), updated: day(e), shots: typeof pklShots === 'function' ? pklShots(e) : [],
     });
   }
   // bundles (0.10): a collection of packs with one code of its own; older versions of OpenTick do not know the key and simply do not list them
@@ -58,7 +58,7 @@ function pkIndexClean(raw) {
     if (!id || !code || e.file !== `bundles/${id}.json` || seen.has(code)) { skipped++; continue; }
     seen.add(code);
     bundles.push({ kind: 'bundle', code, id, file: e.file, name: pkLine(e.name, 60) || id, version: pkLine(e.version, 20), author: pkLine(e.author, 60), description: pkLine(e.description, 300), license: pkLine(e.license, 40),
-      packs: (Array.isArray(e.packs) ? e.packs : []).map(slug).filter(Boolean).slice(0, 12), sections: 0, themes: 0, entries: 0, size: pkN(e.size), sha: sha(e), tags: tags(e), updated: day(e) });
+      packs: (Array.isArray(e.packs) ? e.packs : []).map(slug).filter(Boolean).slice(0, 12), sections: 0, themes: 0, entries: 0, size: pkN(e.size), sha: sha(e), tags: tags(e), updated: day(e), shots: typeof pklShots === 'function' ? pklShots(e) : [] });
   }
   return { packs: out, bundles, skipped, newer, updated: typeof raw.updated === 'string' && /^\d{4}-\d\d-\d\d/.test(raw.updated) ? raw.updated.slice(0, 10) : '', usage: typeof pkstUrlOk === 'function' ? pkstUrlOk(raw.usage) : '', service: typeof pkstUrlOk === 'function' ? (pkstUrlOk(raw.service) || pkstUrlOk(raw.usage)) : '' }; // usage: where the optional, opt-in usage counts go (packstats.js); '' when the library publishes none
 }
@@ -208,13 +208,14 @@ function packLibHtml() {
   return `<h4 class="mh">Pack library</h4><p class="hint" style="margin-top:0">Sections and colour themes made by other people. Every pack has a code, like K7QM-3XRD: type it in and OpenTick finds the pack, or browse the whole library.</p>`
     + `<div class="pkl-code"><input id="pkl-code" class="pkl-in" placeholder="Pack code, e.g. K7QM-3XRD" maxlength="14" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Pack code"><button type="button" class="btn pri" data-m="pkgo">Find</button></div>`
     + `<div class="ct-acts"><button type="button" class="btn" data-m="pklib">${ic('search', 14)} Browse the library…</button><button type="button" class="btn" data-m="pksite">${ic('external-link', 14)} Open the website</button><button type="button" class="btn" data-m="pkmake">${ic('upload', 14)} Share your own</button></div>`
-    + `<p class="hint">${ic('shield', 13)} OpenTick only contacts the library when you press one of these, and sends nothing about you or your data. (The optional usage count below is off until you turn it on.) A pack is only ever data (sections and colours), never code, and you look it over before anything is added.</p>`
-    + (typeof llSettingsHtml === 'function' ? llSettingsHtml() : '');
+    + `<p class="hint">${ic('shield', 13)} OpenTick only contacts the library when you press one of these, and sends nothing about you or your data. (The optional usage count below is off until you turn it on.) A pack is data (sections, colours, fields, drawings). The one kind of code a pack can carry is a panel, which stays off until you turn it on and runs in a sandbox with no internet. You look a pack over before anything is added.</p>`
+    + (typeof pkshotSettingsHtml === 'function' ? pkshotSettingsHtml() : '') + (typeof llSettingsHtml === 'function' ? llSettingsHtml() : '');
 }
 function packLibAct(a, b, m, back) {
   if (a === 'pkgo') { const v = $('#pkl-code', m); const t = v ? v.value : ''; closeModal(); packCodeOpen(t, back); return true; }
   if (a === 'pklib' || a === 'pklibi') { closeModal(); packLibraryOpen(back); return true; }
-  if (a === 'pksite') { openExternal(PKL.base); return true; }
+  if (a === 'pkshots' && typeof pkshotAct === 'function') return pkshotAct(a, b, m, back);
+  if (a === 'pksite') { openExternal(typeof pklSiteUrl === 'function' ? pklSiteUrl('') : PKL.base); return true; }
   if (a === 'pkmake') { openExternal(`https://github.com/${PKL.repo}/blob/main/CONTRIBUTING.md`); return true; }
   return false;
 }

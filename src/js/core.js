@@ -19,7 +19,8 @@ const THEMES = [
   ['gruvbox-dark', 'Gruvbox Dark', '#282828', '#ebdbb2', '#fabd2f'], ['gruvbox-light', 'Gruvbox Light', '#fbf1c7', '#3c3836', '#b57614'],
   ['light', 'Light', '#ffffff', '#202328', '#4772fa'], ['dark', 'Dark', '#1b1d21', '#e8eaee', '#4772fa'],
   ['nord', 'Nord', '#2e3440', '#eceff4', '#88c0d0'], ['solarized-dark', 'Solarized Dark', '#002b36', '#93a1a1', '#268bd2'],
-  ['dracula', 'Dracula', '#282a36', '#f8f8f2', '#bd93f9'], ['auto', 'Match system', 'linear-gradient(135deg,#fbf1c7 50%,#282828 50%)', '#3c3836', '#b57614'],
+  ['dracula', 'Dracula', '#282a36', '#f8f8f2', '#bd93f9'], ['glass', 'Glass', 'linear-gradient(135deg,#a8c8ff,#f1b9ff 55%,#8df0d6)', '#14171f', '#2e5be0'], ['glass-dark', 'Glass Dark', 'linear-gradient(135deg,#3a56c8,#8a3fbf 55%,#117c78)', '#eef1fb', '#8fb0ff'],
+  ['auto', 'Match system', 'linear-gradient(135deg,#fbf1c7 50%,#282828 50%)', '#3c3836', '#b57614'],
 ];
 const DEFAULT_THEME = 'gruvbox-dark';
 // build metadata injected by build-app.mjs (window.OT); a raw, unbuilt src/index.html still works
@@ -97,6 +98,25 @@ function nextOcc(t) {
   }
   return null;
 }
+/* A repeating task's `due` is the date it really happens on next. When that very date is marked "skip" (the person skipped it here, or another
+   device did, or the due date was moved onto a skipped day), `due` moves on to the first later date that is not skipped, so the task view, the lists and
+   the calendar all show the real next date (skip 22 Dec and 29 Dec and the task says 5 Jan). The skipped dates stay in task.exc until a later one is
+   finished, so "Changes" still lists them. Returns true when the date moved, false when nothing had to change, and null when nothing is left to move to
+   (the end date comes first): the date is then left alone. A function declaration on purpose: migrate() calls it while core.js is still loading. */
+function occSettle(t) {
+  const sk = k => !!(t.exc && t.exc[k] && typeof t.exc[k] === 'object' && t.exc[k].skip);
+  if (!t || !t.repeat || typeof t.repeat !== 'object' || !/^\d{4}-\d\d-\d\d$/.test(t.due || '') || t.status !== 'open' || !sk(t.due)) return false;
+  let n = t.due;
+  try { // (data that came from elsewhere may hold a rule that makes no sense: that must never stop the app from loading)
+    for (let i = 0; i < 400; i++) {
+      const m = nextDue({ repeat: t.repeat, due: n });
+      if (!/^\d{4}-\d\d-\d\d$/.test(m) || !(m > n) || (t.until && m > t.until)) return null; // a rule that does not move forward would loop for ever
+      n = m;
+      if (!sk(n)) { t.due = n; return true; }
+    }
+  } catch (e) { /* leave the date as it is */ }
+  return null;
+}
 // "Weekly on Mon, Wed until 31 Dec"
 const repeatFull = t => (t && t.repeat ? repeatLabel(t.repeat) + (t.until ? ' until ' + fmtDate(t.until) : '') : '');
 const excList = t => Object.keys((t && t.exc) || {}).filter(k => /^\d{4}-\d\d-\d\d$/.test(k) && t.exc[k] && typeof t.exc[k] === 'object').sort();
@@ -115,25 +135,36 @@ function classByToken(subjects, tok) {
   const by = (subjects || []).filter(x => x && x.name);
   return by.find(x => classKey(x.name) === k) || by.find(x => x.short && classKey(x.short) === k) || (by.filter(x => classKey(x.name).startsWith(k)).length === 1 ? by.find(x => classKey(x.name).startsWith(k)) : null);
 }
-function parseQuick(text, lists, base = new Date(), ctx = {}) {
-  const o = { title: '', due: null, time: null, dur: null, priority: 0, tags: [], listId: null, repeat: null, until: null, subjectId: null, kind: null, contactIds: [] };
+/* Reads one sentence. Besides the fields it also reports `spans` ([{ s, e, kind }]: where in `text` each recognised word sits and what it was read as), which is how the add boxes colour them.
+   `kwWords` (optional) replaces the person's own keywords, for trying a set out before it is saved. */
+function parseQuick(text, lists, base = new Date(), ctx = {}, kwWords) {
+  const o = { title: '', due: null, time: null, dur: null, priority: 0, tags: [], listId: null, repeat: null, until: null, subjectId: null, kind: null, contactIds: [], spans: [] };
   let s = ' ' + text + ' ';
   const bd = ymd(base);
-  const take = (re, fn) => { s = s.replace(re, (...m) => (fn(m) === false ? m[0] : ' ')); };
+  // a word that is understood is blanked out with spaces of the same length, so the offsets stay true and the spans can point into the original text
+  const take = (re, fn, kind) => {
+    s = s.replace(re, (...m) => {
+      if (fn(m) === false) return m[0];
+      const off = m.find((x, i) => i > 0 && typeof x === 'number'), lead = m[0].length - m[0].trimStart().length, end = m[0].trimEnd().length;
+      if (kind && typeof off === 'number' && end > lead) o.spans.push({ s: off + lead - 1, e: off + end - 1, kind });
+      return ' '.repeat(m[0].length);
+    });
+  };
   const setD = d => { o.due = ymd(d); };
-  take(/\s#([\w-]+)(?=\s)/g, m => { o.tags.push(m[1].toLowerCase()); });
+  if (typeof kwTake === 'function') kwTake(take, o, base, ctx, lists, kwWords); // the person's own keywords first, so they win over a built-in word they overlap
+  take(/\s#([\w-]+)(?=\s)/g, m => { o.tags.push(m[1].toLowerCase()); }, 'tag');
   take(/\s~(\S+)(?=\s)/g, m => {
     const k = m[1].toLowerCase(), l = lists.find(x => x.name.toLowerCase().replace(/\s+/g, '') === k);
     if (!l) return false; o.listId = l.id;
-  });
+  }, 'list');
   // +anna: a person from Contacts (taken out of the title only when it names one person)
-  take(/\s\+([^\s+]+)(?=\s)/g, m => { const c = typeof ctByToken === 'function' ? ctByToken(ctx.contacts, m[1]) : null; if (!c) return false; if (!o.contactIds.includes(c.id)) o.contactIds.push(c.id); });
-  take(/\s@([^\s@]+)(?=\s)/g, m => { const c = classByToken(ctx.subjects, m[1]); if (!c) return false; o.subjectId = c.id; });
-  take(/\s\/(exam|test|homework|hw)(?=\s)/gi, m => { o.kind = /^(exam|test)$/i.test(m[1]) ? 'exam' : 'homework'; });
-  take(/\s!(high|medium|med|low)(?=\s)/gi, m => { o.priority = { low: 1, med: 2, medium: 2, high: 3 }[m[1].toLowerCase()]; });
+  take(/\s\+([^\s+]+)(?=\s)/g, m => { const c = typeof ctByToken === 'function' ? ctByToken(ctx.contacts, m[1]) : null; if (!c) return false; if (!o.contactIds.includes(c.id)) o.contactIds.push(c.id); }, 'contact');
+  take(/\s@([^\s@]+)(?=\s)/g, m => { const c = classByToken(ctx.subjects, m[1]); if (!c) return false; o.subjectId = c.id; }, 'class');
+  take(/\s\/(exam|test|homework|hw)(?=\s)/gi, m => { o.kind = /^(exam|test)$/i.test(m[1]) ? 'exam' : 'homework'; }, 'kind');
+  take(/\s!(high|medium|med|low)(?=\s)/gi, m => { o.priority = { low: 1, med: 2, medium: 2, high: 3 }[m[1].toLowerCase()]; }, 'prio');
   take(/\sfor\s+(\d+(?:\.\d+)?)\s*(h|hr|hrs|hour|hours|m|min|mins|minute|minutes)(?=\s)/i, m => {
     const n = Math.round(parseFloat(m[1]) * (/^h/i.test(m[2]) ? 60 : 1)); if (n < 1 || n > 1440) return false; o.dur = n;
-  });
+  }, 'dur');
   // "until 2026-12-31", "until dec 31", "until dec 31 2027": the last day of a repeat (read before the dates, so it is not taken for the due date)
   take(new RegExp('\\s(?:until|till|ending|ends)\\s+(?:(\\d{4}-\\d{2}-\\d{2})|' + MORE + '\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+(\\d{4}))?)(?=\\s)', 'i'), m => {
     if (m[1]) { o.until = m[1]; return; }
@@ -141,49 +172,49 @@ function parseQuick(text, lists, base = new Date(), ctx = {}) {
     let d = new Date(m[4] ? +m[4] : base.getFullYear(), MO[m[2].slice(0, 3).toLowerCase()], day);
     if (!m[4] && ymd(d) < bd) d = new Date(base.getFullYear() + 1, d.getMonth(), day);
     o.until = ymd(d);
-  });
+  }, 'repeat');
   take(new RegExp('\\s(?:until|till|ending|ends)\\s+(\\d{1,2})(?:st|nd|rd|th)?\\s+' + MORE + '\\.?(?:,?\\s+(\\d{4}))?(?=\\s)', 'i'), m => {
     const day = +m[1]; if (day < 1 || day > 31) return false;
     let d = new Date(m[3] ? +m[3] : base.getFullYear(), MO[m[2].slice(0, 3).toLowerCase()], day);
     if (!m[3] && ymd(d) < bd) d = new Date(base.getFullYear() + 1, d.getMonth(), day);
     o.until = ymd(d);
-  });
+  }, 'repeat');
   // repeats
-  take(/\s(?:every\s+weekday|weekdays)(?=\s)/i, () => { o.repeat = { every: 1, unit: 'week', days: [1, 2, 3, 4, 5] }; });
+  take(/\s(?:every\s+weekday|weekdays)(?=\s)/i, () => { o.repeat = { every: 1, unit: 'week', days: [1, 2, 3, 4, 5] }; }, 'repeat');
   take(new RegExp('\\severy\\s+((?:' + WDRE + '(?:\\s*(?:,|and|&)\\s*)?)+)(?=\\s)', 'i'), m => {
     const d = [...new Set((m[1].match(/sun|mon|tue|wed|thu|fri|sat/gi) || []).map(x => WD[x.toLowerCase()]))].sort();
     o.repeat = { every: 1, unit: 'week', days: d };
-  });
-  take(/\severy\s+(\d+)\s*(day|week|month|year)s?(?=\s)/i, m => { o.repeat = { every: +m[1], unit: m[2].toLowerCase() }; });
-  take(/\severy\s+(day|week|month|year)(?=\s)/i, m => { o.repeat = { every: 1, unit: m[1].toLowerCase() }; });
-  take(/\s(daily|weekly|monthly|yearly)(?=\s)/i, m => { o.repeat = { every: 1, unit: { daily: 'day', weekly: 'week', monthly: 'month', yearly: 'year' }[m[1].toLowerCase()] }; });
+  }, 'repeat');
+  take(/\severy\s+(\d+)\s*(day|week|month|year)s?(?=\s)/i, m => { o.repeat = { every: +m[1], unit: m[2].toLowerCase() }; }, 'repeat');
+  take(/\severy\s+(day|week|month|year)(?=\s)/i, m => { o.repeat = { every: 1, unit: m[1].toLowerCase() }; }, 'repeat');
+  take(/\s(daily|weekly|monthly|yearly)(?=\s)/i, m => { o.repeat = { every: 1, unit: { daily: 'day', weekly: 'week', monthly: 'month', yearly: 'year' }[m[1].toLowerCase()] }; }, 'repeat');
   // time
   take(/\s(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)(?=\s)/i, m => {
     let h = +m[1]; if (h < 1 || h > 12) return false;
     const ap = m[3].toLowerCase();
     if (ap === 'pm' && h < 12) h += 12; if (ap === 'am' && h === 12) h = 0;
     o.time = `${pad(h)}:${m[2] || '00'}`;
-  });
-  if (!o.time) take(/\s(?:at\s+)?([01]?\d|2[0-3]):([0-5]\d)(?=\s)/i, m => { o.time = `${pad(+m[1])}:${m[2]}`; });
+  }, 'time');
+  if (!o.time) take(/\s(?:at\s+)?([01]?\d|2[0-3]):([0-5]\d)(?=\s)/i, m => { o.time = `${pad(+m[1])}:${m[2]}`; }, 'time');
   // dates
-  take(/\s(\d{4}-\d{2}-\d{2})(?=\s)/, m => { setD(pYmd(m[1])); });
+  take(/\s(\d{4}-\d{2}-\d{2})(?=\s)/, m => { setD(pYmd(m[1])); }, 'date');
   take(/\sin\s+(\d+)\s*(day|week|month)s?(?=\s)/i, m => {
     const n = +m[1], b = new Date(base);
     if (/week/i.test(m[2])) setD(addDays(b, 7 * n)); else if (/month/i.test(m[2])) { b.setMonth(b.getMonth() + n); setD(b); } else setD(addDays(b, n));
-  });
-  take(/\s(?:today|tod)(?=\s)/i, () => setD(base));
-  take(/\s(?:tomorrow|tmrw|tmr)(?=\s)/i, () => setD(addDays(base, 1)));
-  take(/\snext\s+week(?=\s)/i, () => setD(addDays(base, ((8 - base.getDay()) % 7) || 7)));
+  }, 'date');
+  take(/\s(?:today|tod)(?=\s)/i, () => setD(base), 'date');
+  take(/\s(?:tomorrow|tmrw|tmr)(?=\s)/i, () => setD(addDays(base, 1)), 'date');
+  take(/\snext\s+week(?=\s)/i, () => setD(addDays(base, ((8 - base.getDay()) % 7) || 7)), 'date');
   take(new RegExp('\\s' + MORE + '\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?=\\s)', 'i'), m => {
     const day = +m[2]; if (day < 1 || day > 31) return false;
     let d = new Date(base.getFullYear(), MO[m[1].slice(0, 3).toLowerCase()], day);
     if (ymd(d) < bd) d = new Date(base.getFullYear() + 1, d.getMonth(), day);
     setD(d);
-  });
+  }, 'date');
   take(new RegExp('\\s(?:(?:next|this|on)\\s+)?(' + WDRE + ')(?=\\s)', 'i'), m => {
     let n = (WD[m[1].slice(0, 3).toLowerCase()] - base.getDay() + 7) % 7; if (n === 0) n = 7;
     setD(addDays(base, n));
-  });
+  }, 'date');
   if (o.repeat && !o.due) {
     if (o.repeat.days && o.repeat.days.length) { let d = new Date(base); while (!o.repeat.days.includes(d.getDay())) d = addDays(d, 1); setD(d); }
     else o.due = bd;
@@ -258,12 +289,15 @@ function migrate(r) {
   // 0.8: contacts, and the sections (and their entries) a person or a pack made; their normalisers are function declarations in contacts.js and xsections.js
   r.contacts = Array.isArray(r.contacts) ? r.contacts.filter(x => x && x.id) : []; r.csections = Array.isArray(r.csections) ? r.csections.filter(x => x && x.id) : []; r.centries = Array.isArray(r.centries) ? r.centries.filter(x => x && x.id) : [];
   r.contacts.forEach(ctNormalise); r.csections.forEach(xsNormalise); r.centries.forEach(xeNormalise);
+  // 0.11: drawings (vector sketches drawn in notes, kept in their own synced collection; drNormalise is a function declaration in draw.js)
+  r.drawings = Array.isArray(r.drawings) ? r.drawings.filter(x => x && x.id) : []; if (typeof drNormalise === 'function') r.drawings.forEach(drNormalise);
   // 0.9.1: pack installs, permission decisions, pack activity, pack reminders and shortcuts (pkMigrate, when present, is a function declaration in the pack files)
   for (const c of ['packs', 'pkperms', 'pkact', 'pkrem', 'shortcuts']) r[c] = Array.isArray(r[c]) ? r[c].filter(x => x && x.id) : [];
   r.acts = (Array.isArray(r.acts) ? r.acts : []).filter(x => x && typeof x.id === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x.day) && x.k && typeof x.k === 'object'); r.acts.forEach(x => { x.dev = String(x.dev || '').slice(0, 60); x.k = actKeys(x.k); });
   r.prefs = prefClean(r.prefs);
   if (typeof pkMigrate === 'function') pkMigrate(r);
   if (typeof skMigrate === 'function') skMigrate(r);
+  r.tasks.forEach(t => { if (t.repeat && t.exc) occSettle(t); }); // (a due date that sits on a skipped day moves to the next real one, e.g. after a sync from a device that skipped it)
   r.tasks.forEach(t => { if (t.contactIds != null) t.contactIds = ctIds(t.contactIds); if (t.pf != null) { const c = pkxCleanPf(t.pf); if (c) t.pf = c; else delete t.pf; } }); // (pf: the values of the fields a pack added: packext.js)
   r.notes.forEach(n => { if (n.contactIds != null) n.contactIds = ctIds(n.contactIds); if (n.pf != null) { const c = pkxCleanPf(n.pf); if (c) n.pf = c; else delete n.pf; } });
   migrateClasses(r);
@@ -274,7 +308,7 @@ function migrate(r) {
   r.settings = { theme: DEFAULT_THEME, sort: 'manual', group: 'none', weekStart: localWeekStart(), ...(r.settings || {}) };
   // 'auto' used to be the default; the default is now Gruvbox Dark (an explicit light/dark choice is kept)
   if (r.settings.themeV !== 2) { if (r.settings.theme === 'auto') r.settings.theme = DEFAULT_THEME; r.settings.themeV = 2; }
-  r.settings.customThemes = Array.isArray(r.settings.customThemes) ? r.settings.customThemes.filter(c => c && c.id && typeof c.css === 'string').map(c => { const o = themeOptClean(c.opts); if (o.length) c.opts = o; else delete c.opts; return c; }) : [];
+  r.settings.customThemes = Array.isArray(r.settings.customThemes) ? r.settings.customThemes.filter(c => c && c.id && typeof c.css === 'string').map(c => { const o = themeOptClean(c.opts); if (o.length) c.opts = o; else delete c.opts; const lk = plookClean(c.look); if (lk) c.look = lk; else delete c.look; return c; }) : [];
   r.settings.themeOpts = themeOptsNorm(r.settings.themeOpts); // the value of each option of a theme (looks.js)
   if (!THEMES.some(t => t[0] === r.settings.theme) && !r.settings.customThemes.some(c => c.id === r.settings.theme)) r.settings.theme = DEFAULT_THEME;
   r.settings.gantt = { scale: 'week', mode: 'both', zoom: 1, nameW: 290, cols: ['plan', 'actual'], hatch: true, progress: true, tray: true, trayW: 220, lanes: true, ...(r.settings.gantt || {}) };
@@ -283,6 +317,12 @@ function migrate(r) {
   r.settings.look = lookNorm(r.settings.look);
   r.settings.iconSet = icoSetNorm(r.settings.iconSet); // the chosen icon set of an icon pack (icopack.js)
   r.settings.qb = qbNorm(r.settings.qb); r.settings.qbPos = qbPosNorm(r.settings.qbPos); // the quick buttons (qbtn.js); where free ones were left is this device's own
+  r.settings.secLook = typeof secLookNorm === 'function' ? secLookNorm(r.settings.secLook) : {}; // a section's own name, icon and colour (secedit.js)
+  r.settings.glass = typeof glassNorm === 'function' ? glassNorm(r.settings.glass) : r.settings.glass; // the Glass theme's numbers (glass.js)
+  r.settings.pnRun = typeof pkjRunNorm === 'function' ? pkjRunNorm(r.settings.pnRun) : {}; // which panels with code were turned on, on this device (packjs.js)
+  r.settings.draw = typeof drCfgNorm === 'function' ? drCfgNorm(r.settings.draw) : r.settings.draw; // how the pen, eraser and paper behave in drawings (draw.js)
+  r.settings.cf = typeof cfNorm === 'function' ? cfNorm(r.settings.cf) : { defs: [] }; // the person's own custom fields (cfields.js)
+  r.settings.kw = typeof kwNorm === 'function' ? kwNorm(r.settings.kw) : { on: true, legend: true, colors: {}, words: [] }; // keyword colours and the person's own keywords (kwords.js)
   r.settings.ui = { sideW: 300, detailW: 380, side: true, detail: true, trayW: 236, tray: true, fold: {}, hidePages: [], pageOrder: [], scale: 1, schoolOpen: false, density: 'roomy', autoDetail: true, pins: [], navOrder: [], ...(r.settings.ui || {}) };
   // pinned views (pins.js): short keys, kept in order, each once; anything else is dropped. A layout choice, so per device and never synced.
   r.settings.ui.pins = Array.isArray(r.settings.ui.pins) ? [...new Set(r.settings.ui.pins.filter(k => typeof k === 'string' && /^(page:[a-z]{2,12}|cal:[a-z0-9]{2,8}|school(:[a-z]{2,8})?)$/.test(k)))].slice(0, 10) : [];
@@ -371,7 +411,7 @@ function load() {
 //   prefs      the user's preferences that follow them between devices: { id 'pf-<key>', key, value } (see "preferences" below; the rest of S.settings is about THIS device)
 //   acts       the Statistics tally, one record per device per day: { id 'ac-<device>-<day>', dev, day, k { 'task.done|<list id>|14': 3 } } (see "activity tally")
 const COLL_PK = ['packs', 'pkperms', 'pkact', 'pkrem', 'shortcuts'];
-const COLL = ['tasks', 'lists', 'habits', 'tags', 'slots', 'notes', 'projects', 'school', 'templates', 'countdowns', 'zones', 'boards', 'contacts', 'csections', 'centries', ...COLL_PK, 'acts', 'prefs'];
+const COLL = ['tasks', 'lists', 'habits', 'tags', 'slots', 'notes', 'projects', 'school', 'templates', 'countdowns', 'zones', 'boards', 'contacts', 'csections', 'centries', 'drawings', ...COLL_PK, 'acts', 'prefs'];
 const COLL_MERGE = {}; // collection -> (x, y, winner) => merged record, for records that need more than "newest wins"
 
 /* ---------- preferences (0.9.1) ----------
@@ -384,9 +424,10 @@ const COLL_MERGE = {}; // collection -> (x, y, winner) => merged record, for rec
      { only: [..] }  only those sub-keys          { not: [..] }  every sub-key except those (they stay on this device)
    One record per top-level key; two devices that change the SAME key at once keep the newer change (the other sub-keys of that key go with it). A key still at
    its factory value has no record until somebody changes it, so a new device never overwrites what you chose elsewhere with its defaults. */
+var SET_REG = []; // functions that register panels in Settings (setPanel, main.js); a module pushes its own while the app loads and main.js runs them once the panel list exists (a `var`, so it is usable before main.js is read)
 const PREF_SYNC = {
   theme: null, customThemes: null, themeOpts: null, look: null, iconSet: null, dateFmt: null, qb: null, sort: null, group: null, weekStart: null,
-  tasks: null, quiet: null, digest: null, tips: null, keys: null, clock: null, tz: null,
+  tasks: null, quiet: null, digest: null, tips: null, keys: null, clock: null, tz: null, secLook: null, kw: null, cf: null, glass: null, draw: null,
   a11y: { not: ['tactile'] }, pomo: { not: ['faceDown'] }, gantt: { not: ['zoom', 'nameW', 'trayW'] },
   tt: { only: ['from', 'to', 'auto', 'weekends', 'fit', 'classes'] }, notes: { only: ['group'] },
   backup: { only: ['freq', 'keep', 'encrypt'] }, // 0.10.1: how often and how many; WHERE (folder, cloud account, tokens) and whether it is switched on stay on this device (backup.js)
@@ -424,11 +465,11 @@ function stamp() {
    built from those differences (nothing has to be remembered at each call site). Changes that arrive through sync are
    not logged. Quick successive edits of one record (typing a title) are folded into one entry. */
 const HIST_MAX = 2000, HIST_MERGE = 90000;
-const HIST_KIND = { tasks: 'task', lists: 'list', habits: 'habit', notes: 'note', slots: 'slot', projects: 'project', templates: 'template', countdowns: 'countdown', zones: 'zone', boards: 'board', contacts: 'contact', csections: 'section', centries: 'entry' };
+const HIST_KIND = { tasks: 'task', lists: 'list', habits: 'habit', notes: 'note', slots: 'slot', projects: 'project', templates: 'template', countdowns: 'countdown', zones: 'zone', boards: 'board', contacts: 'contact', csections: 'section', centries: 'entry', drawings: 'drawing' };
 const HIST_ACT = { add: 'Added', edit: 'Edited', done: 'Completed', reopen: 'Reopened', wontdo: "Won't do", delete: 'Deleted', restore: 'Restored', purge: 'Deleted forever', import: 'Imported' };
 const HIST_IGN = new Set(['u', 'id', 'order', 'updated', 'created', 'doneAt', 'logU', 'deleted', 'log', 'pinned']);
 const HIST_FLAG = new Set(['notes', 'body', 'subtasks', 'log', 'banner', 'exc', 'rems', 'vars']); // changes shown as "edited", without values
-const histName = (k, o) => String((k === 'task' ? o.title : k === 'list' || k === 'habit' || k === 'project' || k === 'template' || k === 'countdown' || k === 'zone' || k === 'board' || k === 'contact' || k === 'section' ? o.name : k === 'note' ? noteTitle(o) : o.title) || '').trim().slice(0, 90) || 'Untitled';
+const histName = (k, o) => String((k === 'task' ? o.title : k === 'list' || k === 'habit' || k === 'project' || k === 'template' || k === 'countdown' || k === 'zone' || k === 'board' || k === 'contact' || k === 'section' || k === 'drawing' ? o.name : k === 'note' ? noteTitle(o) : o.title) || '').trim().slice(0, 90) || 'Untitled';
 function histChange(k, o, n) {
   if (k === 'task') {
     if (!o.deleted && n.deleted) return { a: 'delete' };
@@ -483,7 +524,9 @@ function histRecord(seen, now) {
   if (H.length > HIST_MAX) H.splice(0, H.length - HIST_MAX);
   actPrune();
 }
-function histNote(a, text) { if (!histOn()) return; S.history.push({ t: Date.now(), k: 'app', a, id: '', n: text }); }
+// a line in the History list that is about the app rather than one record: histNote('import', 'Imported 12 notes'), histNote('edit', 'Theme: Nord', 'settings').
+// a = an action of HIST_ACT, k = what it concerns ('app' by default; 'settings', 'pack', 'theme', 'section', 'import' have their own filter chip)
+function histNote(a, text, k = 'app') { if (!histOn()) return; S.history.push({ t: Date.now(), k, a, id: '', n: String(text || '').slice(0, 160) }); if (S.history.length > HIST_MAX) S.history.splice(0, S.history.length - HIST_MAX); }
 
 /* ---------- activity tally (what Statistics reads) ----------
    The log above keeps the last 2000 entries; Statistics wants far more than that, so each entry is also counted per day:
@@ -644,12 +687,14 @@ function prefEffects() { // what the screen needs after preferences arrived from
 function flush() {
   clearTimeout(saveTimer);
   if (Vault.locked) return; // locked: S is only a placeholder, so nothing is stamped, saved or synced
+  for (const t of S.tasks) if (t.exc && t.repeat && t.due) occSettle(t); // a due date that has landed on a skipped day moves to the next real one, whichever screen set it
   const changed = stamp();
+  if (typeof histSettings === 'function') { try { histSettings(); } catch (e) { /* History is a convenience: it never stops a save */ } } // settings changes become History lines (histx.js)
   persist();
   if (changed) { hooks.change(); if (typeof dockSaved === 'function') dockSaved(); if (typeof editedPaint === 'function') editedPaint(); if (typeof widgetPush === 'function') widgetPush(); if (typeof bgSync === 'function') bgSync(); }
   else if (typeof dockSaved === 'function') dockSaved(true);
 }
-function save() { clearTimeout(saveTimer); saveTimer = setTimeout(flush, 120); if (typeof savePending === 'function') savePending(); }
+function save() { clearTimeout(saveTimer); saveTimer = setTimeout(flush, 120); if (typeof savePending === 'function') savePending(); if (typeof pksyTouch === 'function') pksyTouch(); }
 
 /* ---------- merge (pure): last-writer-wins per record, deletions via tombstones ---------- */
 const TOMB_TTL = 180 * 864e5;
@@ -832,7 +877,7 @@ const noteTitle = n => mdPlain(noteTitleSrc(n)).trim().slice(0, 80) || 'Untitled
 const noteTitleHtml = n => mdInline(noteTitleSrc(n), true) || esc(noteTitle(n));
 function newNote(o = {}) { const now = Date.now(); return { id: uid(), title: '', body: '', tags: [], pinned: false, created: now, updated: now, ...o }; }
 const noteByTitle = name => { const k = String(name || '').trim().toLowerCase(); return k ? S.notes.find(n => noteTitle(n).toLowerCase() === k || noteTitleSrc(n).toLowerCase() === k) || null : null; };
-const wordCount = txt => (String(txt || '').match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) || []).length;
+const wordCount = txt => (String(txt || '').replace(/!\[[^\]\n]*\]\(ot-(?:drawing|file):[\w-]+\)/g, '').match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) || []).length;
 
 /* ---------- where a note lives: a list or a project ----------
    note.listId / note.projectId say where a note is filed (at most one of them; neither = unfiled). A list's notes include those of its

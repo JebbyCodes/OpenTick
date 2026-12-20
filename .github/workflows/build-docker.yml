@@ -32,6 +32,11 @@ on:
         description: Version being built (x.y.z); used in file names and image tags
         required: true
         type: string
+      ref:
+        description: The commit to build (the release workflow passes the commit that holds the synced version files; empty means the commit this run started from)
+        required: false
+        type: string
+        default: ''
   workflow_dispatch:
     inputs:
       version:
@@ -63,6 +68,8 @@ jobs:
     steps:
       - name: Check out the repository
         uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
 
       # The final stage of the Dockerfile only copies files, so nothing has to run on the target CPU. QEMU is installed anyway: it costs
       # a few seconds and keeps this job working if someone ever adds a RUN line to the final stage.

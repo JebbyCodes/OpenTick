@@ -15,8 +15,8 @@ const REPO = process.env.GITHUB_REPOSITORY || 'JebbyCodes/OpenTick';
 // [platform, label, filename test]. The first rule that matches a file wins; the order is the order of the table.
 export const RULES = [
   ['Windows', '64-bit installer (.exe)', /_x64-setup\.exe$/], ['Windows', '64-bit installer (.msi)', /_x64_en-US\.msi$/], ['Windows', '64-bit portable (.zip)', /_x64-portable\.zip$/], ['Windows', '64-bit Store package (.msix)', /_x64\.msix$/],
-  ['Windows', '32-bit installer (.exe)', /_x86-setup\.exe$/], ['Windows', '32-bit portable (.zip)', /_x86-portable\.zip$/], ['Windows', '32-bit Store package (.msix)', /_x86\.msix$/],
-  ['Windows', 'ARM64 installer (.exe)', /_arm64-setup\.exe$/], ['Windows', 'ARM64 portable (.zip)', /_arm64-portable\.zip$/], ['Windows', 'ARM64 Store package (.msix)', /_arm64\.msix$/],
+  ['Windows', '32-bit installer (.exe)', /_x86-setup\.exe$/], ['Windows', '32-bit installer (.msi)', /_x86_en-US\.msi$/], ['Windows', '32-bit portable (.zip)', /_x86-portable\.zip$/], ['Windows', '32-bit Store package (.msix)', /_x86\.msix$/],
+  ['Windows', 'ARM64 installer (.exe)', /_arm64-setup\.exe$/], ['Windows', 'ARM64 installer (.msi)', /_arm64_en-US\.msi$/], ['Windows', 'ARM64 portable (.zip)', /_arm64-portable\.zip$/], ['Windows', 'ARM64 Store package (.msix)', /_arm64\.msix$/],
   ['Windows', 'Store bundle, all CPUs (.msixbundle)', /\.msixbundle$/],
   ['macOS', 'Apple Silicon + Intel (.dmg)', /\.dmg$/],
   ['Linux', '64-bit AppImage', /_amd64\.AppImage$/], ['Linux', '64-bit Debian / Ubuntu (.deb)', /_amd64\.deb$/], ['Linux', '64-bit Fedora / openSUSE (.rpm)', /\.x86_64\.rpm$/], ['Linux', '64-bit Snap', /_amd64\.snap$/],
@@ -40,7 +40,7 @@ const dockerNote = tag => {
     + `The compose file starts it with \`docker compose -f OpenTick_${v}_docker-compose.yml up -d\`.`;
 };
 const NOTES = {
-  Windows: 'Pick the **installer** unless you know you want something else. The `.msix` files are for the Microsoft Store; the portable zip needs no install (settings are kept in your user profile).',
+  Windows: 'Pick the **installer** (.exe) unless you know you want something else. The `.msi` is the same app as a Windows Installer package (for managed PCs and winget); the `.msix` files are for the Microsoft Store; the portable zip needs no install (settings are kept in your user profile).',
   macOS: 'One download for both Apple Silicon and Intel. The app is not notarised: right-click it and choose Open the first time.',
   Linux: 'The AppImage runs anywhere: `chmod +x` it and run it. There is no 32-bit desktop build (the Tauri web view does not support it): use the Docker image or the web app on those machines.',
   Android: 'Android 7 or newer. Not sure which? Take **universal**. 32-bit phones need the `armeabi-v7a` file. The e-ink build starts in [e-ink mode](https://github.com/' + REPO + '#e-ink); it can be switched off in Settings.',

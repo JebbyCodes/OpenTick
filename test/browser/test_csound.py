@@ -35,7 +35,7 @@ with sync_playwright() as p:
         assert pg.evaluate("__src") >= 1, 'the chosen sound is played'
         pg.locator('[data-csnd=play]').first.click(); pg.wait_for_timeout(200)
         assert pg.evaluate("__src") >= 2, 'the Play button plays it'
-        pg.screenshot(path=f'/tmp/claude-0/-home-claude/da1f3941-7fd6-5dd8-8906-6c2b051e6940/scratchpad/shots/csound-{"phone" if mobile else "desk"}.png')
+        shot(pg, f'csound-{"phone" if mobile else "desk"}.png')
         # the page does not scroll sideways, and it survives a reload
         assert pg.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
         pg.evaluate("save(); flush()"); pg.reload(); pg.wait_for_selector('#main'); pg.wait_for_timeout(500)

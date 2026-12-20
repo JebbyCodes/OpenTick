@@ -1,0 +1,14 @@
+/* custom fields (cfields.js) */
+.cf-grp { margin: 10px 0 14px; }
+.cf-grp > .mrow { align-items: center; margin-bottom: 4px; }
+.cf-list { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--r-md, 10px); overflow: hidden; }
+.cf-r { display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--line); min-width: 0; }
+.cf-r:last-child { border-bottom: 0; }
+.cf-n { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.cf-n small { color: var(--mut); font-size: 12px; }
+.cf-ed { margin-top: 10px; padding: 10px; border: 1px solid var(--line); border-radius: var(--r-md, 10px); background: var(--bg2, transparent); }
+.cf-ed textarea { width: 100%; box-sizing: border-box; }
+.cf-box { margin: 8px 0; }
+.cf-show .pe-d { display: flex; gap: 8px; justify-content: space-between; padding: 3px 0; }
+.cf-show .pe-d span { color: var(--mut); }
+.cf-r .ib[disabled] { opacity: .35; }

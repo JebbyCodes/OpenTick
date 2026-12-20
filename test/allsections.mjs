@@ -20,7 +20,7 @@ const caps = t => Object.keys(run(`pkpTarget(${q(t)}).caps`));
 /* ---------- 1. every built-in section is a target, and a capability exists only where OpenTick really implements it ---------- */
 const found = run('saTargets().map(t => t.target)'); for (const t of ALL) assert.ok(found.includes(t), 'discovered: ' + t);
 for (const t of ALL) { const ad = run(`(() => { const a = saAdapter(${q(t)}); return a ? { name: a.name, fields: a.fields().length } : null; })()`); assert.ok(ad && ad.fields > 0, t + ' has an adapter and fields'); assert.ok(caps(t).includes('search_records'), t + ' can be searched (once allowed)'); }
-for (const bad of ['settings', 'vault', 'keys', 'credentials', 'sync', 'backup', 'statistics', 'history', 'boards', 'daysoff']) assert.equal(run(`saAdapter(${q(bad)})`), null, bad + ' is never reachable');
+for (const bad of ['vault', 'keys', 'credentials', 'sync', 'backup', 'statistics', 'encryption', 'library', 'diagnostics']) assert.equal(run(`saAdapter(${q(bad)})`), null, bad + ' is never reachable');
 assert.ok(!caps('lists').includes('delete_records') && !caps('lists').includes('delete_own_records'), 'a task list cannot be deleted by a pack (OpenTick asks the person what happens to its tasks)');
 assert.ok(caps('lists').includes('create_record') && caps('lists').includes('update_specific_fields'), 'but it can be created and renamed');
 assert.ok(!caps('lessons').includes('complete_record') && caps('habits').includes('complete_record'), 'only sections with a "done" can be ticked off');

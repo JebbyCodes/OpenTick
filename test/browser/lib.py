@@ -40,3 +40,11 @@ TT_FIXTURE = """(()=>{
  const mk=(id,title,time,dur)=>({id,title,notes:'',listId:'inbox',due:td,time,dur,priority:0,tags:[],subtasks:[],repeat:null,reminder:null,status:'open',section:null,created:Date.now(),order:9});
  S.tasks.push(mk('t1','Call dentist','11:00',30), mk('t2','Quick email','13:00',15));
  U.page='timetable'; render(); })()"""
+
+
+def shot(pg, name, **kw):
+    """Saves a screenshot for a human to look at, but only when SHOTS=<folder> is set (a screenshot costs a few hundred milliseconds and nothing asserts on it)."""
+    d = os.environ.get('SHOTS')
+    if not d: return None
+    pathlib.Path(d).mkdir(parents=True, exist_ok=True)
+    return pg.screenshot(path=str(pathlib.Path(d) / name), **kw)

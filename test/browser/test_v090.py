@@ -36,17 +36,17 @@ with sync_playwright() as p:
     pg.locator('[data-act=stpanel][data-p=heat]').click(); pg.wait_for_timeout(100); assert pg.locator('#main .sthm').count() == 1
     opts = pg.evaluate("[...document.querySelectorAll('[data-stf=scope] option')].map(o=>o.textContent.trim())"); assert opts[0] == 'Everything' and 'Inbox' in opts, opts
     assert pg.evaluate("document.documentElement.scrollWidth <= innerWidth"), 'no sideways scroll'
-    pg.screenshot(path='/tmp/claude-0/-home-claude/7ce7f030-40e3-5e1a-8889-ce9899cc92af/scratchpad/shots/stats-desktop.png')
+    shot(pg, 'stats-desktop.png')
     # ---- the shared image really turns into a PNG ----
     png = pg.evaluate("""async () => { const f = stFilter(), r = stCompute(f), pic = stSvg(f, r, {}); const blob = await stPng(pic, 1);
       const buf = new Uint8Array(await blob.arrayBuffer()); return { size: blob.size, type: blob.type, head: [...buf.slice(0, 8)], w: pic.w, h: pic.h }; }""")
     assert png['type'] == 'image/png' and png['head'] == [137, 80, 78, 71, 13, 10, 26, 10] and png['size'] > 5000, png
     data = pg.evaluate("""async () => { const f = stFilter(), r = stCompute(f), pic = stSvg(f, r, {}); const blob = await stPng(pic, 1); const b = new Uint8Array(await blob.arrayBuffer()); let s = ''; for (const x of b) s += String.fromCharCode(x); return btoa(s); }""")
-    open('/tmp/claude-0/-home-claude/7ce7f030-40e3-5e1a-8889-ce9899cc92af/scratchpad/shots/stats-share.png', 'wb').write(base64.b64decode(data))
+    (os.environ.get('SHOTS') and (open(os.path.join(os.environ['SHOTS'], 'stats-share.png'), 'wb').write(base64.b64decode(data))))
     pg.locator('[data-act=stshare]').click(); pg.wait_for_selector('.stprev svg'); assert pg.locator('.stprev svg').count() == 1
     pg.locator('#stnames').check(); pg.wait_for_timeout(100); pg.locator('[data-m=ok]').click(); pg.wait_for_timeout(100)
     # ---- the settings switch ----
-    pg.evaluate("openSettings('data')"); pg.wait_for_timeout(150)
+    pg.evaluate("openSettings('integrity')"); pg.wait_for_timeout(150)  # (the History switch lives on the Data integrity page since 0.11)
     assert pg.locator('#histset input[data-pf="history.on"]').is_checked(); pg.locator('#histset input[data-pf="history.on"]').uncheck(); pg.wait_for_timeout(150)
     assert pg.evaluate("S.settings.history.on") is False
     pg.keyboard.press('Escape'); pg.evaluate("closeModal(); U.page='stats'; render()"); assert 'History is off on this device' in pg.inner_text('#main') and pg.locator('#main .stcards').count() == 1, 'off again: this device stops recording, the counts it (and your other devices) made stay shown, with a notice'
@@ -69,7 +69,7 @@ with sync_playwright() as p:
     pg.evaluate(SEED); pg.wait_for_timeout(250)
     assert pg.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), 'the page does not scroll sideways'
     assert pg.locator('#main .stcards').count() == 1
-    pg.screenshot(path='/tmp/claude-0/-home-claude/7ce7f030-40e3-5e1a-8889-ce9899cc92af/scratchpad/shots/stats-phone.png')
+    shot(pg, 'stats-phone.png')
     assert not pg.errs, pg.errs
     b.close()
 print('0.9.0 browser tests passed (statistics, keys, share image)')

@@ -1,0 +1,8 @@
+# What the browser tests import or run (CI installs this file; it is also the key of CI's pip cache)
+#   playwright    drives Chromium (every test)
+#   Pillow        test_background.py and test_print_borders.py measure colours and pixels
+#   cryptography  test_libaccount.py checks the app's signatures with an independent implementation
+# The tests also call the poppler tools `pdfinfo` and `pdftotext` (test_help_about.py): apt install poppler-utils
+playwright
+Pillow
+cryptography

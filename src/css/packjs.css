@@ -1,0 +1,4 @@
+/* OpenTick packjs: the frame of a panel that runs its own code. The page inside is a sandboxed iframe; here is only its box. */
+.pn-if{display:block;width:100%;border:0;background:transparent;min-height:40px}
+.pn-fr{min-width:0}
+.pn-host.code .pn-b{border-radius:8px;overflow:hidden}

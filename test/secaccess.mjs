@@ -21,7 +21,7 @@ const lib = mkSection(A, { id: 'lib1', name: 'Library', fields: [{ id: 'auth', n
 const t0 = run(A, 'saTargets()').map(t => t.target);
 for (const n of ['tasks', 'notes', 'habits', 'projects', 'contacts', 'countdowns', 'sec:x-lib1']) assert.ok(t0.includes(n), 'discovered: ' + n);
 assert.equal(run(A, "saAdapter('vault')"), null, 'there is no adapter for anything that is not a section');
-for (const bad of ['settings', 'keys', 'sync', 'backup', 'credentials']) assert.equal(run(A, `saAdapter(${q(bad)})`), null, bad + ' is never reachable');
+for (const bad of ['keys', 'sync', 'backup', 'credentials', 'encryption', 'diagnostics']) assert.equal(run(A, `saAdapter(${q(bad)})`), null, bad + ' is never reachable');
 assert.ok(run(A, 'saUnavailable()').length >= 3, 'what is NOT offered is listed, with a reason');
 A.S.csections.find(s => s.id === 'x-lib1').name = 'Books I own'; assert.ok(run(A, 'saTargets()').some(t => t.target === 'sec:x-lib1' && t.name === 'Books I own'), 'renaming a section does not change its target');
 const dune = mkEntry(A, 'x-lib1', 'Dune', { auth: 'Herbert', rate: 5, tg: ['scifi'] }), emma = mkEntry(A, 'x-lib1', 'Emma', { auth: 'Austen' });
@@ -57,7 +57,7 @@ const PK = { opentick: 'pack', format: 4, id: 'bookclub', name: 'Book club', ver
     related: [{ target: 'slot:books', fields: ['title'], title: 'Books' }], actions: [{ id: 'find', name: 'Link a book', op: 'link_record', target: 'slot:books' }] },
     { key: 'people', name: 'People', fields: [{ key: 'n', name: 'Note', type: 'text' }], entries: [{ key: 'ann', title: 'Ann', vals: {} }] }] };
 const parsed = A.packParse(JSON.stringify(PK)); assert.deepEqual(J(parsed.warnings), [], 'a valid format 4 pack raises no warnings: ' + J(parsed.warnings).join(' | '));
-assert.equal(A.__run(`packFormatNeeded(${q(J(parsed.pack))})`), 4, 'slots and reference fields need format 4'); assert.equal(A.PACK_FORMAT, 5);
+assert.equal(A.__run(`packFormatNeeded(${q(J(parsed.pack))})`), 4, 'slots and reference fields need format 4'); assert.equal(A.PACK_FORMAT, 6, "this build reads pack format 6");
 assert.equal(J(parsed.pack).permissions.slots[0].id, 'books'); assert.equal(J(parsed.pack).sections[0].related[0].target, 'slot:books'); assert.equal(J(parsed.pack).sections[0].actions[0].target, 'slot:books');
 const old = A.packParse(JSON.stringify({ ...PK, format: 3 })); assert.ok(J(old.warnings).some(w => /format 4/.test(w)), 'a pack that uses format 4 but says 3 is told so');
 const bad = A.packParse(JSON.stringify({ ...PK, id: 'bad', sections: [{ key: 's', name: 'S', fields: [{ key: 'a', name: 'A', type: 'reference', ref: { to: 'section:nowhere' } }, { key: 'b', name: 'B', type: 'reference', ref: { to: 'slot:undeclared' } }, { key: 'c', name: 'C', type: 'reference' }], entries: [{ title: 'x', vals: { a: '@z' } }] }], permissions: { sections: [{ id: 'sec:x-lib1', capabilities: [{ id: 'search_records' }] }, { id: 'slot:undeclared', capabilities: [{ id: 'search_records' }] }] } }));

@@ -1,0 +1,38 @@
+/* OpenTick secedit: section names, icons and colours, and how names are laid out (0.11) */
+
+/* a name is never cut short with an ellipsis: it wraps onto the next line and the row grows with it */
+.pg small{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;text-align:center;line-height:1.15;max-width:100%}
+.top h1{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.2}
+.nl,.xt b,.pk-i b{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+@media(max-width:820px){
+  /* the phone's tab bar: the labels wrap (never overlap) and the bar is as tall as its tallest label; --tabh (secedit.js) tells the page how tall that is */
+  #tabbar{align-items:stretch}
+  #tabbar button{flex:1 0 56px;min-width:56px;max-width:none;justify-content:flex-start;padding:5px 2px;min-height:48px}
+  #tabbar button small{max-width:100%;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;text-align:center;line-height:1.1;font-size:10px}
+  #app{padding-bottom:var(--tabh,calc(58px + env(safe-area-inset-bottom)))}
+  #toast{bottom:calc(var(--tabh,58px) + 18px)}
+}
+
+/* the little key cap on a button (Shift+N on "New note") takes the colour of the button's own text, so it is readable on the accent colour too */
+.skh{opacity:1}
+.skh kbd{color:color-mix(in srgb,currentColor 88%,transparent);border-color:color-mix(in srgb,currentColor 50%,transparent)}
+button.pri .skh kbd,.btn.pri .skh kbd{color:var(--on-acc);border-color:color-mix(in srgb,var(--on-acc) 65%,transparent);background:color-mix(in srgb,var(--on-acc) 14%,transparent)}
+
+/* task details: a visible hide button beside the title (the drawer layout keeps its own close X) */
+.dhead .dhide{flex:none}
+@media(max-width:1100px){.dhead .dhide{display:none}}
+.dhead .dtitle{min-width:0}
+
+/* a section's own icon colour (Settings → Appearance → Sidebar & sections) */
+.pg.sc > svg, #tabbar button.sc > svg, .vsh b.sc > svg{color:var(--sc)}
+.pg.sc.on > svg, #tabbar button.sc.on > svg{color:var(--sc);filter:saturate(1.15)}
+.sl-ed{display:block !important}
+.sl-f{display:flex;flex-direction:column;gap:8px;padding:8px 10px;margin:2px 0 6px;border:1px solid var(--line);border-radius:10px;background:color-mix(in srgb,var(--text) 3%,transparent)}
+.sl-f label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--mute)}
+.sl-r{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.sl-r > span:first-child{font-size:12px;color:var(--mute);min-width:44px}
+.sl-sw{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.sl-c{width:22px;height:22px;min-height:0;padding:0;border-radius:50%;border:2px solid transparent;background:var(--c,transparent);box-shadow:0 0 0 1px var(--line) inset;cursor:pointer}
+.sl-c.on{border-color:var(--text)}.sl-c i{display:block;width:100%;height:100%;border-radius:50%;background:conic-gradient(var(--acc) 0 50%,var(--text) 0)}
+.sl-c:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.sl-sw input[type=color]{width:26px;height:26px;padding:0;border:1px solid var(--line);border-radius:50%;background:none}
+.tf-bad{outline:2px solid var(--danger,#e5484d);outline-offset:1px}

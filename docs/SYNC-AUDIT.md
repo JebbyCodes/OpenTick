@@ -62,6 +62,7 @@ Without encryption turned on nothing is sealed: the sync file is plain JSON, as 
 | Schema marker of the saved data | `S.v` | no: it is the *local* migration level, rebuilt by `migrate()` on every load; the sync file carries its own `schema` (§3.7) | – | – | – | `test/syncaudit.mjs` §3 |
 | Statistics, old per-device tally | `S.activity` | no, adopted once into `S.acts` (§3.1) | yes, on the device | – | – | `test/stats-sync.mjs` |
 | Custom sections and their entries (what packs fill) | `S.csections`, `S.centries` | yes | yes | newest edit | tombstone | `test/syncall.mjs`, `test/v080.mjs` |
+| Drawings (vector strokes of a sketch in a note, an entry or a pack; 0.11) | `S.drawings` | yes | yes | newest edit | tombstone | `test/syncall.mjs`; a file holding a drawing is written as **schema 9**, so an older device refuses it and writes nothing instead of dropping the drawing (`test/syncaudit.mjs`) |
 | Pack installation state, versions, configuration | `S.packs` | collection travels | yes | newest edit | tombstone | `test/syncall.mjs`, `test/packstate.mjs` (install record, switching off and on, removing keeps the data, a removal stands, adding again, deleting the data) |
 | Pack permission decisions and scopes | `S.pkperms` | collection travels | yes | never widen (`COLL_MERGE.pkperms`): the later revocation wins, a grant made without knowing about it counts for nothing, two grants keep only the scope they share | tombstone | `test/syncall.mjs`, `test/packperm.mjs` (merge laws, revocation, enforcement at the API) |
 | Pack activity history | `S.pkact` | collection travels | yes | newest edit; events are history, never re-run (an event has one id, so it is never doubled) | tombstone | `test/syncall.mjs`, `test/packperm.mjs` |
@@ -97,6 +98,11 @@ a remote record says can reach it.
 | `theme`, `customThemes`, `themeOpts`, `look`, `iconSet`, `dateFmt` | yes | appearance and date format |
 | `themeV` | no | migration marker of the theme default; recomputed per device |
 | `sort`, `group`, `weekStart`, `tasks`, `quiet`, `digest`, `tips`, `keys`, `clock`, `tz`, `qb` | yes | what the person chose for sorting, grouping, first weekday, new-task defaults, quiet hours, digest, tips, keyboard hints, clock, home time zone, quick buttons |
+| `secLook` | yes | a section's own name, icon and colour (Settings → Appearance → Sidebar & sections); `{ <section id>: { name, icon, color } }` |
+| `kw` | yes | whether keywords are coloured while you type, the colour of each kind, and your own keywords (Settings → Tasks & input → Keywords & colours); `{ on, legend, colors: { <kind>: '#rrggbb' }, words: [ { id, name, on, trig, set } ] }` |
+| `cf` | yes | your own custom fields (Settings → Tasks & input → Custom fields): `{ defs: [ { id, kind: 'tasks' \| 'notes' \| 'contacts', name, type, opts, row } ] }`. The values you type go on the record itself (`pf['own:fields']` of a task, note or contact), so they sync, merge and encrypt with it |
+| `glass` | yes | the numbers behind the Glass themes (Settings → Appearance → Glass): `{ blur, tint, sat, edge, shine, solid }` |
+| `draw` | yes | how the pen, eraser and paper behave in drawings (Settings → Notes & drawing): `{ tool, color, width, opacity, stylus, palm, pressure, smooth, eraser, barrel, fill, fillColor, snap, straighten, recent, bg, paper }` |
 | `a11y` | yes, except `tactile` (vibration) | accessibility |
 | `pomo` | yes, except `faceDown` | focus-timer lengths |
 | `gantt` | yes, except `zoom`, `nameW`, `trayW` | Gantt options (pixel sizes stay) |
@@ -106,6 +112,8 @@ a remote record says can reach it.
 | `ui` | no | window layout, sizes, pinned views, page order, density, scale |
 | `bg` | no | background picture/animation (performance on that device) |
 | `cal` | no | calendar view state |
+| `pnRun` | no | which pack panels with code were turned on, on this device, as a fingerprint of the exact code: never synced, so allowing code on one device allows nothing on another |
+| `pkShots` | no | whether a library pack's screen shows its pictures (Settings → Sections & packs → Pictures in the library): a choice for this device, because it decides whether this device asks the library for images |
 | `sound` | no | reminder sound, volume, vibration (the sound file itself stays in this device's IndexedDB) |
 | `svc` | no | background services of this device |
 | `bridge` | no | the system bridge (this device's integrations) |

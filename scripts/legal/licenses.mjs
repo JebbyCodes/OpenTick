@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 // Generates src/js/licenses.gen.js: the third-party licence data shown in Settings -> About OpenTick -> Licences.
 //   node scripts/legal/licenses.mjs           write the file
-//   node scripts/legal/licenses.mjs --check   exit 1 if the file is out of date (run by `npm test`)
+//   node scripts/legal/licenses.mjs --check   make sure the data can be generated (run by `npm test`); refreshes the file if it is behind.
+//                                             With --strict it exits 1 instead when the file is behind.
+//   node scripts/legal/licenses.mjs --refresh-rust   re-read every Rust crate's licence with cargo into scripts/legal/rust-licenses.json (then run it again)
 // Inputs (all in the repository, so the output is reproducible and has no timestamp):
 //   package-lock.json          every npm package, its installed version and the licence the package declares
-//   src-tauri/Cargo.toml       the direct Rust dependencies; Cargo.lock (when committed) gives the resolved versions, and when `cargo` is
-//                              available `cargo metadata --offline` supplies every crate's declared licence (otherwise the direct ones fall back
-//                              to the table below, marked "curated")
+//   src-tauri/Cargo.toml       the direct Rust dependencies; Cargo.lock gives their resolved versions. The licence of every crate comes from the
+//                              committed scripts/legal/rust-licenses.json when it exists (else the direct ones use the table below, marked
+//                              "curated"). `cargo` is never run by a plain generate or check, so the result is the same on every machine.
 //   scripts/legal/licenses.assets.json  bundled assets and platform components that no package manager knows about (icons, logo, Android template)
 //   scripts/legal/license-texts/*    the licence texts themselves; LICENSE is the project's own
 // After changing dependencies or assets: `npm run licenses`, then commit the result.
@@ -56,15 +58,38 @@ export function render(data) {
   const comps = data.components.map(c => '    ' + JSON.stringify(c)).join(',\n');
   return `${head}const OT_LICENSES = {\n  project: ${JSON.stringify(data.project)},\n  notes: ${JSON.stringify(data.notes)},\n  components: [\n${comps}\n  ],\n  texts: ${JSON.stringify(data.texts)},\n};\n`;
 }
+// The full list of Rust crates comes from a COMMITTED file, never from whatever `cargo` happens to find on the machine running this: the old
+// way produced a different licenses.gen.js on a laptop with a warm cargo registry than in CI (which has none), so the "up to date" check could
+// not agree with itself. Refresh the file on purpose with:  npm run licenses -- --refresh-rust   (needs cargo and network access), then commit it.
+export const RUST_CACHE = 'scripts/legal/rust-licenses.json';
+export function refreshRust() {
+  let out; const run = extra => execFileSync('cargo', ['metadata', '--format-version', '1', '--locked', ...extra, '--manifest-path', join(root, 'src-tauri/Cargo.toml')], { encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'] });
+  try { out = run([]); } catch { out = run(['--offline']); }
+  const md = JSON.parse(out), crates = md.packages.filter(p => p.source).map(p => ({ name: p.name, version: p.version, license: p.license || 'UNKNOWN', repository: p.repository || '' }))
+    .sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version));
+  writeFileSync(join(root, RUST_CACHE), JSON.stringify({ about: 'Every crate in the resolved Rust build and the licence its manifest declares. Written by `npm run licenses -- --refresh-rust`; read by scripts/legal/licenses.mjs.', crates }, null, 1) + '\n');
+  return crates.length;
+}
 function gather() {
-  let metadata = null;
-  if (existsSync(join(root, 'src-tauri/Cargo.lock'))) { try { metadata = JSON.parse(execFileSync('cargo', ['metadata', '--format-version', '1', '--locked', '--offline', '--manifest-path', join(root, 'src-tauri/Cargo.toml')], { encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'ignore'] })); metadata.packages = metadata.packages.filter(p => !p.source === false || p.source); } catch (e) { /* no cargo here: fall back to the curated direct list */ } }
+  const cached = existsSync(join(root, RUST_CACHE)) ? JSON.parse(rd(RUST_CACHE)) : null, metadata = cached ? { packages: cached.crates } : null;
   const texts = {}; for (const id of ['MIT', 'ISC', 'Apache-2.0']) texts[id] = rd(`scripts/legal/license-texts/${id}.txt`).trim();
   return build({ lockJson: JSON.parse(rd('package-lock.json')), cargoToml: rd('src-tauri/Cargo.toml'), cargoLock: existsSync(join(root, 'src-tauri/Cargo.lock')) ? rd('src-tauri/Cargo.lock') : null, metadata,
     assets: JSON.parse(rd('scripts/legal/licenses.assets.json')), texts, projectLicense: rd('LICENSE'), pkg: JSON.parse(rd('package.json')) });
 }
+// The text the app embeds. build-app.mjs and the test harness call this, so the app always carries current licence data whatever is in the file.
+export const generate = () => render(gather());
+// Writes src/js/licenses.gen.js when it differs (it is committed so the data can be read on GitHub, but nothing depends on it being fresh).
+export function refreshFile() { const out = generate(), cur = existsSync(join(root, OUT)) ? rd(OUT) : ''; if (cur !== out) { try { writeFileSync(join(root, OUT), out); } catch { /* read-only checkout: the app still gets `out` */ } } return out; }
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const out = render(gather());
-  if (process.argv.includes('--check')) { const cur = existsSync(join(root, OUT)) ? rd(OUT) : ''; if (cur !== out) { console.error(`${OUT} is out of date. Run: npm run licenses`); process.exit(1); } console.log('licence data is up to date'); }
-  else { writeFileSync(join(root, OUT), out); console.log(`wrote ${OUT} (${out.length} bytes)`); }
+  if (process.argv.includes('--refresh-rust')) { console.log(`wrote ${RUST_CACHE} (${refreshRust()} crates)`); }
+  if (process.argv.includes('--check')) {
+    // `npm test` runs this. It can no longer fail just because the committed file is behind (that made every pull request that touched a lock file red,
+    // and a bot cannot be asked to run `npm run licenses`): the file is refreshed here and by every build. It fails when the data cannot be made.
+    const strict = process.argv.includes('--strict'), cur = existsSync(join(root, OUT)) ? rd(OUT) : '', out = generate();
+    try { new Function(out); } catch (e) { console.error('The generated licence data is not valid JavaScript: ' + e.message); process.exit(1); }
+    const unknown = (out.match(/"license":"UNKNOWN"/g) || []).length;
+    if (unknown) console.log(`note: ${unknown} component(s) declare no licence`);
+    if (cur !== out) { if (strict) { console.error(`${OUT} is out of date. Run: npm run licenses`); process.exit(1); } writeFileSync(join(root, OUT), out); console.log(`${OUT} was behind; refreshed it (commit the result when you next touch dependencies)`); }
+    else console.log('licence data is up to date');
+  } else { const out = generate(); writeFileSync(join(root, OUT), out); console.log(`wrote ${OUT} (${out.length} bytes)`); }
 }

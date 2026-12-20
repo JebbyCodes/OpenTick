@@ -46,7 +46,7 @@ const base0 = () => ({ tasks: [], lists: [], tags: [], habits: [], slots: [], no
   assert.ok(A.navKeys().indexOf('sec:stats') > A.navKeys().indexOf('pin:school'), 'a section can sit below a pin');
   const order = A.navShown(); eq(A.navHtml('side').match(/data-nk="([^"]+)"/g).map(x => x.slice(9, -1)), order, 'the sidebar draws the stored order');
   eq(A.navHtml('bar').match(/data-nk="([^"]+)"/g).map(x => x.slice(9, -1)), order.filter(k => k !== 'sec:stats'), 'and so does the phone tab bar (Statistics, the seventh section, is opened from More there)');
-  U.page = 'stats'; assert.ok(A.navHtml('bar').includes('data-nk="sec:stats"'), 'but it shows in the bar while you are in it'); U.page = 'tasks';
+  U.page = 'stats'; assert.ok(!A.navHtml('bar').includes('data-nk="sec:stats"'), 'and it does not pop into the bar while you are in it (More lights up instead, so no tab ever comes and goes)'); assert.equal(A.navMoreOn(), true); U.page = 'tasks';
   A.navReorder('pin:school', 'sec:habits'); assert.ok(A.navKeys().indexOf('pin:school') < A.navKeys().indexOf('sec:habits'), 'dragging a pin onto a section takes that section\'s place');
   eq(S.settings.ui.pins, ['school', 'page:kanban'].filter(k => S.settings.ui.pins.includes(k)).sort((a, b) => A.navKeys().indexOf('pin:' + a) - A.navKeys().indexOf('pin:' + b)), 'ui.pins keeps the pins in their order');
   // unknown, damaged and duplicate entries are ignored; a new section turns up by itself

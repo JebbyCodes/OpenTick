@@ -17,6 +17,7 @@ function uiApply() {
     st.setProperty('--sw-u', u.sideW + 'px'); st.setProperty('--dw-u', u.detailW + 'px'); st.setProperty('--trw', u.trayW + 'px'); st.setProperty('--gtw', g.trayW + 'px');
   }
   b.toggle('shide', !u.side); b.toggle('dhide', !u.detail); b.toggle('compact', u.density === 'compact'); b.toggle('roomy', u.density === 'roomy'); b.toggle('dauto', !!(u.autoDetail && !U.sel));
+  if (typeof plookApply === 'function') plookApply(); // a theme's panel widths only while the person has not resized them
 }
 function uiInit() {
   const app = $('#app'); if (!app || !app.appendChild) return; // (the test harness has no real DOM)
@@ -158,7 +159,7 @@ function pagesShown() {
 /* Sections: the groups the sidebar and tab bar show. A view is hidden with its checkbox in Settings → Layout; a section shows while any of its
    views does (and always while you are in it). The built-in sections are SECTIONS; the ones a person (or a pack) made are in S.csections and
    look the same here: [id, name, icon, [id]] with the section's own id as its one page (xsections.js). */
-const secsAll = () => (typeof csecEntries === 'function' ? SECTIONS.concat(csecEntries()) : SECTIONS);
+const secsAll = () => (typeof csecEntries === 'function' ? SECTIONS.concat(csecEntries()) : SECTIONS).map(secLooked); // (secedit.js puts the person's own name, icon and colour over each)
 const secOf = page => { const s = secsAll().find(x => x[3].includes(page)); return s ? s[0] : null; };
 // the name and icon of a view, built in or not: [label, icon]
 const viewTab = k => VIEW_TAB[k] || (typeof csecEntries === 'function' ? (csecEntries().find(s => s[0] === k) || []).slice(1, 3) : []);
@@ -191,18 +192,20 @@ function navSave(keys) {
   if (Array.isArray(u.pins)) { const po = keys.filter(k => k.startsWith('pin:')).map(k => k.slice(4)); u.pins = [...po.filter(k => u.pins.includes(k)), ...u.pins.filter(k => !po.includes(k))]; }
   save();
 }
-// is this button showing? a section with every view hidden is not (but is while you are in it); a pin shows while it still means something
-const navVisible = k => (k.startsWith('sec:') ? !!navSecOf(k) && viewsOf(k.slice(4)).length > 0 : typeof pinInfo === 'function' && !!pinInfo(k.slice(4)));
+// is this button showing? a section with every view hidden is not, not even while you are on one of its views (0.11: opening a pinned view of a hidden section used to bring the whole section
+// into the sidebar until you went elsewhere); a pin shows while it still means something
+const navVisible = k => (k.startsWith('sec:') ? !!navSecOf(k) && viewsOf(k.slice(4), true).length > 0 : typeof pinInfo === 'function' && !!pinInfo(k.slice(4)));
 const navShown = () => navKeys().filter(navVisible);
 function sectionsAll() { return navKeys().filter(k => k.startsWith('sec:')).map(navSecOf).filter(Boolean); }
-const viewsOf = sec => {
+// strict: the views the person has not hidden. Without it the page you are on counts too (so its tab does not vanish under you); the sidebar always asks strictly
+const viewsOf = (sec, strict) => {
   const s = secsAll().find(x => x[0] === sec), hid = S.settings.ui.hidePages; if (!s) return [];
-  const out = s[3].filter(k => !hid.includes(k) || k === U.page);
+  const out = s[3].filter(k => !hid.includes(k) || (!strict && k === U.page));
   // the Calendar is one view whose week and day are the old Timetable: it shows unless both of those were hidden (older saved layouts have two switches)
   if (sec === 'calendar') { const rest = out.filter(k => k !== 'timetable'); if (!rest.includes('calendar') && out.includes('timetable')) rest.unshift('calendar'); return rest; }
   return out;
 };
-const sectionsShown = () => sectionsAll().filter(s => viewsOf(s[0]).length);
+const sectionsShown = () => sectionsAll().filter(s => viewsOf(s[0], true).length);
 // the view a section opens on: the one you used last in it, else its first
 function sectionTarget(sec) {
   const vs = viewsOf(sec), last = (U.secLast || {})[sec];
@@ -234,13 +237,15 @@ function navButtonHtml(key, where) {
   if (key.startsWith('pin:')) { const p = pinInfo(key.slice(4)); return p ? pinButtonHtml(p, where) : ''; }
   const s = navSecOf(key); if (!s) return '';
   const [k, n, i] = s, on = secOf(U.page) === k && !pinActive(), ico = (typeof iconAny === 'function' ? iconAny : (x, z) => ic(x, z));
+  const col = s.color ? ` style="--sc:${s.color}"` : '', sc = s.color ? ' sc' : ''; // a colour the person gave the section's icon
   return where === 'bar'
-    ? `<button class="${on ? 'on' : ''}" data-act="page" data-page="${esc(sectionTarget(k))}" data-sec="${esc(k)}" data-nk="${esc(key)}">${ico(i, 22)}<small>${esc(n)}</small></button>`
-    : `<button class="pg${on ? ' on' : ''}" data-act="page" data-page="${esc(sectionTarget(k))}" data-sec="${esc(k)}" data-nk="${esc(key)}" title="${esc(n)} — drag to reorder" draggable="true">${ico(i, 20)}<small>${esc(n)}</small></button>`;
+    ? `<button class="${on ? 'on' : ''}${sc}"${col} data-act="page" data-page="${esc(sectionTarget(k))}" data-sec="${esc(k)}" data-nk="${esc(key)}">${ico(i, 22)}<small>${esc(n)}</small></button>`
+    : `<button class="pg${on ? ' on' : ''}${sc}"${col} data-act="page" data-page="${esc(sectionTarget(k))}" data-sec="${esc(k)}" data-nk="${esc(key)}" title="${esc(n)} — drag to reorder" draggable="true">${ico(i, 20)}<small>${esc(n)}</small></button>`;
 }
-// The phone's tab bar has room for six sections and More. Statistics (the seventh) is opened from More (the full menu), and shows in the bar while you are in it;
-// pin it (right-click / press and hold its tab) to keep it in the bar.
-const navBarSkips = k => k === 'sec:stats' && !['stats', 'history'].includes(U.page);
+// The phone's tab bar has room for six sections and More. Statistics (the seventh) is opened from More (the full menu) and More lights up while you are in it: nothing
+// slides into or out of the bar as you move around (0.11). Pin Statistics (right-click / press and hold its tab) to keep it in the bar.
+const navBarSkips = k => k === 'sec:stats';
+const navMoreOn = () => ['stats', 'history'].includes(U.page) && !pinActive();
 const navHtml = where => navShown().filter(k => where !== 'bar' || !navBarSkips(k)).map(k => navButtonHtml(k, where)).join('');
 // Settings → Layout: every button in the order it has, each with the arrows that move it; sections also list their views
 function uiSidebarSettings() {
@@ -249,7 +254,7 @@ function uiSidebarSettings() {
   const row = (k, i) => {
     if (k.startsWith('pin:')) { const p = pinInfo(k.slice(4)); return `<div class="vsec pinsec"><div class="vrow vsh"><b class="pinrow">${ic('pin', 14)} ${ico(p.icon, 15)} ${esc(p.tip)}</b><span class="pinact">${arrows(k, p.label, i)}<button class="ib sm" data-pinrm="${esc(k.slice(4))}" title="Unpin" aria-label="Unpin ${esc(p.label)}">${ic('x', 14)}</button></span></div></div>`; }
     const s = navSecOf(k), id = s[0];
-    return `<div class="vsec"><div class="vrow vsh"><b>${ico(s[2], 16)} ${esc(s[1])}</b>${arrows(k, s[1], i)}</div>${s[3].length > 1 || s[3][0] !== id ? s[3].filter(v => v !== 'timetable').map(v => `<div class="vrow vsub"><label><input type="checkbox" data-pg="${esc(v)}"${(v === 'calendar' ? u.hidePages.includes('calendar') && u.hidePages.includes('timetable') : u.hidePages.includes(v)) ? '' : ' checked'}> ${ico(viewTab(v)[1], 15)} ${esc(viewTab(v)[0])}</label></div>`).join('') : `<div class="vrow vsub"><label><input type="checkbox" data-pg="${esc(s[3][0])}"${u.hidePages.includes(s[3][0]) ? '' : ' checked'}> Show in the sidebar</label></div>`}</div>`;
+    return `<div class="vsec"><div class="vrow vsh"><b${s.color ? ` style="--sc:${s.color}" class="sc"` : ''}>${ico(s[2], 16)} ${esc(s[1])}</b><span><button class="ib sm${U.secEdit === id ? ' on' : ''}" data-seclook="${esc(id)}" title="Rename, icon and colour" aria-label="Rename or restyle ${esc(s[1])}">${ic('pencil', 14)}</button>${arrows(k, s[1], i)}</span></div>${U.secEdit === id ? secLookHtml(s) : ''}${s[3].length > 1 || s[3][0] !== id ? s[3].filter(v => v !== 'timetable').map(v => `<div class="vrow vsub"><label><input type="checkbox" data-pg="${esc(v)}"${(v === 'calendar' ? u.hidePages.includes('calendar') && u.hidePages.includes('timetable') : u.hidePages.includes(v)) ? '' : ' checked'}> ${ico(viewTab(v)[1], 15)} ${esc(viewTab(v)[0])}</label></div>`).join('') : `<div class="vrow vsub"><label><input type="checkbox" data-pg="${esc(s[3][0])}"${u.hidePages.includes(s[3][0]) ? '' : ' checked'}> Show in the sidebar</label></div>`}</div>`;
   };
   // a section that is hidden is not in the list above, so it is offered here to be brought back
   const hidden = navKeys().filter(k => k.startsWith('sec:') && !navVisible(k)).map(navSecOf).filter(Boolean);

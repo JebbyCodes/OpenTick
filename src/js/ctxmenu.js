@@ -34,6 +34,8 @@ function ctxTask(id) {
     { sep: true },
     { label: 'Due today', icon: 'calendar', run: () => { t.due = todayStr(); save(); refresh(); } },
     { label: 'Due tomorrow', icon: 'calendar', run: () => { t.due = ymd(addDays(new Date(), 1)); save(); refresh(); } },
+    ...(t.subtasks && t.subtasks.length && subDefault() !== 'never' ? [{ label: subIsOpen(t) ? 'Hide sub-tasks' : 'Show sub-tasks', icon: 'list', run: () => { subSetOpen(t, !subIsOpen(t)); renderMain(); } }] : []),
+    ...(open && t.repeat && t.due ? [{ label: 'Skip this date', icon: 'x', run: () => { occSkip(t); } }] : []),
     ...(t.due ? [{ label: 'No due date', icon: 'x', run: () => { t.due = null; t.time = null; t.repeat = null; delete t.until; delete t.exc; save(); refresh(); } }] : []),
     { sep: true }, ctxPrio(id, 3), ctxPrio(id, 2), ctxPrio(id, 1), ctxPrio(id, 0),
     { sep: true },

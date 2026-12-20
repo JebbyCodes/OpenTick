@@ -17,6 +17,10 @@ function applyTheme() {
   if (typeof icoSync === 'function') icoSync(); // the chosen icon set: also after a sync brought other settings in
   try { if (typeof qbPaint === 'function') qbPaint(); } catch (e) { /* the page is not up yet */ } // the quick buttons: also after a sync or a lock brought other settings in
   if (typeof bgApply === 'function') bgApply();
+  if (typeof glassApply === 'function') glassApply(); // the Glass theme's blur, tint and shine (glass.js)
+  if (typeof plookApply === 'function') plookApply(); // a theme's row spacing, corner radius and panel sides (packlook.js)
+  if (typeof pkjTheme === 'function') pkjTheme(); // the colours the panels with code were given (packjs.js)
+  if (typeof kwPaint === 'function') kwPaint(); // the person's own keyword colours (kwords.js)
   try { const c = getComputedStyle(document.documentElement).getPropertyValue('--side').trim(), m = document.querySelector('meta[name=theme-color]'); if (c && m) m.setAttribute('content', c); } catch (e) { /* cosmetic only */ }
 }
 const refresh = () => { renderSide(); renderMain(); renderDetail(); };
@@ -62,8 +66,29 @@ function fireBurst(id, n, per) {
 }
 
 /* ---------- modals ---------- */
-function openModal(html, ready, cls = '') { const m = $('#modal'); m.onclick = m.onchange = m.onkeydown = m.oninput = null; m.innerHTML = `<div class="mback ${cls}"><div class="mbox ${cls}">${html}</div></div>`; m.classList.add('on'); if (ready) ready(m); }
+function openModal(html, ready, cls = '') {
+  const m = $('#modal');
+  // a page opened from Settings remembers where it came from, so cancelling or closing it goes back to Settings (see setBackWatch)
+  if (m.classList.contains('on') && m.querySelector('.set-n') && !/class="set-h"/.test(html)) { const c = m.querySelector('#setc'); U.setBack = { tab: U.setTab, top: c ? c.scrollTop : 0 }; }
+  m.onclick = m.onchange = m.onkeydown = m.oninput = null; m.innerHTML = `<div class="mback ${cls}"><div class="mbox ${cls}">${html}</div></div>`; m.classList.add('on'); if (ready) ready(m); }
 function closeModal() { const m = $('#modal'); m.classList.remove('on'); m.innerHTML = ''; m.onclick = m.onchange = m.onkeydown = m.oninput = null; }
+/* Back to Settings. Every page that Settings opens (Background effects, a pack's permissions, a confirmation, Encryption …) replaces the Settings window, and
+   most of them close with a plain closeModal(), which used to drop you all the way out. Now a click or Escape inside such a page that leaves no window open and
+   went nowhere else puts you back in Settings, on the same tab and at the same place. Done / Escape in Settings itself still closes it. */
+function setBackCheck(before) {
+  const b = U.setBack; if (!b) return;
+  const m = $('#modal'); if (m && m.classList.contains('on')) return; // another page is open: it will come back from there
+  U.setBack = null;
+  if (U.page !== before.page || U.sel !== before.sel || U.nav !== before.nav || U.q !== before.q) return; // it went somewhere on purpose: leave it there
+  openSettings(b.tab); const c = $('#setc'); if (c && b.top) c.scrollTop = b.top;
+}
+for (const t of ['click', 'keydown']) document.addEventListener(t, e => {
+  if (!U.setBack) return;
+  if (t === 'keydown' && e.key !== 'Escape' && e.key !== 'Enter') return;
+  const m = $('#modal'); if (!(m && m.classList.contains('on'))) { U.setBack = null; return; } // a click in the app itself ends the trip
+  const before = { page: U.page, sel: U.sel, nav: U.nav, q: U.q };
+  setTimeout(() => setBackCheck(before), 60); // after the page's own handler has run
+}, true);
 const askText = (title, val = '', ph = '') => new Promise(res => {
   openModal(`<h3>${esc(title)}</h3><input id="mt" value="${esc(val)}" placeholder="${esc(ph)}" autocomplete="off"><div class="mact"><button data-m="no">Cancel</button><button class="pri" data-m="ok">OK</button></div>`, m => {
     const i = $('#mt', m), done = v => { closeModal(); res(v); };
@@ -270,56 +295,72 @@ function playBtn(b) {
 }
 async function loadSnaps(m) {
   const box = $('#snaps', m); if (!box) return;
-  const list = await snapList(), fmt = t => new Date(t).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const list = await snapList(), fmt = t => fmtStamp(t, { weekday: true });
   box.innerHTML = (list.length ? list.map(x => `<div class="snap"><span><b>${esc(fmt(x.at))}</b><small>${x.tag ? 'Before deleting everything · ' : ''}${x.tasks < 0 ? 'Encrypted' : `${x.tasks} task${x.tasks === 1 ? '' : 's'}${x.sealed ? ' · encrypted' : ''}`}</small></span><button data-snaprs="${esc(x.key)}">Restore</button><button class="ib" data-snapdl="${esc(x.key)}" title="Download this backup" aria-label="Download this backup">${ic('download', 15)}</button></div>`).join('') : '<p class="hint">The first automatic backup is made a few seconds after you open the app.</p>')
     + `<div class="snapfoot"><button data-m="snapnow">${ic('refresh', 14)} Back up now</button><span class="hint">One copy a day, the last ${SNAP_KEEP} kept, on this device only.</span></div>`;
 }
-const SET_TABS = [['general', 'General', 'sliders'], ['appearance', 'Appearance', 'sparkles'], ['notifications', 'Notifications', 'bell'], ['access', 'Accessibility', 'eye'], ['sound', 'Sound & focus', 'volume'], ['buttons', 'Quick buttons', 'plus'], ['keys', 'Keyboard', 'code'], ['sections', 'Sections & packs', 'package'], ['data', 'Data & sync', 'cloud'], ['backups', 'Backups', 'download'], ['widgets', 'Widgets', 'layers'], ['integrations', 'Integrations', 'link'], ['about', 'About & privacy', 'info']];
+const SET_TABS = [['general', 'General', 'sliders'], ['appearance', 'Appearance', 'sparkles'], ['input', 'Tasks & input', 'check-circle'], ['notes', 'Notes & drawing', 'notes'], ['notifications', 'Notifications', 'bell'], ['sound', 'Sound & focus', 'volume'], ['access', 'Accessibility', 'eye'], ['keys', 'Keyboard', 'code'], ['sections', 'Sections & packs', 'package'], ['data', 'Sync & encryption', 'cloud'], ['backups', 'Backups & restore', 'download'], ['integrity', 'Data integrity', 'shield'], ['widgets', 'Widgets & links', 'layers'], ['about', 'About & privacy', 'info']];
+const SET_MOVED = { buttons: 'input', integrations: 'widgets', layout: 'appearance', sidebar: 'appearance', pins: 'appearance' }; // an old tab id still opens the page its settings moved to
+/* Settings pages are built from their own settings plus PANELS: any module can add a block to a page with setPanel({ tab, id, order, title, html, onClick, onChange, ready }).
+     tab      one of the ids in SET_TABS            id     a unique name (setPanelRefresh(id) repaints just that block)
+     order    where it sits among the page's panels (lower first; the page's own settings come before every panel)
+     html()   the block's markup (called every time Settings opens or the panel is repainted)
+     onClick(e, modal) / onChange(e, modal)  optional: return true when the event was yours       ready(modal)  optional: called when Settings has opened */
+const SET_PANELS = [];
+function setPanel(p) { const i = SET_PANELS.findIndex(x => x.id === p.id); if (i >= 0) SET_PANELS[i] = p; else SET_PANELS.push(p); return p; }
+// the modules that add a page or panel to Settings push a function onto SET_REG (core.js) as they load; each runs here, now that SET_PANELS exists (those files are read before this one)
+for (const f of SET_REG) { try { f(); } catch (e) { console.warn('settings panel', e); } }
+const setPanelHtml = p => { let h = ''; try { h = p.html(); } catch (e) { logE('settings', 'a settings block failed to draw', { id: p.id, err: e }); } return `<div class="spanel" data-panel="${esc(p.id)}">${p.title ? `<h4 class="mh">${esc(p.title)}</h4>` : ''}${h}</div>`; };
+const setPanelsHtml = tab => SET_PANELS.filter(p => p.tab === tab).sort((a, b) => (a.order || 50) - (b.order || 50)).map(setPanelHtml).join('');
+function setPanelRefresh(id) { const p = SET_PANELS.find(x => x.id === id), box = p && $(`#modal .spanel[data-panel="${CSS.escape(id)}"]`); if (box) box.outerHTML = setPanelHtml(p); }
 function openSettings(tab) {
-  const s = S.settings; if (typeof tab === 'string') U.setTab = tab; if (!SET_TABS.some(t => t[0] === U.setTab)) U.setTab = 'general';
-  const sec = (id, html) => `<section class="stab" data-tab="${id}" role="tabpanel"${U.setTab === id ? '' : ' hidden'}>${html}</section>`;
+  const s = S.settings; if (typeof tab === 'string') U.setTab = SET_MOVED[tab] || tab; if (!SET_TABS.some(t => t[0] === U.setTab)) U.setTab = 'general';
+  U.setBack = null; // Settings itself is on screen: there is nothing to go back to
+  const sec = (id, html) => `<section class="stab" data-tab="${id}" role="tabpanel"${U.setTab === id ? '' : ' hidden'}>${html}${setPanelsHtml(id)}</section>`;
   openModal(`<div class="set-h"><h3>Settings</h3><label class="set-q">${ic('search', 15)}<input type="search" id="setq" placeholder="Search settings" aria-label="Search settings" autocomplete="off" spellcheck="false"></label></div><div class="set-b"><nav class="set-n" role="tablist" aria-label="Settings sections">${SET_TABS.map(([k, n, i]) => `<button role="tab" class="stb${U.setTab === k ? ' on' : ''}" data-stab="${k}" aria-selected="${U.setTab === k}">${ic(i, 15)}<span>${n}</span></button>`).join('')}</nav><div class="set-c" id="setc"><div id="setres" class="set-res" hidden></div>`
-    + sec('general', `<div class="form"><label>Start screen${homeSelectHtml()}</label><label>Week starts on<select data-s="weekStart">${opts([[1, 'Monday'], [0, 'Sunday'], [6, 'Saturday']], s.weekStart)}</select></label><label>Date style<select data-pf="dateFmt">${opts([['mdy', 'Mar 5, ' + (new Date().getFullYear() + 1)], ['dmy', '5 Mar ' + (new Date().getFullYear() + 1)], ['iso', (new Date().getFullYear() + 1) + '-03-05']], s.dateFmt)}</select></label></div>
-${tasksSettingsHtml()}
-${typeof undoSettingsHtml === 'function' ? undoSettingsHtml() : ''}
-<h4 class="mh">Clock</h4><div class="mrow tight"><label class="chkl"><input type="checkbox" data-ck="on"${s.clock.on !== false ? ' checked' : ''}> Show date &amp; time</label><label class="chkl"><input type="checkbox" data-ck="h24"${s.clock.h24 ? ' checked' : ''}> 24-hour clock</label><label class="chkl"><input type="checkbox" data-ck="sec"${s.clock.sec ? ' checked' : ''}> Seconds</label></div><p class="hint">At the foot of the sidebar, or a small corner label when the sidebar is hidden.</p>
+    + sec('general', `<div class="form"><label>Start screen${homeSelectHtml()}</label><label>Week starts on<select data-s="weekStart">${opts([[1, 'Monday'], [0, 'Sunday'], [6, 'Saturday']], s.weekStart)}</select></label><label>Date style<select data-pf="dateFmt">${opts([['mdy', 'Mar 5, ' + (new Date().getFullYear() + 1)], ['dmy', '5 Mar ' + (new Date().getFullYear() + 1)], ['iso', (new Date().getFullYear() + 1) + '-03-05']], s.dateFmt)}</select></label><label>Time format<select data-timefmt>${opts([['12', '12-hour (9:30 PM)'], ['24', '24-hour (21:30)']], s.clock.h24 ? '24' : '12')}</select></label></div><p class="hint">The time format is used everywhere in the app: tasks, the calendar, classes, reminders, the clock and the time boxes in every form.</p>
+<h4 class="mh">Clock</h4><div class="mrow tight"><label class="chkl"><input type="checkbox" data-ck="on"${s.clock.on !== false ? ' checked' : ''}> Show date &amp; time</label><label class="chkl"><input type="checkbox" data-ck="sec"${s.clock.sec ? ' checked' : ''}> Seconds</label></div><p class="hint">At the foot of the sidebar, or a small corner label when the sidebar is hidden.</p>
 <div class="mrow tight" style="margin-top:10px"><label class="chkl"><input type="checkbox" data-bnr="on"${s.banners !== false ? ' checked' : ''}> Show banners on lists and projects</label></div>
-
-<details class="gtd" style="margin-top:12px"><summary>Sidebar views</summary><div id="sbv">${uiSidebarSettings()}</div></details>
 `)
-  + sec('appearance', `<div id="thsec">${themeSectionHtml()}</div>${scaleSetting()}${densitySetting()}${lookSettingsHtml()}${typeof icoSettingsHtml === 'function' ? icoSettingsHtml() : ''}${typeof einkSettingsHtml === 'function' ? einkSettingsHtml() : ''}${typeof watchSettingsHtml === 'function' ? watchSettingsHtml() : ''}<div class="dgrid" style="margin-top:10px"><button data-m="bgfx">${ic('sparkles', 18)}<span><b>Background effects</b><small>${bgNorm(s.bg).on ? 'On · ' + (BG_STYLES.find(x => x[0] === bgNorm(s.bg).style) || [])[1] : 'Off'} — soft moving shapes behind the app</small></span></button></div><div class="form" style="margin-top:10px"><label>Animations<select data-sx="motion">${opts([['normal', 'Normal'], ['calm', 'Calm (subtle)'], ['off', 'Off']], s.motion || 'normal')}</select></label></div>`)
+  + sec('appearance', `<div id="thsec">${themeSectionHtml()}</div>${scaleSetting()}${densitySetting()}${lookSettingsHtml()}${typeof icoSettingsHtml === 'function' ? icoSettingsHtml() : ''}${typeof einkSettingsHtml === 'function' ? einkSettingsHtml() : ''}${typeof watchSettingsHtml === 'function' ? watchSettingsHtml() : ''}<div class="dgrid" style="margin-top:10px"><button data-m="bgfx">${ic('sparkles', 18)}<span><b>Background effects</b><small>${bgNorm(s.bg).on ? 'On · ' + (BG_STYLES.find(x => x[0] === bgNorm(s.bg).style) || [])[1] : 'Off'} — soft moving shapes behind the app</small></span></button></div><div class="form" style="margin-top:10px"><label>Animations<select data-sx="motion">${opts([['normal', 'Normal'], ['calm', 'Calm (subtle)'], ['off', 'Off']], s.motion || 'normal')}</select></label></div>
+<h4 class="mh">Sidebar &amp; sections</h4><div id="sbv">${uiSidebarSettings()}</div>`)
+  + sec('input', `${tasksSettingsHtml()}${qbSettingsHtml()}`)
+  + sec('notes', `${typeof undoSettingsHtml === 'function' ? undoSettingsHtml() : ''}`)
   + sec('notifications', notifSettingsHtml())
-  + sec('access', a11ySettingsHtml())
   + sec('sound', `<h4 class="mh">Sound</h4><div class="snd"><div class="mrow tight"><label class="chkl"><input type="checkbox" data-snd="on"${s.sound.on !== false ? ' checked' : ''}> Sound effects</label><label class="chkl"><input type="checkbox" data-snd="haptic"${s.sound.haptic !== false ? ' checked' : ''}> Vibrate on phones</label></div><label class="vol">${ic('volume', 16)}<input type="range" min="0" max="1" step="0.05" data-snd="vol" value="${s.sound.vol}" aria-label="Volume"></label><div class="mrow tight">${Object.entries(SOUNDS).map(([k, v]) => `<button class="sbtn" data-play="${k}" title="Play this sound"><span class="pi">${ic('play', 13)}</span>${esc(v.label)}</button>`).join('')}</div></div>${csoundSettingsHtml()}
 <h4 class="mh">Focus timer</h4><div class="form"><label>Focus (min)<input type="number" min="1" max="180" data-p="focus" value="${s.pomo.focus}"></label>
 <label>Short break (min)<input type="number" min="1" max="60" data-p="short" value="${s.pomo.short}"></label>
 <label>Long break (min)<input type="number" min="1" max="120" data-p="long" value="${s.pomo.long}"></label></div>
 <div class="form"><label>Long break after<select data-pf="pomo.rounds" data-pfn="1">${opts([2, 3, 4, 5, 6, 8].map(n => [n, n + ' focus sessions']), s.pomo.rounds)}</select></label>
 <label>Next period<select data-pf="pomo.auto">${opts([['off', 'Waits for you to press Start'], ['break', 'Break starts by itself'], ['all', 'Breaks and focus start by themselves']], s.pomo.auto)}</select></label></div>`)
-  + sec('buttons', qbSettingsHtml())
+  + sec('access', a11ySettingsHtml())
   + sec('keys', keysSettingsHtml())
   + sec('sections', packsSettingsHtml())
-  + sec('data', `${historySettingsHtml()}<h4 class="mh">Data, sync &amp; backup</h4><div class="dgrid">
+  + sec('data', `<h4 class="mh">Encryption &amp; sync</h4><div class="dgrid">
 <button data-m="vault">${ic(vaultOn() ? 'lock' : 'shield', 18)}<span><b>Encryption</b><small>${!vaultAvail() ? 'Needs https or the app' : vaultOn() ? 'On · ' + esc(vScopeLine(Vault.cfg)) + (Vault.key ? '' : ' · locked') : 'Off — protect your data with a passphrase'}</small></span></button>
 <button data-m="sync">${ic('cloud', 18)}<span><b>Sync</b><small>${Sync.on ? 'On · ' + esc((PROVIDERS[Sync.cfg.provider] || {}).label || '') : 'Off — WebDAV, Git, S3 or a file'}</small></span></button>
+</div><p class="hint">Encryption keeps your data unreadable without your passphrase, on this device, in backups and in the cloud copy. Sync keeps your devices in step. Both can be used together.</p>`)
+  + sec('backups', `<h4 class="mh">Backup files</h4><div class="dgrid">
 <button data-m="export">${ic('download', 18)}<span><b>Export backup</b><small>Everything as one JSON file</small></span></button>
-<button data-m="impapps">${ic('upload', 18)}<span><b>Import from another app</b><small>TickTick, Todoist, Anytype, Trello…</small></span></button>
 <button data-m="import">${ic('upload', 18)}<span><b>Import a backup</b><small>Merge or replace · OpenTick JSON file</small></span></button>
-</div><h4 class="mh">Danger zone</h4><div class="dgrid"><button class="dz" data-m="wipe">${ic('trash', 18)}<span><b>Delete everything…</b><small>Tasks, lists, notes, habits and more · asks first</small></span></button></div>
-<h4 class="mh">Restore points on this device</h4><p class="hint">OpenTick keeps a copy inside the app once a day. Backups to a folder or a cloud account are under <b>Backups</b>.</p><div id="snaps" class="snaps"><p class="hint">Loading…</p></div>
-`)
-  + sec('backups', typeof backupSettingsHtml === 'function' ? backupSettingsHtml() : '')
+<button data-m="impapps">${ic('upload', 18)}<span><b>Import from another app</b><small>TickTick, Todoist, Anytype, Trello…</small></span></button>
+</div>
+<h4 class="mh">Restore points on this device</h4><p class="hint">OpenTick keeps a copy inside the app once a day. Backups to a folder or a cloud account are set up below.</p><div id="snaps" class="snaps"><p class="hint">Loading…</p></div>
+${typeof backupSettingsHtml === 'function' ? backupSettingsHtml() : ''}`)
+  + sec('integrity', '')
   + sec('widgets', `${isAndroidApp() ? `<div class="dgrid"><button data-m="widget">${ic('layers', 18)}<span><b>Home-screen widgets</b><small>Long-press the home screen → Widgets → OpenTick. There is one for tasks, lists, projects, notes, calendar, timetable, matrix, habits and focus.</small></span></button></div>` : `<div class="dgrid">${WG_KINDS.map(k => `<button data-m="widget" data-w="${k[0]}">${ic(k[2], 18)}<span><b>${k[1]}</b><small>${esc(k[3])}</small></span></button>`).join('')}</div><p class="hint">Small windows that stay on top and look like the app. They update as you work.</p><div class="dgrid"><button data-m="widget-close">${ic('x', 18)}<span><b>Close all widgets</b><small>Closes every open widget window, including one that stopped responding.</small></span></button></div>`}
-`)
-  + sec('integrations', bridgeSettingsHtml())
+${bridgeSettingsHtml()}`)
   + sec('about', `<h4 class="mh">Help &amp; about</h4><div class="dgrid"><button data-m="help">${ic('book-open', 18)}<span><b>Help &amp; user guide</b><small>How everything works · printable</small></span></button><button data-m="aboutdlg">${ic('info', 18)}<span><b>About OpenTick</b><small>v${esc(APP_VERSION)} · source, licences &amp; credits</small></span></button></div>
 <div class="about">${logoHtml(40)}<div><b>OpenTick</b> <span class="ver">v${esc(APP_VERSION)}</span><br><span class="hint">${OTMETA.built ? 'Built ' + esc(OTMETA.built) + ' · ' : ''}Your data lives on this device. Turn on Sync to share it between devices, or export a JSON backup. Theme, sound and view settings stay per device.</span></div></div>
 ${updSettingsHtml()}
 ${privacySettingsHtml()}${typeof logSettingsHtml === 'function' ? logSettingsHtml() : ''}`)
   + `</div></div><div class="mact"><button class="pri" data-m="ok">Done</button></div>`, m => { if (typeof prefTabShow === 'function') prefTabShow(m); if (!narrow(820) && $('#setq', m)) $('#setq', m).focus();
     loadSnaps(m); scaleBind(m); if (typeof lgStatus === 'function') lgStatus(m);
+    for (const p of SET_PANELS) if (p.ready) { try { p.ready(m); } catch (err) { logE('settings', 'a settings block failed to start', { id: p.id, err }); } }
     m.onchange = e => {
       const el = e.target;
+      if (SET_PANELS.some(p => p.onChange && p.onChange(e, m) === true)) return;
+      if (el.dataset.timefmt != null) { timeFmtSet(el.value === '24'); return; }
       if (typeof backupSettingsChange === 'function' && backupSettingsChange(el, m)) return;
       if (typeof logSettingsChange === 'function' && logSettingsChange(el, m)) return;
       if (typeof lacctChange === 'function' && lacctChange(el, m)) return;
@@ -335,6 +376,7 @@ ${privacySettingsHtml()}${typeof logSettingsHtml === 'function' ? logSettingsHtm
       save();
     };
     m.onclick = async e => {
+      if (SET_PANELS.some(p => p.onClick && p.onClick(e, m) === true)) return;
       const pl = e.target.closest('[data-play]'); if (pl) { sfx(pl.dataset.play, true); playBtn(pl); return; }
       const cs = e.target.closest('[data-csnd]'); if (cs) { csoundAction(cs); return; }
       const up = e.target.closest('[data-updact]'); if (up) { e.preventDefault(); updAction(up); return; }
@@ -349,7 +391,7 @@ ${privacySettingsHtml()}${typeof logSettingsHtml === 'function' ? logSettingsHtm
       const mvb = e.target.closest('[data-pgmv]');
       if (mvb) { uiMovePage(mvb.dataset.pgmv, +mvb.dataset.d); const b = $('#sbv', m); if (b) b.innerHTML = uiSidebarSettings(); return; }
       const th = e.target.closest('[data-th]');
-      if (th) { S.settings.theme = th.dataset.th; applyTheme(); save(); pkstTheme(th.dataset.th); const sec = $('#thsec', m); if (sec) sec.innerHTML = themeSectionHtml(); return; }
+      if (th) { S.settings.theme = th.dataset.th; applyTheme(); save(); pkstTheme(th.dataset.th); const sec = $('#thsec', m); if (sec) sec.innerHTML = themeSectionHtml(); if (typeof setPanelRefresh === 'function') { setPanelRefresh('plook'); setPanelRefresh('glass'); } return; }
       const b = e.target.closest('[data-m]');
       if (!b) { if (e.target.classList.contains('mback')) { closeModal(); render(); } return; }
       const a = b.dataset.m;
@@ -397,8 +439,8 @@ function addCtx() {
 function quickAdd(text, ctx = {}) {
   const p = parseQuick(text, S.lists, new Date(), { subjects: scOf('subject'), contacts: S.contacts }), kind = p.kind || ctx.kind || '', sj = p.subjectId || ctx.subjectId || '', cids = [...new Set([...(ctx.contactIds || []), ...p.contactIds])];
   const dur = p.dur || ctx.dur || (kind === 'exam' && p.time ? 60 : 0);
-  const t = newTask({ title: p.title, due: p.due || ctx.due || null, time: p.time, ...(dur ? { dur } : {}), priority: p.priority || ctx.priority || 0, tags: [...new Set([...(ctx.tags || []), ...p.tags])], listId: p.listId || ctx.listId || (kind ? scWorkList() : (S.settings.tasks.defList && S.lists.some(l => l.id === S.settings.tasks.defList) ? S.settings.tasks.defList : 'inbox')), repeat: p.repeat, ...(p.repeat && p.until ? { until: p.until } : {}), section: ctx.section || null, ...(kind ? { kind } : {}), ...(sj ? { subjectId: sj } : {}), ...(ctx.lessonId ? { lessonId: ctx.lessonId } : {}), ...(cids.length ? { contactIds: cids } : {}) });
-  prefNewTask(t, p); S.tasks.push(t); save(); sfx('add'); fx(rowSel(t.id), 'enter'); return t;
+  const t = newTask({ title: p.title, ...(p.notes ? { notes: p.notes } : {}), due: p.due || ctx.due || null, time: p.time, ...(dur ? { dur } : {}), priority: p.priority || ctx.priority || 0, tags: [...new Set([...(ctx.tags || []), ...p.tags])], listId: p.listId || ctx.listId || (kind ? scWorkList() : (S.settings.tasks.defList && S.lists.some(l => l.id === S.settings.tasks.defList) ? S.settings.tasks.defList : 'inbox')), repeat: p.repeat, ...(p.repeat && p.until ? { until: p.until } : {}), section: ctx.section || null, ...(kind ? { kind } : {}), ...(sj ? { subjectId: sj } : {}), ...(ctx.lessonId ? { lessonId: ctx.lessonId } : {}), ...(cids.length ? { contactIds: cids } : {}) });
+  prefNewTask(t, p); kwExtras(t, p); S.tasks.push(t); save(); sfx('add'); fx(rowSel(t.id), 'enter'); return t;
 }
 function reorder(dragId, beforeId) {
   if (dragId === beforeId) return;
@@ -869,6 +911,7 @@ const ACT = {
   nfmt: el => { const f = el.dataset.for; if (f && /^#[nx]-ta$/.test(f) && BE.cur && BE.cur.o.pre === f[1] && $(`#${f[1]}-ed`) && $(`#${f[1]}-ed`).classList.contains('ed-blocks') && bedFormat(el.dataset.k)) return; mdFormat(el.dataset.k, f ? $(f) : null); },
   ...NOTE_ACT,
   ...RECUR_ACT,
+  ...SUB_ACT, ...DW_ACT, ...PN_ACT,
   ...TPL_ACT,
   ...BR_ACT,
   ...CD_ACT,
@@ -902,6 +945,7 @@ const ACT = {
       const t = getT(id); if (!t) { toast('That task was deleted forever'); return; }
       setNav(t.deleted ? 'trash' : t.status === 'done' ? 'done' : t.status === 'wontdo' ? 'wontdo' : t.listId === 'inbox' ? 'inbox' : 'list:' + t.listId); U.sel = id; renderMain(); renderDetail();
     } else if (k === 'note') { if (noteById(id)) openNoteById(id); else toast('That note was deleted'); }
+    else if (k === 'settings') histOpenSettings(id);
     else if (k === 'habit') { U.page = 'habits'; render(); }
     else if (k === 'slot') { U.page = 'timetable'; render(); }
     else if (k === 'list') { if (S.lists.some(l => l.id === id)) setNav('list:' + id); else toast('That list was deleted'); }
@@ -1029,7 +1073,7 @@ document.addEventListener('change', async e => {
   }
   const f = el.dataset.f, t = getT(U.sel); if (!f || !t) return;
   const v = el.value;
-  if (f === 'due') { t.due = v || null; if (!v) { t.time = null; t.repeat = null; delete t.until; delete t.exc; } else if (t.start && v < t.start) t.start = v; }
+  if (f === 'due') { t.due = v || null; if (!v) { t.time = null; t.repeat = null; delete t.until; delete t.exc; } else if (t.start && v < t.start) t.start = v; if (t.due && t.repeat) { const was = t.due; if (occSettle(t) === true) toast(`${fmtDate(was)} is a skipped date, so the task moved on to ${fmtDate(t.due)}`); } }
   else if (f === 'time') t.time = v || null;
   else if (f === 'tz') { if (v === '__more') { tzPickTask(t).then(z => { if (z) { t.tz = z; save(); } refresh(); }); return; } if (v) t.tz = v; else { delete t.tz; delete t.zd; delete t.zt; } }
   else if (f === 'list') { t.listId = v; t.section = null; }
@@ -1307,6 +1351,7 @@ function appStart() {
   skHintsStart();
   setInterval(clockPaint, 1000); setInterval(editedSweep, 20000); setTimeout(filesGC, 25000);
   setTimeout(() => snapSave(), 8000); setInterval(() => snapSave(), 30 * 60000); // one automatic local backup a day
+  if (!WIDGET) setTimeout(integrityAuto, 60000); // the daily data check (quiet unless something needs a look)
   // keep the timetable's "now" line moving (not while typing, in a dialog, or mid-drag)
   setInterval(() => { if (!Vault.locked && U.page === 'timetable' && !U.drag && !$('#modal.on') && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) renderMain(); }, 60000);
   if (S.settings.pomo.faceDown) { try { if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission !== 'function') fdEnable(); else if (typeof DeviceOrientationEvent !== 'undefined') { window.addEventListener('deviceorientation', fdHandler); FD.on = true; } } catch (e) { /* no sensor */ } }
@@ -1341,6 +1386,7 @@ window.addEventListener('storage', e => {
 window.addEventListener('pagehide', flush);
 widgetWire();
 watchWire();
+exWire(); // leaving never skips a sync (exitsync.js)
 document.addEventListener('visibilitychange', () => { if (Vault.locked) return; if (document.hidden) widgetPush(true); else widgetPull(); if (!document.hidden) { wlSync(); checkReminders(); if (!document.activeElement || !/^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)) render(); } });
 vaultStart(appStart); // no encryption: straight in. Encrypted: the lock screen first (or a quiet unlock), then appStart().
 if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !window.__TAURI__) navigator.serviceWorker.register('sw.js').catch(() => {});

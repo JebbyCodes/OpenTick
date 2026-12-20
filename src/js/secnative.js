@@ -192,7 +192,7 @@ function snAdapters() {
     out[sp.id] = {
       target: sp.id, name: sp.name, icon: sp.icon, kind: 'native', page: sp.page, native: sp,
       fields: () => sp.fields.map(f => ({ key: f.key, name: f.name, type: f.type, ...(f.detail ? { detail: true } : {}), ...(f.ro || !f.set ? { ro: true } : {}), ...(f.sens ? { sens: true } : {}) })),
-      list: sp.list, find: id => sp.list().find(r => r.id === id) || null, label: sp.label,
+      list: sp.list, find: sp.find || (id => sp.list().find(r => r.id === id) || null), label: sp.label,
       get: (r, k) => { const f = f1(k); return f ? f.get(r) : undefined; },
       set: (r, k, v) => { const f = f1(k); if (!f || !f.set || f.ro) return false; const ok = f.set(r, v) !== false; if (ok && sp.after) sp.after(r); return ok; },
       ...(sp.make ? { make: sp.make } : {}), ...(sp.remove ? { remove: sp.remove } : {}),

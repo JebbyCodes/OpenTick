@@ -297,7 +297,8 @@ r = py('capture.py', '--site', TMP / 'empty', '--out', TMP / 'bad-site'); assert
 # it stops, and writes no manifest, when the app misbehaves or reaches out
 def poisoned(label, script):
     d = TMP / ('site-' + label); shutil.copytree(out / 'site', d); p = d / 'index.html'; h = p.read_text(encoding='utf-8'); assert '</body>' in h
-    p.write_text(h.replace('</body>', f'<script>{script}</script></body>'), encoding='utf-8'); o = TMP / ('out-' + label)
+    head, _, tail = h.rpartition('</body>')   # the LAST one: the app's own scripts hold the text "</body>" (the page it builds for a pack's panel)
+    p.write_text(head + f'<script>{script}</script></body>' + tail, encoding='utf-8'); o = TMP / ('out-' + label)
     r = py('capture.py', '--site', d, '--out', o, '--only', 'dashboard'); assert r.returncode == 1 and not (o / 'manifest.json').exists(), (label, r.returncode, r.stdout[-200:], r.stderr[-300:])
     return r.stderr
 e = poisoned('error', "setTimeout(function () { throw new Error('boom from the app'); }, 50)"); assert 'misbehaved' in e and 'boom from the app' in e, e

@@ -6,31 +6,42 @@
 //!   * "close to tray": closing the window hides it, and reminders keep coming,
 //!   * reminders shown while the window is hidden (while it is open the page shows its own, so nothing appears twice),
 //!   * "start when I sign in" (a registry Run key, a LaunchAgent or an XDG autostart entry), starting hidden with `--background`,
-//!   * one running copy: starting OpenTick again brings the existing window forward.
+//!   * one running copy: starting OpenTick again brings the existing window forward,
+//!   * "sync before you quit": when the page has sync set up, closing the window (or Quit in the tray menu) asks the page first, so it can finish
+//!     syncing behind a "Syncing…" screen and then exit (`bg_exit_guard`, `bg_quit`). If the page does not answer, the app still exits (see `request_quit`).
 //! Only the standard library, serde_json and Tauri are used. Nothing is sent anywhere.
+//!
+//! One rule keeps the window from freezing: the lock on `Bg::st` is never held while asking the window or the tray for anything. Those calls are
+//! answered by the main thread; if it were waiting for the lock at the same moment (closing the window, a new plan arriving) the two would wait for each
+//! other for ever. So the background thread only reads and writes the data under the lock and does its window and tray work after letting go of it, and
+//! the close handler does not take the lock at all (it reads the atomic flags in `Bg`).
 
 use std::collections::HashSet;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_notification::NotificationExt;
 
 const TRAY_ID: &str = "opentick";
 const SINGLETON_PORT: u16 = 47931;
 
+/// How long the page gets to say it has started (it answers within a moment unless it is stuck), and how long it may then take to sync.
+const QUIT_ANSWER_SECS: u64 = 3;
+const QUIT_GRACE_SECS: u64 = 35;
+
 #[derive(Default)]
 struct Inner {
-    plan: Option<Value>,
+    plan: Option<Arc<Value>>,
     done: HashSet<String>,
     fired: Vec<String>,
     tray_on: bool,
-    close: bool,
     label: String,
     autostart: Option<bool>,
     ticker: bool,
@@ -39,6 +50,13 @@ struct Inner {
 #[derive(Default)]
 pub struct Bg {
     st: Mutex<Inner>,
+    /// closing the window hides it (reminders keep coming). The close handler reads this, so it never has to wait for `st`.
+    close: AtomicBool,
+    /// the page asked to be told before the app exits (it has sync set up and may have something to send first)
+    guard: AtomicBool,
+    /// the id of the exit the page was asked about and has not finished with yet (0 = none), and the id it has said it started on
+    asked: AtomicU64,
+    acked: AtomicU64,
 }
 
 fn now_ms() -> f64 {
@@ -129,14 +147,8 @@ fn describe(l: &Lsn) -> String {
 }
 
 /// Rebuilds the tray menu when the current lesson changes.
-fn refresh_tray(app: &AppHandle, inner: &mut Inner) {
-    if !inner.tray_on {
-        return;
-    }
-    let plan = match inner.plan.as_ref() {
-        Some(p) => p,
-        None => return,
-    };
+/// (Called without the lock held: it builds menus, which the main thread has to do for it. `label` says what the menu shows now.)
+fn refresh_tray(app: &AppHandle, plan: &Value, label: &mut String) {
     let now = now_ms();
     let today = lessons_today(plan, now);
     let cur = today.iter().find(|l| l.a <= now && now < l.b);
@@ -162,10 +174,10 @@ fn refresh_tray(app: &AppHandle, inner: &mut Inner) {
         lines.push(if locked { "Timetable hidden while locked or encrypted (see Settings → Encryption)".to_string() } else { "No lessons coming up".to_string() });
     }
     let sig = format!("{}|{}|{}", lines.join("/"), today.len(), today.iter().map(|l| l.a as i64).sum::<i64>());
-    if sig == inner.label {
+    if sig == *label {
         return;
     }
-    inner.label = sig;
+    *label = sig;
 
     let tray = match app.tray_by_id(TRAY_ID) {
         Some(t) => t,
@@ -212,7 +224,7 @@ fn ensure_tray(app: &AppHandle, inner: &mut Inner, want: bool) {
             .show_menu_on_left_click(false)
             .on_menu_event(|app, ev| match ev.id().as_ref() {
                 "open" => show_main(app),
-                "quit" => app.exit(0),
+                "quit" => request_quit(app),
                 _ => {}
             })
             .on_tray_icon_event(|tray, ev| {
@@ -235,14 +247,14 @@ fn ensure_tray(app: &AppHandle, inner: &mut Inner, want: bool) {
 
 fn tick(app: &AppHandle) {
     let state = app.state::<Bg>();
+    let hidden = window_hidden(app); // asks the window, so it is done before the lock is taken (see the note at the top)
     let mut to_show: Vec<(String, String)> = Vec::new();
-    {
+    let (plan, tray_on, label) = {
         let mut g = match state.st.lock() {
             Ok(g) => g,
             Err(_) => return,
         };
         let now = now_ms();
-        let hidden = window_hidden(app);
         let on = g.plan.as_ref().map(|p| flag(p, "on", true)).unwrap_or(false);
         if on && hidden {
             let mut hits: Vec<(String, String, String)> = Vec::new();
@@ -264,7 +276,21 @@ fn tick(app: &AppHandle) {
         if g.done.len() > 800 {
             g.done.clear();
         }
-        refresh_tray(app, &mut g);
+        (g.plan.clone(), g.tray_on, g.label.clone())
+    };
+    // the tray menu: built with the lock let go of, and only remembered if no new plan arrived meanwhile (a new plan clears the label, so the next tick rebuilds)
+    if tray_on {
+        if let Some(plan) = plan {
+            let mut now_label = label.clone();
+            refresh_tray(app, &plan, &mut now_label);
+            if now_label != label {
+                if let Ok(mut g) = state.st.lock() {
+                    if g.label == label {
+                        g.label = now_label;
+                    }
+                }
+            }
+        }
     }
     for (t, b) in to_show {
         let _ = app.notification().builder().title(t).body(b).show();
@@ -283,9 +309,9 @@ pub fn bg_set(app: AppHandle, state: State<'_, Bg>, plan: String) -> Result<(), 
     let spawn;
     {
         let mut g = state.st.lock().map_err(|_| "busy".to_string())?;
-        g.plan = Some(v);
+        g.plan = Some(Arc::new(v));
         ensure_tray(&app, &mut g, want_tray);
-        g.close = close && g.tray_on; // never hide the window when there is no tray to bring it back from
+        state.close.store(close && g.tray_on, Ordering::SeqCst); // never hide the window when there is no tray to bring it back from
         if g.autostart != Some(autostart) {
             let _ = set_autostart(autostart);
             g.autostart = Some(autostart);
@@ -321,13 +347,68 @@ pub fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
         if window.label() != "main" {
             return;
         }
+        // (only atomic flags are read here: this runs on the main thread, which must never wait for the background thread)
         let state = window.app_handle().state::<Bg>();
-        let close = state.st.lock().map(|g| g.close && g.tray_on).unwrap_or(false);
-        if close {
+        if state.close.load(Ordering::SeqCst) {
             api.prevent_close();
             let _ = window.hide();
+        } else if state.guard.load(Ordering::SeqCst) {
+            api.prevent_close();
+            request_quit(window.app_handle());
         }
     }
+}
+
+/// Exit, but let the page finish first when it asked to (it may have changes to sync). The page answers with `bg_quit`, or `bg_exit_cancel` if
+/// the person chose to stay. A page that never answers (stuck, or not loaded) cannot keep the app open: it exits after a few seconds.
+pub fn request_quit(app: &AppHandle) {
+    let state = app.state::<Bg>();
+    if state.guard.load(Ordering::SeqCst) && app.get_webview_window("main").is_some() {
+        let id = (now_ms() as u64) | 1; // never 0
+        state.asked.store(id, Ordering::SeqCst);
+        show_main(app); // the "Syncing…" screen is on the page, so the window has to be there to be seen
+        if app.emit_to("main", "opentick-quit-asked", id).is_ok() {
+            let handle = app.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(QUIT_ANSWER_SECS));
+                let st = handle.state::<Bg>();
+                if st.asked.load(Ordering::SeqCst) == id && st.acked.load(Ordering::SeqCst) != id {
+                    handle.exit(0); // nobody is listening
+                    return;
+                }
+                std::thread::sleep(Duration::from_secs(QUIT_GRACE_SECS - QUIT_ANSWER_SECS));
+                if handle.state::<Bg>().asked.load(Ordering::SeqCst) == id {
+                    handle.exit(0); // it started and never finished
+                }
+            });
+            return;
+        }
+    }
+    app.exit(0);
+}
+
+/// The page says whether it wants to be asked before the app exits (true while sync is set up).
+#[tauri::command]
+pub fn bg_exit_guard(state: State<'_, Bg>, on: bool) {
+    state.guard.store(on, Ordering::SeqCst);
+}
+
+/// The page got the question (`id` is the number it was sent with): it is working on it, so the long wait starts.
+#[tauri::command]
+pub fn bg_exit_ack(state: State<'_, Bg>, id: u64) {
+    state.acked.store(id, Ordering::SeqCst);
+}
+
+/// The page is finished (everything is sent, or it gave up waiting): exit now.
+#[tauri::command]
+pub fn bg_quit(app: AppHandle) {
+    app.exit(0);
+}
+
+/// The person chose to stay: the exit that was asked about is forgotten.
+#[tauri::command]
+pub fn bg_exit_cancel(state: State<'_, Bg>) {
+    state.asked.store(0, Ordering::SeqCst);
 }
 
 /// Runs once at start-up: hide the window when started with --background, and keep a single copy running.

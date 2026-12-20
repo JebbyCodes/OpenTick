@@ -1,0 +1,7 @@
+/* Pictures of a library pack or bundle in its screen (packshot.js) */
+.pks{margin:10px 0 12px;display:flex;flex-direction:column;gap:6px}
+.pks-tabs{display:flex;flex-wrap:wrap;gap:6px}
+.pks-t{font:inherit;font-size:12px;padding:4px 10px;border-radius:999px;border:1px solid var(--line);background:var(--card,transparent);color:var(--text);cursor:pointer;min-height:28px}
+.pks-t[aria-pressed="true"]{background:var(--acc);border-color:var(--acc);color:var(--acc-text,#fff)}
+.pks-img{display:block;width:100%;height:auto;aspect-ratio:960/600;border-radius:10px;border:1px solid var(--line);background:var(--card,transparent);object-fit:cover}
+.pks figcaption{margin:0;display:flex;align-items:center;gap:5px;flex-wrap:wrap}

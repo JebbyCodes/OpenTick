@@ -25,6 +25,7 @@ const mk = {
   boards: () => ({ ...A.kbNewBoard(W('board')), id: 'b-sa' }),
   contacts: () => A.ctNormalise({ id: 'ct-sa', name: W('contact'), org: W('org'), emails: [{ l: 'Work', v: 'sa@example.com' }], tags: ['sa'], avail: { days: { 1: [['09:00', '12:00']] }, note: W('availnote') } }),
   csections: () => A.xsNormalise({ id: 'x-sa', name: W('section'), icon: 'book-open', fields: [{ id: 'f1', name: W('field'), type: 'text' }, { id: 'f2', name: 'Status', type: 'select', opts: ['A', 'B'] }] }),
+  drawings: () => ({ id: 'dw-sa', name: W('drawing'), w: 800, h: 600, bg: 'plain', strokes: [{ id: 's1', k: 'pen', c: '#000000', w: 2, p: [1, 1, 5, 5, 9, 3] }] }),
   centries: () => A.xeNormalise({ id: 'xe-sa', sid: 'x-sa', title: W('entry'), vals: { f1: W('value'), f2: 'B' }, contactIds: ['ct-sa'] }),
   // 0.9.1: what packs and shortcuts keep (the rules for each live in packstate.js, packperm.js, packrem.js and keys.js; here only that every one of them travels, sealed)
   packs: () => ({ id: 'pk-sa-pack', packId: 'sa-pack', name: W('pack'), version: '1.0.0', state: 'installed', config: { mine: W('packcfg') } }),

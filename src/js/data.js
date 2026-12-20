@@ -36,7 +36,7 @@ async function wipeAll(o = {}) {
   replaceAll(d, { wipeActs: true });
   if (o.files !== false) await filesWipe();
   if (o.settings && typeof csoundWipe === 'function') await csoundWipe(); // the settings go back to their defaults, and so does the sound
-  S.fired = {}; histNote('delete', 'Everything was deleted'); save(); flush();
+  S.fired = {}; histNote('delete', 'Everything was deleted'); if (typeof integReset === 'function') integReset(); save(); flush(); // (a deliberate wipe is not "data went missing")
   U.nav = 'today'; U.page = 'tasks'; U.sel = null; U.noteSel = null; U.q = ''; U.tagSel = []; U.bsel = null;
   if (typeof nsClear === 'function') nsClear(); // where the person was in their notes goes with the notes
   if (typeof applyTheme === 'function') applyTheme();
@@ -108,10 +108,10 @@ async function importData(given) { // given: the text of a backup that was alrea
       });
     });
     if (!how) return;
-    if (how === 'merge') { const r = backupMerge(d); histNote('import', `Backup merged (${r.tasks} new tasks)`); save(); applyTheme(); sfx('done'); refresh(); toast(`Merged: ${plural(r.tasks, 'new task')}${r.notes ? `, ${plural(r.notes, 'new note')}` : ''}`); return; }
+    if (how === 'merge') { const r = backupMerge(d); histNote('import', `Backup merged (${r.tasks} new tasks)`, 'import'); save(); applyTheme(); sfx('done'); refresh(); toast(`Merged: ${plural(r.tasks, 'new task')}${r.notes ? `, ${plural(r.notes, 'new note')}` : ''}`); return; }
     const o = await askWipe({ title: 'Replace everything with this backup?', lead: `Everything you have is deleted first, then the backup (${esc(plural(n, 'task'))}) is imported.`, ok: 'Replace everything' });
     if (!o) return;
     const key = await wipeAll({ settings: false, files: o.files });
-    replaceAll(d); histNote('import', `Backup imported (${n} tasks)`); save(); applyTheme(); U.nav = 'today'; U.page = 'tasks'; U.sel = null; render(); afterWipe(key, `Replaced with the backup (${plural(n, 'task')})`);
+    replaceAll(d); histNote('import', `Backup imported (${n} tasks)`, 'import'); save(); applyTheme(); U.nav = 'today'; U.page = 'tasks'; U.sel = null; render(); afterWipe(key, `Replaced with the backup (${plural(n, 'task')})`);
   } catch (e) { toast('Import failed: ' + (e.message || e)); }
 }

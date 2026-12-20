@@ -9,7 +9,7 @@ with sync_playwright() as p:
         pg.locator('.stb').nth(i).click(); pg.wait_for_timeout(120)
     pg.locator('.stb', has_text='Accessibility').first.click(); pg.wait_for_timeout(150)
     pg.wait_for_timeout(200)
-    pg.screenshot(path='/tmp/claude-0/-home-claude/297f6ff2-1876-5aa4-ac7f-f4ffc5676bdb/scratchpad/set-a11y.png')
+    shot(pg, 'set-a11y.png')
     pg.evaluate("prefSet('a11y.contrast', true); a11yApply()")
     assert pg.evaluate("document.documentElement.hasAttribute('data-hc')"), 'contrast flag set'
     assert not pg.errs, pg.errs; b.close()

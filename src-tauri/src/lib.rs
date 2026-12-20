@@ -25,7 +25,7 @@ pub fn run() {
     #[cfg(desktop)]
     let builder = builder
         .manage(bg::Bg::default())
-        .invoke_handler(tauri::generate_handler![bg::bg_set, bg::bg_take_fired, bg::link_scheme, link::link_take])
+        .invoke_handler(tauri::generate_handler![bg::bg_set, bg::bg_take_fired, bg::bg_exit_guard, bg::bg_exit_ack, bg::bg_quit, bg::bg_exit_cancel, bg::link_scheme, link::link_take])
         .on_window_event(|window, event| bg::on_window_event(window, event))
         .setup(|app| {
             bg::setup(app.handle());

@@ -75,7 +75,7 @@ function srefInit(m, s, form) {
 function srefFieldRow(st, f) {
   const own = 'sec:' + st.id, cur = f.ref && f.ref.to === own ? 'self' : (f.ref && f.ref.to) || '';
   const slots = st.packId ? saSlotsOf(st.packId).map(x => ['slot:' + x.id, `A section you choose for this pack: ${x.name}`]) : [];
-  const list = [['', 'Choose a section…'], ['self', 'This section (entries of the same kind)'], ...saTargets().filter(t => t.target !== own).map(t => [t.target, t.name + (t.kind === 'pack' ? ' (from a pack)' : '')]), ...slots];
+  const list = [['', 'Choose a section…'], ['self', 'This section (entries of the same kind)'], ...saTargets().filter(t => t.target !== own && !['focus', 'calendar', 'stats', 'history', 'settings', 'files'].includes(t.target)).map(t => [t.target, t.name + (t.kind === 'pack' ? ' (from a pack)' : '')]), ...slots];
   if (cur && !list.some(x => x[0] === cur)) list.push([cur, cur.startsWith('sec:') ? 'A section that no longer exists' : cur]);
   return `<div class="xfe-ref"><label class="xfe-r"><span>Points at</span><select data-fd="refto" aria-label="Section ${esc(f.name || 'this field')} points at">${opts(list, cur)}</select></label><label class="chkl"><input type="checkbox" data-fd="refmulti"${f.ref && f.ref.multi ? ' checked' : ''}> Can point at several records</label></div>`;
 }

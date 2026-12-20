@@ -161,7 +161,7 @@ const rejects = async (p, re, what) => { try { await p; } catch (e) { assert.ok(
   assert.doesNotThrow(() => A.packLibraryOpen(), 'opening it twice is fine');
   // the Settings block
   const calls2 = L.calls.length, opened = []; A.win.open = u => opened.push(u);
-  assert.equal(A.packLibAct('pksite', {}, {}, () => {}), true); assert.equal(A.packLibAct('pkmake', {}, {}, () => {}), true); assert.deepEqual(opened, ['https://jebbycodes.github.io/OpenTick-Packs/', 'https://github.com/JebbyCodes/OpenTick-Packs/blob/main/CONTRIBUTING.md']); assert.equal(A.packLibAct('nonsense', {}, {}, () => {}), false); assert.equal(L.calls.length, calls2);
+  assert.equal(A.packLibAct('pksite', {}, {}, () => {}), true); assert.equal(A.packLibAct('pkmake', {}, {}, () => {}), true); assert.equal(opened.length, 2); assert.match(opened[0], /^https:\/\/jebbycodes\.github\.io\/OpenTick-Packs\/#&ot=[A-Za-z0-9_-]+$/, 'the website opens with the look after the # (and nothing in the query)'); assert.equal(opened[1], 'https://github.com/JebbyCodes/OpenTick-Packs/blob/main/CONTRIBUTING.md'); assert.equal(A.packLibAct('nonsense', {}, {}, () => {}), false); assert.equal(L.calls.length, calls2);
 }
 
 console.log('pack tests passed (samples, codes, index, library client)');

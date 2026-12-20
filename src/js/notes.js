@@ -23,10 +23,11 @@ const noteFoot = n => { const [a, b] = edStatsParts(n.body); return `<span class
 const edMode = pref => (pref === 'auto' || !pref ? 'blocks' : pref === 'split' && narrow(900) ? 'write' : pref);
 
 /* ---------- the Notes page ---------- */
-const noteWhen = ts => { const d = new Date(ts), k = ymd(d); return k === todayStr() ? `${pad(d.getHours())}:${pad(d.getMinutes())}` : fmtDate(k); };
+const noteWhen = ts => { const d = new Date(ts), k = ymd(d); return k === todayStr() ? fmtMin(d.getHours() * 60 + d.getMinutes()) : fmtDate(k); };
 const noteSnippet = n => {
   const lines = String(n.body || '').split('\n').map(l => mdPlain(l.trim().replace(NOTE_MARK, '').replace(/^(?:[-*_]\s*){3,}$/, '').replace(/^(?:```|~~~).*$/, '')).trim()).filter(Boolean);
-  return (n.title && n.title.trim() ? lines : lines.slice(1)).join(' ').slice(0, 110);
+  const t = (n.title && n.title.trim() ? lines : lines.slice(1)).join(' ').slice(0, 110), dr = typeof drRefs === 'function' ? drRefs(n.body).length : 0;
+  return t || (dr ? (dr === 1 ? 'A drawing' : dr + ' drawings') : '');
 };
 function noteList() {
   const q = U.nq.trim().toLowerCase(), sc = noteScope();
@@ -102,7 +103,7 @@ function renderNotes() {
   let n = U.noteSel && noteById(U.noteSel); if (!n) U.noteSel = null;
   if (!n && !narrow(820) && !U.nq) { const list = noteList(), first = list.find(x => x.id === nsLoad().last) || list[0]; if (first) { n = first; U.noteSel = first.id; } } // (the note they were reading, else the first)
   if (U._nDetFor !== (n ? n.id : null)) { U._nDetFor = n ? n.id : null; U.nDet = false; } // the details fold away again when another note is opened
-  const tools = `<button class="btn pri" data-act="noteadd">${ic('plus', 16)}<span class="hide-m"> New note</span></button><button class="ib" data-act="notetpl" title="New note from a template" aria-label="New note from a template">${ic('copy')}</button><button class="ib" data-act="noteimport" title="Import a Markdown file">${ic('upload')}</button>`;
+  const tools = `<button class="btn pri" data-act="noteadd">${ic('plus', 16)}<span class="hide-m"> New note</span></button><button class="ib" data-act="notedraw" title="New drawing" aria-label="New drawing">${ic('dw-pen')}</button><button class="ib" data-act="notetpl" title="New note from a template" aria-label="New note from a template">${ic('copy')}</button><button class="ib" data-act="noteimport" title="Import a Markdown file">${ic('upload')}</button>`;
   $('#main').innerHTML = topHtml('Notes', tools)
     + `<div class="nt${n ? ' open' : ''}${noteListOn() ? '' : ' nolist'}"><aside class="nt-list"><button type="button" class="nt-scope${noteScope() ? ' on' : ''}" data-act="notescope" title="Show the notes of a list or project">${ic('folder', 14)}<span>${esc(noteScopeLabel())}</span><em>${noteScopeCount(noteScope())}</em>${ic('down', 12)}</button><div class="nt-search">${ic('search', 15)}<input id="nq" placeholder="Search notes" value="${esc(U.nq)}" autocomplete="off"></div><div class="nt-items" id="nt-items" data-sc="${esc(noteScope() || '')}">${noteListHtml()}</div></aside>`
     + `<section class="nt-ed${U.nFull && n ? ' full' : ''}${U.nDet && n ? ' det' : ''}" id="nt-ed"${n ? ` data-nid="${esc(n.id)}"` : ''}>${n ? noteEditorHtml(n) : `<div class="empty">${ic('file-text', 44)}<p>${S.notes.length ? 'Pick a note to read or edit it' : 'Write your first note'}</p><div class="empty-a"><button class="btn pri" data-act="noteadd">${ic('plus', 16)} New note</button><button class="btn" data-act="notetpl">${ic('copy', 16)} From a template</button></div></div>`}</section></div>`;
@@ -164,7 +165,9 @@ const NOTE_ACT = {
     const k = items[i].k;
     if (k === 'pin') NOTE_ACT.notepin();
     else if (k === 'icon') NOTE_ACT.noteicon();
+    else if (k === 'export' && typeof drNoteExport === 'function' && await drNoteExport(n)) { /* the note has drawings: they went out as pictures */ }
     else if (k === 'export') { try { if (await saveText(noteFile(n), noteMarkdown(n), 'text/markdown')) toast('Exported'); } catch (e) { toast('Export failed: ' + (e.message || e)); } }
+    else if (k === 'copy' && typeof drNoteCopy === 'function' && await drNoteCopy(n)) { /* the note has drawings: copied with them inside */ }
     else if (k === 'copy') { try { await navigator.clipboard.writeText(noteMarkdown(n)); toast('Copied'); } catch (e) { toast('Could not copy: ' + (e.message || e)); } }
     else if (k === 'dup') { const c = newNote({ title: (n.title || noteTitle(n)) + ' (copy)', body: n.body, tags: [...n.tags], ...(n.listId ? { listId: n.listId } : {}), ...(n.projectId ? { projectId: n.projectId } : {}) }); S.notes.push(c); U.noteSel = c.id; save(); renderMain(); }
     else if (k === 'del' && await askConfirm(`Delete “${noteTitle(n)}”? This cannot be undone.`)) {
@@ -173,8 +176,10 @@ const NOTE_ACT = {
   },
   async noteimport() {
     try {
-      const files = await pickFiles('.md,.markdown,.txt,.pdf,.doc,.docx,.odt,.rtf,.csv,.xlsx,.pptx,image/*,audio/*,video/*'); if (!files.length) return;
+      const files = await pickFiles('.md,.markdown,.txt,.svg,.zip,.pdf,.doc,.docx,.odt,.rtf,.csv,.xlsx,.pptx,image/*,audio/*,video/*'); if (!files.length) return;
       let last = null, n = 0;
+      const sv = files.filter(f => /\.(svg|zip)$/i.test(f.name) || (/\.(md|markdown)$/i.test(f.name) && files.some(x => /\.svg$/i.test(x.name)))); // drawings: SVG pictures, a .zip of Markdown and pictures, or Markdown picked together with its pictures (drawio.js)
+      if (sv.length) { const ents = await readImportFiles(sv), made = drImportFiles(ents); for (const m of made) { last = m; n++; } files.splice(0, files.length, ...files.filter(f => !sv.includes(f))); }
       for (const f of files) {
         if (/\.(md|markdown|txt)$/i.test(f.name) || /^text\/(plain|markdown)$/.test(f.type)) { // text becomes the note itself
           const txt = await f.text(), m = txt.match(/^\s*#\s+(.+?)\s*\n+([\s\S]*)$/), note = newNote(m ? { title: m[1].trim(), body: m[2] } : { title: f.name.replace(/\.[^.]+$/, ''), body: txt });

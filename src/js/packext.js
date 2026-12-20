@@ -101,7 +101,7 @@ function pkxPurge(packId) {
 
 /* ---------- the fields that are on show right now ---------- */
 function pkxActive(kind) {
-  const out = [];
+  const out = typeof cfActive === 'function' ? cfActive(kind) : []; // (the person's own custom fields come first: cfields.js)
   for (const r of S.packs || []) {
     if (!r.ext || r.state !== 'installed') continue;
     for (const x of r.ext) if (x.target === kind && pkCan(r.packId, kind, 'extend_fields').ok) out.push({ packId: r.packId, pack: r.name, x, slot: r.packId + ':' + x.key, s: { id: 'pkx', name: x.name, title: x.name, fields: x.fields, fgroups: x.fgroups || [] } });

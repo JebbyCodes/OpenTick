@@ -51,12 +51,14 @@ jobs:
             echo "::notice title=Winget skipped::Set the WINGET_IDENTIFIER variable and the WINGET_TOKEN secret to publish to winget."
           fi
 
-      # The regular expression picks out the installers to list: 64-bit, 32-bit and ARM64 setup programs.
+      # The regular expression picks out the installers to list: the MSI for every Windows CPU, OpenTick_<version>_x64_en-US.msi, _x86_en-US.msi
+      # and _arm64_en-US.msi. winget reads the CPU from the file name. Only those files are submitted: the .exe setup programs, the portable zips
+      # and the .msix packages are left out. (A CPU whose optional build did not produce an MSI is simply not listed that time.)
       - name: Submit the update
         if: steps.gate.outputs.ready == 'true'
         uses: vedantmgoyal9/winget-releaser@v2
         with:
           identifier: ${{ vars.WINGET_IDENTIFIER }}
           release-tag: ${{ inputs.tag }}
-          installers-regex: '_x(64|86)-setup\.exe$|_arm64-setup\.exe$'
+          installers-regex: '_(x64|x86|arm64)_en-US\.msi$'
           token: ${{ secrets.WINGET_TOKEN }}

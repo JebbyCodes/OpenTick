@@ -28,8 +28,8 @@ export const REQUIRED = [
   ['Docker compose file', R('^OpenTick_{v}_docker-compose\\.yml$')],
 ];
 export const OPTIONAL = [
-  ['Windows 32-bit installer', R('^OpenTick_{v}_x86-setup\\.exe$')], ['Windows 32-bit portable', R('^OpenTick_{v}_x86-portable\\.zip$')], ['Windows 32-bit MSIX', R('^OpenTick_{v}_x86\\.msix$')],
-  ['Windows ARM64 installer', R('^OpenTick_{v}_arm64-setup\\.exe$')], ['Windows ARM64 portable', R('^OpenTick_{v}_arm64-portable\\.zip$')], ['Windows ARM64 MSIX', R('^OpenTick_{v}_arm64\\.msix$')],
+  ['Windows 32-bit installer', R('^OpenTick_{v}_x86-setup\\.exe$')], ['Windows 32-bit MSI', R('^OpenTick_{v}_x86_en-US\\.msi$')], ['Windows 32-bit portable', R('^OpenTick_{v}_x86-portable\\.zip$')], ['Windows 32-bit MSIX', R('^OpenTick_{v}_x86\\.msix$')],
+  ['Windows ARM64 installer', R('^OpenTick_{v}_arm64-setup\\.exe$')], ['Windows ARM64 MSI', R('^OpenTick_{v}_arm64_en-US\\.msi$')], ['Windows ARM64 portable', R('^OpenTick_{v}_arm64-portable\\.zip$')], ['Windows ARM64 MSIX', R('^OpenTick_{v}_arm64\\.msix$')],
   ['Linux ARM64 AppImage', R('^OpenTick_{v}_aarch64\\.AppImage$')], ['Linux ARM64 .deb', R('^OpenTick_{v}_arm64\\.deb$')], ['Linux ARM64 .rpm', R('^OpenTick-{v}-\\d+\\.aarch64\\.rpm$')], ['Linux ARM64 Snap', R('^opentick_{v}_arm64\\.snap$')],
   ['Android x86_64 APK', R('^OpenTick_{v}_android-x86_64\\.apk$')], ['Android x86 APK', R('^OpenTick_{v}_android-x86\\.apk$')],
   ['iOS .ipa (needs Apple secrets)', R('^OpenTick_{v}_ios\\.ipa$')],

@@ -165,7 +165,7 @@ function tbTask(line, mode, st, ctx, W) {
   title = tbClean(title);
   if (!title) { W.skip(line.n, 'Needs a title.'); return null; }
   if (rm.list.length && !due) W.warn(line.n, 'A reminder needs a date, so it was ignored.');
-  return { k: 'task', n: line.n, title, due, start: mode === 'timeline' ? start : null, time, dur: dur || p.dur || 0, priority: p.priority, tags: p.tags, listPath: st.path, listId: p.listId, section: st.section, repeat: p.repeat, until: p.until, status, notes: '', rems: due ? rm.list : [], subs: [], contactIds: p.contactIds, kind: p.kind, subjectId: p.subjectId };
+  return { k: 'task', n: line.n, title, due, start: mode === 'timeline' ? start : null, time, dur: dur || p.dur || 0, priority: p.priority, tags: p.tags, listPath: st.path, listId: p.listId, section: st.section, repeat: p.repeat, until: p.until, status, notes: p.notes || '', cf: p.cf || null, rems: due ? rm.list : [], subs: [], contactIds: p.contactIds, kind: p.kind, subjectId: p.subjectId };
 }
 function tbParseTasks(text, mode, ctx, W) {
   const items = [], newLists = [], seen = new Set(), st = { date: null, path: null, section: null };
@@ -350,7 +350,7 @@ function tbCommit(P, ctx = {}) {
       const t = newTask({ title: it.title, notes: it.notes || '', listId, due: it.due || null, time: it.time || null, ...(it.dur ? { dur: it.dur } : {}), priority: it.priority || 0, tags: [...it.tags], subtasks: it.subs.map(x => ({ id: uid(), title: x.title, done: x.done })), repeat: it.repeat || null, ...(it.repeat && it.until ? { until: it.until } : {}), section: it.section || null, ...(it.start ? { start: it.start } : {}), ...(it.kind ? { kind: it.kind } : {}), ...(it.subjectId ? { subjectId: it.subjectId } : {}), ...(it.contactIds.length ? { contactIds: [...it.contactIds] } : {}) });
       if (it.status === 'done') { t.status = 'done'; t.doneAt = now; } else if (it.status === 'wontdo') t.status = 'wontdo';
       if (it.rems.length && t.due) remsSet(t, it.rems);
-      prefNewTask(t, null);
+      prefNewTask(t, null); if (it.cf) kwExtras(t, { cf: it.cf });
       t.order = bottom ? hi + 1000 * (i + 1) : lo - 1000 * (N - i); // the text's own order: the first line ends up on top (or, if new tasks go to the bottom, first of the new ones)
       if (it.section) tbSection(listId, it.section, made);
       S.tasks.push(t); made.tasks.push(t.id);
@@ -527,7 +527,7 @@ function tbShow() {
   openModal(`<h3>${ic('clipboard', 18)} Add from text</h3>
 <div class="seg atx-seg" role="tablist" aria-label="What to add">${TB_KINDS.map(([id, n, i]) => `<button type="button" role="tab" data-tbk="${id}" class="${id === k ? 'on' : ''}" aria-selected="${id === k}">${ic(i, 14)}<span>${n}</span></button>`).join('')}</div>
 <p class="hint atx-hint">${esc(hint)}</p>
-<textarea id="atx-ta" class="atx-ta" rows="7" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Text to add" placeholder="${esc(TB_EX[k].split('\n').slice(0, 3).join('\n'))}">${esc(st.text[k] || '')}</textarea>
+<textarea id="atx-ta" class="atx-ta${k === 'tasks' ? ' kw-ta' : ''}" rows="7" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Text to add" placeholder="${esc(TB_EX[k].split('\n').slice(0, 3).join('\n'))}">${esc(st.text[k] || '')}</textarea>
 ${destSel ? `<div class="atx-row">${destSel}</div>` : ''}
 <div class="atx-prev" id="atx-prev" aria-live="polite"></div>
 <details class="atx-help"><summary>Syntax for ${many}</summary><pre>${esc(TB_DOC[k])}</pre></details>

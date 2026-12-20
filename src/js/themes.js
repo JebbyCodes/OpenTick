@@ -85,7 +85,7 @@ function themeNormalise(text, fileName) {
   let meta = {};
   if (/^\s*\{/.test(t) && /"\s*:/.test(t)) { // JSON: { "name", "base", "vars": { "--bg": "#…" }, "css": "…" }
     let j; try { j = JSON.parse(t); } catch (e) { throw new Error('This looks like JSON but could not be read: ' + e.message); }
-    meta = { name: j.name, base: j.base, options: themeOptClean(j.options) };
+    meta = { name: j.name, base: j.base, options: themeOptClean(j.options), look: typeof plookClean === 'function' ? plookClean(j, null, j.name) : null };
     const vars = j.vars || j.variables || j.colors || {};
     t = `:root{${Object.entries(vars).map(([k, v]) => `${String(k).startsWith('--') ? k : '--' + k}:${v};`).join('')}}\n${j.css || ''}`;
   }
@@ -97,7 +97,7 @@ function themeNormalise(text, fileName) {
   if (!css.trim()) throw new Error('No CSS found in that file.');
   if (!/--[\w-]+\s*:/.test(css) && !css.includes('{')) throw new Error('No theme variables found. Add colours such as --bg, --text and --acc.');
   const name = String(meta.name || (fileName || '').replace(/\.[^.]+$/, '') || 'My theme').trim().slice(0, 40) || 'My theme';
-  return { name, base: meta.base, css: css.replace(/\/\*[\s\S]*?\*\//g, '').trim(), options };
+  return { name, base: meta.base, css: css.replace(/\/\*[\s\S]*?\*\//g, '').trim(), options, ...(meta.look ? { look: meta.look } : {}) };
 }
 // Theme options (0.10): a theme can offer controls, which Settings draws and which reach the CSS as variables --opt-<id> (and as the attribute data-opt-<id> on <html>).
 // In a .css file they are written as comments, one per line, so the file stays an ordinary stylesheet:
@@ -146,10 +146,11 @@ function themeBaseId(b, css) {
 }
 // add or replace a theme from file text; returns the stored record
 function themeImport(text, fileName, select = true, packId = '') { // select false: only add it (a pack's themes are added, and the person picks one)
-  const t = themeNormalise(text, fileName), id = 'custom:' + themeSlug(t.name), rec = { id, name: t.name, base: themeBaseId(t.base, t.css), css: t.css, added: Date.now(), ...(t.options.length ? { opts: t.options } : {}), ...(/^[a-z0-9-]{1,40}$/.test(packId) ? { pack: packId } : {}) };
+  const t = themeNormalise(text, fileName), id = 'custom:' + themeSlug(t.name), rec = { id, name: t.name, base: themeBaseId(t.base, t.css), css: t.css, added: Date.now(), ...(t.options.length ? { opts: t.options } : {}), ...(t.look ? { look: t.look } : {}), ...(/^[a-z0-9-]{1,40}$/.test(packId) ? { pack: packId } : {}) };
   const list = (S.settings.customThemes = customThemes()), i = list.findIndex(c => c.id === id);
   if (i >= 0) list[i] = rec; else list.push(rec);
   if (select) S.settings.theme = id; save(); applyTheme();
+  if (!packId && typeof histNote === 'function') histNote('import', `Theme “${t.name}” ${i >= 0 ? 'replaced' : 'imported'}${fileName ? ' from ' + String(fileName).slice(0, 60) : ''}`, 'theme'); // (a pack's themes are told by the pack's own line)
   return { rec, replaced: i >= 0 };
 }
 function themeRemove(id) {
@@ -167,7 +168,7 @@ function themeApplyCustom() {
   if (c) { root.dataset.theme = c.base || DEFAULT_THEME; root.dataset.custom = c.id; } else if (root.dataset) delete root.dataset.custom;
   let st = document.querySelector ? document.querySelector('#ot-custom') : null;
   if (c && !st && document.createElement && document.head) { st = document.createElement('style'); st.id = 'ot-custom'; document.head.appendChild(st); }
-  if (st) st.textContent = c ? themeScope(c.css, c.id) + themeOptCss(c) : '';
+  if (st) st.textContent = c ? themeScope(c.css, c.id) + themeOptCss(c) + (typeof plookCss === 'function' ? plookCss(c) : '') : '';
   if (root.attributes && root.removeAttribute) for (const a of [...root.attributes]) if (/^data-opt-/.test(a.name)) root.removeAttribute(a.name); // the options of the theme that was on
   if (c && root.setAttribute) for (const o of c.opts || []) { const v = themeOptValue(o, themeOptGet(c, o)); root.setAttribute('data-opt-' + o.id, o.type === 'toggle' ? (v ? 'on' : 'off') : String(v)); }
 }

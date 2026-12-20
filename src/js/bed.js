@@ -10,6 +10,7 @@ const BED_CMDS = [
   { id: 'table', label: 'Table', hint: 'Rows and columns', words: 'table grid columns' },
   { id: 'image', label: 'Image', hint: 'Attach a picture and show it here', words: 'image picture photo upload' },
   { id: 'file', label: 'File', hint: 'Attach a PDF, document…', words: 'file attach pdf document upload' },
+  { id: 'drawing', label: 'Drawing', hint: 'Sketch with a pen: shapes, colours, an eraser', words: 'drawing draw sketch pen pencil paint shapes diagram handwriting' },
   { id: 'embed', label: 'Embed', hint: 'A video, audio, PDF or music player from a link', words: 'embed video youtube vimeo spotify audio pdf player iframe' },
   { id: 'notebed', label: 'Embed a note', hint: 'Show another note right here', words: 'embed note include transclude show ![[' },
   { id: 'mention', label: 'Mention a person', hint: 'Link someone from Contacts', words: 'mention person people contact @', needs: () => S.contacts.length > 0 },
@@ -161,6 +162,7 @@ async function bedPickMenu(inst, n) {
   if (c.id === 'hr') { const f = blkInsertAfter(inst.doc, i, 'raw', '---'); inst.act = f.i; bedPaint(inst, { pos: 0 }); bedCommit(inst); return; }
   if (c.id === 'table') { const f = blkInsertAfter(inst.doc, i, 'table', '| Column | Column |\n|---|---|\n|  |  |'); inst.act = f.i; bedPaint(inst, { pos: 0 }); bedCommit(inst); return; }
   if (c.id === 'date') { const d = new Date(), ins = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; b.text = b.text.slice(0, start) + ins + b.text.slice(start); bedPaint(inst, { pos: start + ins.length }); bedCommit(inst); return; }
+  if (c.id === 'drawing') { bedPaint(inst, { pos: start }); bedCommit(inst); const at = Math.max(0, inst.doc.blocks.findIndex(x => x.id === b.id)); await bedDrawing(inst, at); return; }
   if (c.id === 'embed') { const f = blkInsertAfter(inst.doc, i, 'p', '![](https://)'); inst.act = f.i; bedPaint(inst, { pos: 4 }); bedCommit(inst); return; }
   if (c.id === 'notebed') { bedPaint(inst, { pos: start }); const cur = bedCur(inst); if (cur) { cur.text = cur.text.slice(0, start) + '![[' + cur.text.slice(start); bedPaint(inst, { pos: start + 3 }); bedOpenMenu(inst, 'wiki', start + 1); } return; }
   if (c.id === 'mention') { bedPaint(inst, { pos: start }); const cur = bedCur(inst); if (cur) { cur.text = cur.text.slice(0, start) + '@' + cur.text.slice(start); bedPaint(inst, { pos: start + 1 }); bedOpenMenu(inst, 'contact', start); } return; }
@@ -332,7 +334,7 @@ function bedMount(o) {
     if (act && act.dataset.bk === 'cb') { const bk = act.closest('.bk'), b = inst.doc.blocks[bedIdx(inst, bk.dataset.b)]; if (b) { const ta = bedTa(inst); if (ta && bedCur(inst) === b) b.text = ta.value; bedSnap(inst); liToggle(b); sfx('tick'); bedPaint(inst, inst.act >= 0 ? { pos: ta ? ta.selectionStart : Infinity } : null); bedCommit(inst); } return; }
     if (act && act.dataset.bk === 'end') { const last = inst.doc.blocks[inst.doc.blocks.length - 1]; if (last && last.kind === 'p' && last.text === '') bedActivate(inst, inst.doc.blocks.length - 1, 0); else { bedSnap(inst); inst.doc.blocks.push(bkMake('p')); bedActivate(inst, inst.doc.blocks.length - 1, 0); } return; }
     if (e.target.closest('textarea,input')) return;
-    const c = e.target.closest('.bk-c'); if (!c || e.target.closest('a,img,.mdchk,.fl,.wl')) return;
+    const c = e.target.closest('.bk-c'); if (!c || e.target.closest('a,img,.mdchk,.fl,.wl,.dw-emb')) return;
     const sel = window.getSelection && window.getSelection(); if (sel && !sel.isCollapsed && sel.toString().length > 0) return; // selecting text to copy it
     const bk = c.closest('.bk'), i = bedIdx(inst, bk.dataset.b); if (i < 0) return;
     if (i === inst.act) return;

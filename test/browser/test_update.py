@@ -23,7 +23,7 @@ with sync_playwright() as p:
         assert len(reqs) == 1, reqs
         st = pg.inner_text('#upd .updst'); assert 'Version 99.0.0 is available' in st, st
         assert pg.evaluate("S.settings.upd.auto") is False, 'checking by hand does not turn the automatic check on'
-        pg.screenshot(path=f'/tmp/claude-0/-home-claude/da1f3941-7fd6-5dd8-8906-6c2b051e6940/scratchpad/shots/update-{"phone" if mobile else "desk"}.png')
+        shot(pg, f'update-{"phone" if mobile else "desk"}.png')
         # the automatic check: one request straight away, an announcement, and it stays off after a reload only if it was turned off
         box.check(); pg.wait_for_timeout(1200)
         assert pg.evaluate("S.settings.upd.auto") is True and len(reqs) == 2, reqs

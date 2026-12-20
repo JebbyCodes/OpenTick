@@ -189,7 +189,7 @@ const toastOf = A => A.els['#toast'].textContent, tick = ms => { clock.t += ms; 
 /* ---------- 8. Settings → Quick buttons ---------- */
 {
   const A = fresh(); A.__run("globalThis.__st = null; openSettings = function (t) { globalThis.__st = t; }"); // (the settings window is drawn by the browser tests)
-  assert.ok(A.__get('SET_TABS').some(t => t[0] === 'buttons'));
+  assert.ok(A.__get('SET_TABS').some(t => t[0] === A.__get('SET_MOVED').buttons), 'the old "buttons" tab id still opens a page that exists (its settings moved to Tasks & input)');
   let h = A.qbSettingsHtml(); assert.match(h, /data-qbglobal checked/); assert.match(h, /data-qbon="add"/); assert.match(h, /Add a task · sticky · bottom right/); assert.match(h, /data-m="qbadd"/); assert.match(h, /Back to the default/);
   // add one through the form
   A.qbSettingsAct('qbadd', { dataset: {} }); assert.match(A.els['#modal'].innerHTML, /id="qbe-name"/); assert.match(A.els['#modal'].innerHTML, /Run a command/);
@@ -211,7 +211,7 @@ const toastOf = A => A.els['#toast'].textContent, tick = ms => { clock.t += ms; 
   // the switches
   A.__run('qbShow("add", false)'); assert.equal(A.S.settings.qb.list[0].on, false); assert.match(A.qbSettingsHtml(), /data-qbon="add" aria-label[^>]*>/); assert.ok(!/data-qbon="add" checked/.test(A.qbSettingsHtml()));
   // the settings window and its search know about the new tab
-  assert.match(A.__get('SET_ALIAS').buttons, /floating/);
+  assert.match(A.__get('SET_ALIAS')[A.__get('SET_MOVED').buttons], /floating/);
 }
 console.log('qbtn: ok');
 process.exit(0);

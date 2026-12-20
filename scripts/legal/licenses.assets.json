@@ -6,7 +6,7 @@
     "OpenTick itself is released into the public domain under the Unlicense, so you may copy, change and share it freely.",
     "The app is built with Tauri. Its web view is provided by your operating system (Microsoft Edge WebView2, WebKit, or Android System WebView) and is not bundled.",
     "No fonts are bundled: text uses your system's fonts. Sound effects are generated in the app and use no audio files.",
-    "Rust crates beyond the direct dependencies are listed only when Cargo.lock is committed and `cargo` is available when this list is generated."
+    "Rust crates beyond the direct dependencies are listed only when scripts/legal/rust-licenses.json is committed (made with `npm run licenses -- --refresh-rust`)."
   ],
   "components": [
     { "name": "Feather icons", "version": "", "license": "MIT", "ecosystem": "asset", "scope": "Bundled (interface icons)", "url": "https://feathericons.com", "copyright": "Copyright (c) 2013-2017 Cole Bemis", "source": "curated: icon set in src/js/views.js", "note": "Most interface icons use Feather's designs. A few are drawn for OpenTick." },

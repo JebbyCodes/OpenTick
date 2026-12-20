@@ -14,7 +14,8 @@ const V = JSON.parse(rd('package.json')).version;
 /* ---- the file names every stage agrees on ---- */
 const FULL = [
   `OpenTick_${V}_x64-setup.exe`, `OpenTick_${V}_x64_en-US.msi`, `OpenTick_${V}_x64-portable.zip`, `OpenTick_${V}_x64.msix`, `OpenTick_${V}.msixbundle`,
-  `OpenTick_${V}_x86-setup.exe`, `OpenTick_${V}_x86-portable.zip`, `OpenTick_${V}_x86.msix`, `OpenTick_${V}_arm64-setup.exe`, `OpenTick_${V}_arm64-portable.zip`, `OpenTick_${V}_arm64.msix`,
+  `OpenTick_${V}_x86-setup.exe`, `OpenTick_${V}_x86_en-US.msi`, `OpenTick_${V}_x86-portable.zip`, `OpenTick_${V}_x86.msix`,
+  `OpenTick_${V}_arm64-setup.exe`, `OpenTick_${V}_arm64_en-US.msi`, `OpenTick_${V}_arm64-portable.zip`, `OpenTick_${V}_arm64.msix`,
   `OpenTick_${V}_universal.dmg`, `OpenTick_${V}_amd64.AppImage`, `OpenTick_${V}_amd64.deb`, `OpenTick-${V}-1.x86_64.rpm`, `opentick_${V}_amd64.snap`,
   `OpenTick_${V}_aarch64.AppImage`, `OpenTick_${V}_arm64.deb`, `OpenTick-${V}-1.aarch64.rpm`, `opentick_${V}_arm64.snap`,
   `OpenTick_${V}_android-universal.apk`, `OpenTick_${V}_android-arm64-v8a.apk`, `OpenTick_${V}_android-armeabi-v7a.apk`, `OpenTick_${V}_android-x86_64.apk`, `OpenTick_${V}_android-x86.apk`,
@@ -55,6 +56,73 @@ assert.equal(stagedName('x/bundle/universalRelease/app-universal-release.aab', V
 assert.equal(stagedName('x/apk/universal/release/app-universal-release.apk', V, 'eink'), `OpenTick_${V}_android-eink-universal.apk`);
 assert.equal(stagedName('x/apk/universal/release/app-universal-release.apk', V, 'watch'), `OpenTick_${V}_android-watch-universal.apk`, 'the Wear OS APK has its own name');
 assert.equal(flavourOf('x/apk/mystery/app.apk'), null);
+
+/* ---- Winget: the installer filter must pick exactly the MSIs (64-bit, 32-bit, ARM64) that the release really contains ---- */
+{
+  const re = new RegExp((/installers-regex:\s*'([^']+)'/.exec(rd('.github/workflows/publish-winget.yml')) || [])[1] || '(missing)');
+  const hits = FULL.filter(n => re.test(n));
+  assert.deepEqual(hits, ['x64', 'x86', 'arm64'].map(a => `OpenTick_${V}_${a}_en-US.msi`), 'Winget is given the MSI for every Windows CPU and nothing else: ' + JSON.stringify(hits));
+}
+
+/* ---- a pushed tag is the whole release procedure: the changelog, the timeline and every versioned file follow from it ---- */
+import { parseSubject, classify, groupCommits, renderSection, applySection, cmpVersion } from '../scripts/release/changelog.mjs';
+import { highlights, render as renderTimeline, knownDates } from '../scripts/release/timeline.mjs';
+import { TAG } from '../scripts/release/sync-version.mjs';
+import { cpSync, rmSync } from 'node:fs';
+{
+  assert.deepEqual(parseSubject('feat(notes)!: draw on a note (#41)'), { type: 'feat', scope: 'notes', breaking: true, text: 'draw on a note', pr: 41 });
+  assert.equal(classify({ subject: 'fix: copy keeps blank lines' }), 'Fixed');
+  assert.equal(classify({ subject: 'Add a 12-hour clock' }), 'Added');
+  assert.equal(classify({ subject: 'Bump vite from 5.0.1 to 5.1.0', author: 'dependabot[bot]' }), 'Dependencies');
+  assert.equal(classify({ subject: 'perf: cache the browser tests' }), 'Performance');
+  assert.equal(classify({ subject: 'Tidy things', labels: ['bug'] }), 'Fixed', 'a pull request label steers a title that says nothing');
+  for (const noise of ['chore(release): v0.11.0', 'Merge branch main into x', 'Update screenshots', 'WIP', 'refactor [skip changelog]']) assert.equal(classify({ subject: noise }), null, noise + ' is not news');
+  const g = groupCommits([
+    { subject: 'feat(notes): draw on a note (#41)', body: '', author: 'a' }, { subject: 'Merge pull request #7 from a/b', body: 'Add 12-hour clock option', author: 'a' },
+    { subject: 'Bump vite from 5.0.1 to 5.1.0', body: '', author: 'dependabot[bot]' }, { subject: 'Bump vite from 4.9.0 to 5.0.1', body: '', author: 'dependabot[bot]' },
+    { subject: 'fix: copy keeps blank lines', body: 'BREAKING CHANGE: none really', author: 'a' }, { subject: 'chore(release): v9.9.9', body: '', author: 'bot' },
+  ], 'o/r');
+  const sec = renderSection('9.9.9', g);
+  assert.match(sec, /\*\*Added\*\*\n- \*\*Notes\*\* - Draw on a note \(\[#41\]\(https:\/\/github\.com\/o\/r\/pull\/41\)\)\n- Add 12-hour clock option \(\[#7\]/, 'sorted into the CHANGELOG style, with pull-request links');
+  assert.match(sec, /\*\*Dependencies\*\*\n- Updated \*\*vite\*\* from 4\.9\.0 to 5\.1\.0\.\n/, 'two bumps of one package become one line');
+  assert.ok(sec.includes('Breaking changes in this release') && !sec.includes('chore(release)') && !/TODO/.test(sec));
+  assert.ok(!/TODO/.test(renderSection('9.9.9', groupCommits([])) ) && /Maintenance release/.test(renderSection('9.9.9', groupCommits([]))), 'no commits is still a finished section');
+  const cl = '# Changelog\n\n## Unreleased\n\n**Added**\n- **Draw** - written by hand\n\n## 0.10.4\n\n**Fixed**\n- x\n';
+  const once = applySection(cl, '9.9.9', g);
+  assert.ok(once.includes('## 9.9.9\n\n**Added**\n- **Draw** - written by hand') && !once.includes('Draw on a note'), 'a section somebody wrote is kept exactly as it is');
+  assert.equal(applySection(once, '9.9.9', g), once, 'running it again changes nothing');
+  assert.ok(applySection('# Changelog\n\n## 0.10.4\n\n- x\n', '9.9.9', g).includes('## 9.9.9\n\n> **Breaking'), 'a missing section is written above the newest one');
+  assert.ok(applySection('# Changelog\n\n## 9.9.9\n\n- TODO: describe\n\n## 0.10.4\n\n- x\n', '9.9.9', g).includes('Draw on a note'), 'a TODO stub is replaced');
+  assert.deepEqual(['0.10.4', '0.11.0', '0.9.9', '1.0.0-beta.1', '1.0.0'].sort(cmpVersion), ['0.9.9', '0.10.4', '0.11.0', '1.0.0-beta.1', '1.0.0']);
+  assert.ok(TAG.test('v1.2.3') && TAG.test('v1.2.3-beta.1') && !TAG.test('1.2.3') && !TAG.test('v1.2') && !TAG.test('v1.2.3; rm -rf'), 'only real version tags are accepted');
+  // timeline
+  const tl = renderTimeline('# Changelog\n\n## Unreleased\n\n- **Next thing** - soon\n\n## 0.2.0\n\n**Added**\n- **A** - one\n- **B** - two\n\n## 0.1.0\n\n- first\n', '## 0.1.0 · 2026-01-02\n', { date: '2026-03-04', newest: '0.2.0' });
+  assert.ok(tl.indexOf('## Unreleased (next release)') < tl.indexOf('## 0.2.0 · 2026-03-04') && tl.includes('## 0.1.0 · 2026-01-02') && tl.includes('- A\n- B'), 'newest first; dates are kept once written; the release being made gets the date given');
+  assert.deepEqual(knownDates(tl), { '0.2.0': '2026-03-04', '0.1.0': '2026-01-02' });
+  assert.equal(spawnSync('node', ['scripts/release/timeline.mjs', '--check'], { cwd: root }).status, 0, 'docs/TIMELINE.md is up to date');
+  assert.equal(highlights('- **One** - a\n- two. more\n', 1).more, 1);
+  // the sync itself, on a scratch copy
+  const tmp = mkdtempSync(join(tmpdir(), 'ot-sync-'));
+  cpSync(root, tmp, { recursive: true, filter: src => !/^(node_modules|dist|\.git|test|site|src-tauri\/(icons|target|gen)|docs\/images|src\/js|src\/css|android-widgets)(\/|$)/.test(src.slice(root.length).replace(/^\/+/, '')) || src.endsWith('licenses.gen.js') });
+  mkdirSync(join(tmp, 'src/js'), { recursive: true }); writeFileSync(join(tmp, 'src/js/licenses.gen.js'), '');
+  const run = (...a) => spawnSync('node', ['scripts/release/sync-version.mjs', ...a], { cwd: tmp, encoding: 'utf8' });
+  const [maj, min, pat] = V.split('.').map(Number), next = `${maj}.${min}.${pat + 1}`;
+  let r = run('--tag', 'v' + next, '--check'); assert.notEqual(r.status, 0, 'files that do not match the tag are reported');
+  r = run('--tag', 'v' + next); assert.equal(r.status, 0, 'the sync works: ' + r.stdout + r.stderr);
+  const T = f => readFileSync(join(tmp, f), 'utf8');
+  assert.equal(JSON.parse(T('package.json')).version, next); assert.equal(JSON.parse(T('package-lock.json')).packages[''].version, next);
+  assert.equal(JSON.parse(T('src-tauri/tauri.conf.json')).version, next); assert.match(T('src-tauri/Cargo.toml'), new RegExp(`^version = "${next}"`, 'm'));
+  assert.match(T('snap/snapcraft.yaml'), new RegExp(`version: '${next}'`)); assert.match(T('packaging/msix/Package.appxmanifest'), new RegExp(`Version="${next}\\.0"`));
+  assert.ok(T('CHANGELOG.md').includes(`## ${next}\n`) && !/TODO/.test(T('CHANGELOG.md')), 'a changelog section appears with nobody writing it');
+  assert.ok(T('README.md').includes(`## What's new in ${next}`) && T('docs/TIMELINE.md').includes(`## ${next} · `), 'the README and the timeline follow');
+  assert.equal(spawnSync('node', ['scripts/release/bump-version.mjs', '--check'], { cwd: tmp }).status, 0, 'every file agrees afterwards');
+  assert.equal(spawnSync('node', ['scripts/release/release-notes.mjs', '--tag', 'v' + next, '--check'], { cwd: tmp }).status, 0, 'and the release notes are accepted');
+  const before = T('CHANGELOG.md') + T('docs/TIMELINE.md'); r = run('--tag', 'v' + next); assert.equal(r.status, 0); assert.equal(T('CHANGELOG.md') + T('docs/TIMELINE.md'), before, 'running it twice changes nothing');
+  assert.equal(run('--tag', 'v' + next, '--check').status, 0);
+  r = run('--tag', `v${maj}.${min}.${Math.max(0, pat - 1)}`); assert.notEqual(r.status, 0, 'a tag older than package.json is refused'); assert.match(r.stderr, /cannot go backwards/);
+  assert.notEqual(run('--tag', 'banana').status, 0, 'a tag that is not a version is refused');
+  rmSync(tmp, { recursive: true, force: true });
+}
 
 /* ---- the workflow files ---- */
 const WF = readdirSync(join(root, '.github/workflows'))
@@ -219,11 +287,17 @@ assert.ok(wbuild.includes("watch: 'true'") && wbuild.includes('OPENTICK_WATCH') 
 for (const f of ['deploy-pages.yml', 'build-web.yml']) assert.ok(wf(f).includes('--watch --out'), f + ' builds the watch edition');
 assert.ok(wf('build-docker.yml').includes('/watch/') && rd('Dockerfile').includes('--watch --out site/watch') && rd('docker/nginx.conf').includes('location /watch/'), 'the Docker image serves /watch/ and the release checks it');
 
+// pushing a tag is the whole procedure: the workflow syncs every file to it, commits, moves the tag, and every job builds that commit
 assert.ok(
-  rel.includes('version:check') &&
-  rel.includes('Tag does not match'),
-  'a tag that disagrees with package.json stops the release',
+  rel.includes('version:check') && rel.includes('scripts/release/sync-version.mjs --tag "$tag"') && rel.includes('git push --force origin "refs/tags/$tag"')
+  && rel.includes('Could not move the tag') && /sha: \$\{\{ steps\.v\.outputs\.sha \}\}/.test(rel) && rel.includes('contents: write'),
+  'a pushed tag brings every file to its version, commits that, and moves the tag onto the commit',
 );
+for (const job of ['tests', 'desktop', 'android', 'ios', 'watch', 'web', 'docker', 'snap'])
+  assert.ok(new RegExp(`\\n  ${job}:\\n[\\s\\S]*?\\n      ref: \\$\\{\\{ needs\\.prepare\\.outputs\\.sha \\}\\}`).test(rel), `${job} builds the sync commit, not the commit the tag used to point at`);
+assert.ok(rel.includes('target_commitish: ${{ needs.prepare.outputs.sha }}'), 'the release is made from the sync commit');
+for (const f of readdirSync(join(root, '.github/workflows')).filter(n => /^(build|ci)/.test(n)))
+  assert.ok(/ref: \$\{\{ inputs\.ref \}\}/.test(wf(f)) && /workflow_call:\n    inputs:[\s\S]*?\n      ref:/.test(wf(f)), f + ' can be told which commit to build');
 
 assert.ok(
   rel.includes("'candidate' || 'beta'") &&
@@ -263,13 +337,28 @@ assert.ok(
 // Read the tests themselves, so a new dependency that CI does not install is caught here and not as a red run.
 const ci = wf('ci.yml');
 const browserTests = readdirSync(join(root, 'test/browser')).filter(f => f.endsWith('.py')).map(f => rd('test/browser/' + f)).join('\n');
+// what CI installs for them is test/browser/requirements.txt (which is also the key of its pip cache) and the apt line
+const pyReq = rd('test/browser/requirements.txt').split('\n').filter(l => l.trim() && !l.trim().startsWith('#')).join('\n');
+assert.ok(/pip install[^\n]*-r test\/browser\/requirements\.txt/.test(ci), 'ci.yml installs test/browser/requirements.txt');
 const needs = [
-  [/^\s*(from|import) PIL\b/m, /pip install[^\n]*\bPillow\b/, 'Pillow (the tests import PIL)'],
-  [/['"]pdfinfo['"]|['"]pdftotext['"]/, /apt-get install[^\n]*poppler-utils/, 'poppler-utils (the tests run pdfinfo / pdftotext)'],
-  [/from playwright\b/, /pip install[^\n]*\bplaywright\b/, 'Playwright (the tests import it)'],
+  [/^\s*(from|import) PIL\b/m, /^Pillow$/m.test(pyReq), 'Pillow (the tests import PIL)'],
+  [/['"]pdfinfo['"]|['"]pdftotext['"]/, /apt-get install[^\n]*poppler-utils/.test(ci), 'poppler-utils (the tests run pdfinfo / pdftotext)'],
+  [/from playwright\b/, /^playwright$/m.test(pyReq), 'Playwright (the tests import it)'],
+  [/^\s*(from|import) cryptography\b/m, /^cryptography$/m.test(pyReq), 'cryptography (the tests import it)'],
 ];
 for (const [used, installed, what] of needs) {
-  if (used.test(browserTests)) assert.ok(installed.test(ci), 'ci.yml installs ' + what);
+  if (used.test(browserTests)) assert.ok(installed, 'ci installs ' + what);
+}
+// the three browser shards cover every test file exactly once
+{
+  const all = spawnSync('python3', ['test/browser/run.py', '--partition-only'], { cwd: root, encoding: 'utf8' });
+  if (all.error) console.log('python3 not found: shard check skipped');
+  else {
+    const want = all.stdout.split('\n').filter(Boolean).sort(), shards = (ci.match(/shard: \[([^\]]*)\]/) || [])[1].split(',').map(x => x.trim().replace(/['"]/g, ''));
+    const got = shards.flatMap(sh => spawnSync('python3', ['test/browser/run.py', '--partition-only', '--shard', sh], { cwd: root, encoding: 'utf8' }).stdout.split('\n').filter(Boolean)).sort();
+    assert.ok(want.length > 20 && shards.length >= 2, 'there are browser tests and shards');
+    assert.deepEqual(got, want, 'every browser test file runs in exactly one shard');
+  }
 }
 
 /* ---- the linter itself ---- */
@@ -314,7 +403,7 @@ assert.deepEqual(steps, [...steps].sort((a, b) => a - b), 'download and check, v
 assert.deepEqual(shotsCode.split('\n').filter(l => /git push/.test(l)).map(l => l.trim()), ['git push --force origin "$branch"'], 'it pushes one thing: the bot branch');
 assert.match(shotsCode, /branch=bot\/screenshots\n/, 'the bot branch');
 assert.ok(/gh pr create/.test(shotsCode) && /gh pr edit/.test(shotsCode) && /gh pr list --head/.test(shotsCode), 'one pull request, opened or updated');
-assert.deepEqual(shots.split('\n').filter(l => /\$\{\{\s*(inputs|github\.event)\./.test(l) && !/^\s*(#|if:|TAG:|FORCE:|description:)/.test(l)), [], 'inputs and event text reach the shell only through environment variables');
+assert.deepEqual(shots.split('\n').filter(l => /\$\{\{\s*(inputs|github\.event)\./.test(l) && !/^\s*(#|if:|TAG:|FORCE:|description:|ref:)/.test(l)), [], 'inputs and event text reach the shell only through environment variables');
 assert.ok(/uses: actions\/upload-artifact@/.test(shotsCode) && /name: screenshots\n/.test(shotsCode), 'the pictures are kept as an artifact so a failed run can be looked at');
 assert.ok(!/--from-zip/.test(shotsCode) && !/(^|\s)(node|npm) /m.test(shotsCode), 'it photographs the downloaded release, never a local zip and never a build of the source');
 // Release calls it for stable releases only, optional, with the tag, after the GitHub Release exists

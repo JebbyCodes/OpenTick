@@ -31,7 +31,8 @@ function lookNorm(l) {
     let id = String(x.id == null ? '' : x.id).toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 24) || 'snip' + (snip.length + 1); while (used[id]) id = id.slice(0, 21) + '-' + (snip.length + 1); used[id] = 1;
     snip.push({ id, name: String(x.name == null ? '' : x.name).replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40) || 'Snippet', css, on: x.on !== false });
   }
-  return { ui: pick(l.ui, 'default', 'custom'), uiName: nm(l.uiName), text: l.text === 'same' ? 'same' : pick(l.text, 'same', 'custom'), textName: nm(l.textName), code: pick(l.code, 'default', 'custom'), codeName: nm(l.codeName),
+  const tp = {}; for (const k of ['font', 'sounds', 'layout', 'glass', 'kw', 'draw']) if (l.tp && typeof l.tp === 'object' && l.tp[k] === false) tp[k] = false;
+  return { tp, ui: pick(l.ui, 'default', 'custom'), uiName: nm(l.uiName), text: l.text === 'same' ? 'same' : pick(l.text, 'same', 'custom'), textName: nm(l.textName), code: pick(l.code, 'default', 'custom'), codeName: nm(l.codeName),
     lh: Number.isFinite(lh) ? Math.min(150, Math.max(85, Math.round(lh / 5) * 5)) : 100, snip };
 }
 // the values chosen for each theme's options: { 'custom:ocean': { glow: 40, round: true } }

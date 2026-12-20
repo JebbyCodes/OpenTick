@@ -39,13 +39,13 @@ with sync_playwright() as p:
     assert pg.evaluate("getComputedStyle(document.documentElement).overscrollBehaviorX") == 'none'
     # ---- sections: five places in the sidebar, a switcher inside each
     pg.evaluate("U.page = 'tasks'; render()")
-    names = pg.evaluate("[...document.querySelectorAll('#side .pages .pg')].map(b => b.innerText.trim())")
+    names = pg.evaluate("[...document.querySelectorAll('#side .pages .pg')].map(b => [...b.childNodes].filter(n => !(n.classList && n.classList.contains('skh'))).map(n => n.textContent).join('').trim())")  # the key caps arrive a moment after every draw, so read the label only
     assert names == ['Projects', 'Tasks', 'Notes', 'Calendar', 'Habits', 'Contacts', 'Statistics'], names
     tabs = pg.evaluate("[...document.querySelectorAll('#main > .vtabs button')].map(b => b.innerText.trim())")
     assert tabs == ['List', 'Board', 'Matrix', 'Timeline'], tabs
     pg.click('#main > .vtabs button:has-text("Matrix")'); pg.wait_for_selector('.matrix')
     assert pg.evaluate("U.page") == 'matrix' and pg.evaluate("document.querySelectorAll('#main > .vtabs button.on').length") == 1
-    assert pg.evaluate("document.querySelector('#side .pages .pg.on').innerText.trim()") == 'Tasks', 'the section stays lit while you move between its views'
+    assert pg.evaluate("[...document.querySelector('#side .pages .pg.on').childNodes].filter(n => !(n.classList && n.classList.contains('skh'))).map(n => n.textContent).join('').trim()") == 'Tasks', 'the section stays lit while you move between its views'
     pg.click('#side .pages .pg:has-text("Calendar")'); pg.wait_for_timeout(200)
     pg.click('#main > .vtabs button:has-text("Time zones")'); pg.wait_for_selector('.tzgrid')
     pg.click('#side .pages .pg:has-text("Tasks")'); pg.wait_for_timeout(200)

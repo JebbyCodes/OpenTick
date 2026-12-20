@@ -6,8 +6,8 @@ name: Build / Desktop
 #  One job per row of the matrix below, all running at once:
 #
 #    Windows 64-bit   installer (.exe), MSI, portable .zip, Microsoft Store package (.msix)
-#    Windows 32-bit   installer, portable .zip, .msix                            (optional)
-#    Windows ARM64    installer, portable .zip, .msix                            (optional)
+#    Windows 32-bit   installer (.exe), MSI, portable .zip, .msix                (optional)
+#    Windows ARM64    installer (.exe), MSI, portable .zip, .msix                (optional)
 #    Linux 64-bit     AppImage, .deb, .rpm
 #    Linux ARM64      AppImage, .deb, .rpm                                       (optional)
 #    macOS universal  one .dmg that runs on Apple Silicon and Intel
@@ -30,6 +30,11 @@ on:
         description: Version being built (x.y.z); used in file names
         required: true
         type: string
+      ref:
+        description: The commit to build (the release workflow passes the commit that holds the synced version files; empty means the commit this run started from)
+        required: false
+        type: string
+        default: ''
   workflow_dispatch:
     inputs:
       version:
@@ -52,8 +57,8 @@ jobs:
       matrix:
         include:
           - { id: win-x64,     name: Windows 64-bit,   os: windows-latest,   arch: x64,       target: x86_64-pc-windows-msvc,    bundles: 'nsis,msi',         optional: false }
-          - { id: win-x86,     name: Windows 32-bit,   os: windows-latest,   arch: x86,       target: i686-pc-windows-msvc,      bundles: nsis,              optional: true }
-          - { id: win-arm64,   name: Windows ARM64,    os: windows-latest,   arch: arm64,     target: aarch64-pc-windows-msvc,   bundles: nsis,              optional: true }
+          - { id: win-x86,     name: Windows 32-bit,   os: windows-latest,   arch: x86,       target: i686-pc-windows-msvc,      bundles: nsis,              optional: true, msi_extra: true }
+          - { id: win-arm64,   name: Windows ARM64,    os: windows-latest,   arch: arm64,     target: aarch64-pc-windows-msvc,   bundles: nsis,              optional: true, msi_extra: true }
           - { id: linux-x64,   name: Linux 64-bit,     os: ubuntu-22.04,     arch: x64,       target: x86_64-unknown-linux-gnu,  bundles: 'deb,rpm,appimage', optional: false }
           - { id: linux-arm64, name: Linux ARM64,      os: ubuntu-22.04-arm, arch: arm64,     target: aarch64-unknown-linux-gnu, bundles: 'deb,rpm,appimage', optional: true }
           - { id: macos,       name: macOS universal,  os: macos-latest,     arch: universal, target: universal-apple-darwin,    bundles: dmg,               optional: false }
@@ -61,6 +66,8 @@ jobs:
       # ---- Set-up -----------------------------------------------------------------------------------------------------------------
       - name: Check out the repository
         uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Set up Node.js and install npm packages
         uses: ./.github/actions/setup-node
@@ -115,6 +122,15 @@ jobs:
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1'   # lets the AppImage tool run on a runner that has no FUSE
         run: npx tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+
+      # The 32-bit and ARM64 Windows builds make their MSI in a second step, so that if the MSI tool ever fails for one of these optional
+      # CPUs, the .exe installer, the portable zip and the .msix above are still kept (the 64-bit build, which is required, makes both in one go).
+      # Everything is already compiled by now, so this only runs the packaging again.
+      - name: Windows MSI installer for the optional CPUs (${{ matrix.arch }})
+        if: matrix.msi_extra == true
+        continue-on-error: true
+        shell: bash
+        run: npx tauri build --target ${{ matrix.target }} --bundles msi
 
       # ---- Windows extras: made from the .exe that was just built -----------------------------------------------------------------
       - name: Windows portable .zip and Microsoft Store package (.msix)

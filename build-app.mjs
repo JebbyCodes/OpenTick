@@ -8,9 +8,12 @@ import { readFileSync, writeFileSync, mkdirSync, copyFileSync, existsSync, statS
 import { join, dirname, extname, resolve, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root = dirname(fileURLToPath(import.meta.url)), src = join(root, 'src'), DIST = join(root, 'dist');
-export const JS_ORDER = ['vault', 'applog', 'core', 'sfx', 'md', 'files', 'csound', 'views', 'icons', 'home', 'notes', 'taskref', 'taglinks', 'templates', 'blocks', 'bed', 'banner', 'batch', 'batch2', 'textadd', 'print', 'zoom', 'bgfx', 'help', 'licenses.gen', 'privacy.gen', 'about', 'mxdrag', 'habitmap', 'sync', 'backup', 'cloudbk', 'update', 'import', 'gantt', 'school', 'contacts', 'holiday', 'remind', 'recur', 'forms', 'countdown', 'zones', 'kanban', 'bridge', 'ui', 'search', 'keys', 'shortcuts', 'pins', 'ctxmenu', 'tips', 'prefs', 'eink', 'marquee', 'themes', 'looks', 'formula', 'xfields', 'xfform', 'xfedit', 'xsections', 'secaccess', 'secnative', 'secref', 'packui', 'packs', 'packfields', 'packlib', 'packbundle', 'packstats', 'packperm', 'packapi', 'packrem', 'packstate', 'packext', 'icopack', 'packupd', 'packpermui', 'liblink', 'libaccount', 'stats', 'data', 'widget', 'watch', 'bg', 'undo', 'qbtn', 'vaultui', 'main'];
+import { generate as licenceSource } from './scripts/legal/licenses.mjs';
+export const JS_ORDER = ['vault', 'applog', 'core', 'sfx', 'md', 'files', 'csound', 'views', 'icons', 'home', 'notes', 'taskref', 'taglinks', 'templates', 'blocks', 'bed', 'banner', 'batch', 'batch2', 'textadd', 'print', 'zoom', 'bgfx', 'help', 'licenses.gen', 'privacy.gen', 'about', 'mxdrag', 'habitmap', 'sync', 'backup', 'cloudbk', 'update', 'import', 'gantt', 'school', 'contacts', 'holiday', 'remind', 'recur', 'forms', 'countdown', 'zones', 'kanban', 'bridge', 'ui', 'search', 'keys', 'shortcuts', 'pins', 'ctxmenu', 'tips', 'prefs', 'eink', 'marquee', 'themes', 'looks', 'formula', 'xfields', 'xfform', 'xfedit', 'xsections', 'secaccess', 'secnative', 'secmore', 'secref', 'packui', 'packs', 'packfields', 'packlib', 'packshot', 'packbundle', 'packstats', 'packperm', 'packapi', 'packrem', 'packstate', 'packext', 'icopack', 'packupd', 'packpermui', 'liblink', 'libaccount', 'stats', 'data', 'widget', 'watch', 'bg', 'exitsync', 'undo', 'qbtn', 'timefmt', 'secedit', 'clip', 'integrity', 'histx', 'kwords', 'cfields', 'subtree', 'draw', 'drawui', 'drawio', 'packsync', 'packdraw', 'packjs', 'packembed', 'packlook', 'glass', 'vaultui', 'main'];
 // extra style sheets (src/css/<name>.css), appended after src/styles.css in this order: one small file per feature
-export const CSS_EXTRA = ['packui', 'looks', 'undo', 'qbtn', 'secref'];
+// one source file's text. The licence data is generated from the lock files every time, so a stale committed copy can never reach the app.
+export const readJs = n => n === 'licenses.gen' ? licenceSource() : readFileSync(join(root, 'src', 'js', n + '.js'), 'utf8');
+export const CSS_EXTRA = ['packui', 'looks', 'exitsync', 'undo', 'qbtn', 'secref', 'timefmt', 'secedit', 'integrity', 'kwords', 'cfields', 'subtree', 'draw', 'glass', 'packjs', 'packlook', 'packembed', 'packshot'];
 const INLINE_MAX = 200 * 1024; // logos up to this size are embedded in index.html, so the single file still stands alone
 
 export const readVersion = () => JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
@@ -35,7 +38,9 @@ export function build(opt = {}) {
   const version = readVersion(), logo = resolveLogo(), built = new Date().toISOString().slice(0, 10);
   if (logo.placeholder) console.warn('! src/logo.png not found: using the src/icon.svg placeholder. Add your logo as src/logo.png and rebuild.');
   else if (logo.size && logo.size.w !== logo.size.h) console.warn(`! logo.png is ${logo.size.w}x${logo.size.h}; a square image looks best as an app icon.`);
-  const js = JS_ORDER.map(n => readFileSync(join(src, 'js', n + '.js'), 'utf8')).join('\n');
+  const js = JS_ORDER.map(readJs).join('\n');
+  // the script is inlined in index.html: a closing script tag anywhere in it would end it early and the whole app would be gone. Write them with a backslash in a string.
+  { const bad = /<\/script/i.exec(js); if (bad) { const line = js.slice(0, bad.index).split('\n').length; throw new Error(`The JavaScript has "${bad[0]}" (line ${line} of the joined script); inlined in index.html it would end the script early. Write it as "<\\/script".`); } }
   const css = [readFileSync(join(src, 'styles.css'), 'utf8'), ...CSS_EXTRA.map(n => readFileSync(join(src, 'css', n + '.css'), 'utf8'))].join('\n');
   const logoHref = logo.buf.length <= INLINE_MAX ? `data:${logo.mime};base64,${logo.buf.toString('base64')}` : logo.file;
   // OAuth client IDs for the cloud backups are public names, not secrets; they come from the environment of whoever builds (docs/CLOUD-BACKUPS.md). None is stored in the source.

@@ -6,7 +6,7 @@
    and inline png/jpg/gif/webp only), footnotes, > quotes, bullet / numbered / nested lists, - [ ] task lists (clickable),
    tables, horizontal rules, :emoji: shortcodes and [[wiki links]] to other notes. */
 const MD_URL = /^(?:https?:\/\/|mailto:|tel:)[^\s"'<>]*$/i;
-const MD_IMG = /^(?:ot-file:[\w-]+|https?:\/\/[^\s"'<>]*|data:image\/(?:png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]+)$/i;
+const MD_IMG = /^(?:ot-file:[\w-]+|ot-drawing:[\w-]+|https?:\/\/[^\s"'<>]*|data:image\/(?:png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]+)$/i;
 const MD_EMOJI = { smile: '😄', grin: '😁', joy: '😂', wink: '😉', heart: '❤️', thumbsup: '👍', '+1': '👍', '-1': '👎', tada: '🎉', fire: '🔥', star: '⭐', check: '✅', white_check_mark: '✅', x: '❌', warning: '⚠️', bulb: '💡', memo: '📝', book: '📖', calendar: '📅', clock: '🕒', rocket: '🚀', eyes: '👀', thinking: '🤔', pray: '🙏', clap: '👏', muscle: '💪', coffee: '☕', zap: '⚡', bug: '🐛', lock: '🔒', pushpin: '📌', question: '❓', sparkles: '✨' };
 let MD_NOTE = null, MD_DEPTH = 0; const MD_NSEEN = []; // MD_NOTE(title) -> { id, title, body, self } | null lets ![[Note]] show another note
 let MD_TAG = null; // MD_TAG.embed(ref) / MD_TAG.prop(ref, noLinks): ![[tag:anna]] lists and {{tag:anna.count}} values (taglinks.js)
@@ -54,6 +54,7 @@ function mdInline(src, noLinks) {
   // images: ![alt](https://… "title"); in a title or chip they collapse to their alt text
   t = t.replace(/!\[([^\]\n]*)\]\(\s*([^)\s]+)(?:\s+&quot;[^)]*?&quot;)?\s*\)/g, (m, alt, url) => {
     if (!MD_IMG.test(url.replace(/&amp;/g, '&'))) return m;
+    const od = url.match(/^ot-drawing:([\w-]+)$/); if (od) return noLinks || typeof drEmbedHtml !== 'function' ? hold(alt) : hold(drEmbedHtml(od[1], MD_UNESC(alt))); // a drawing made in OpenTick (draw.js)
     const of = url.match(/^ot-file:([\w-]+)$/); // an attached picture: filled in from this device's file store
     if (!noLinks) { const eh = of ? ((typeof fileKindById === 'function' ? fileKindById(of[1]) : '') && ['audio', 'video', 'pdf'].includes(fileKindById(of[1])) ? mdFileEmbed(of[1], MD_UNESC(alt)) : null) : mdEmbed(MD_UNESC(url), MD_UNESC(alt)); if (eh) return hold(eh); }
     if (of) return noLinks ? hold(alt) : hold(`<img class="fimg" data-file="${of[1]}" alt="${alt}" loading="lazy">`);
@@ -143,7 +144,7 @@ const MD_EMB_NOTE = /^\s*!\[\[([^\]\n|]+)(?:\|[^\]\n]*)?\]\]\s*$/, MD_EMB_LINE =
 function mdEmbedLine(s) { // the html for a line that is only an embed, or null
   let m;
   if ((m = s.match(MD_EMB_NOTE))) return mdNoteEmbed(m[1].trim());
-  if ((m = s.match(MD_EMB_LINE))) { const of = m[2].match(/^ot-file:([\w-]+)$/); if (of) { const k = typeof fileKindById === 'function' ? fileKindById(of[1]) : ''; return k === 'audio' || k === 'video' || k === 'pdf' ? mdFileEmbed(of[1], m[1]) : null; } return mdEmbed(m[2], m[1]); }
+  if ((m = s.match(MD_EMB_LINE))) { const od = m[2].match(/^ot-drawing:([\w-]+)$/); if (od && typeof drEmbedHtml === 'function') return `<div class="dw-blk">${drEmbedHtml(od[1], m[1])}</div>`; const of = m[2].match(/^ot-file:([\w-]+)$/); if (of) { const k = typeof fileKindById === 'function' ? fileKindById(of[1]) : ''; return k === 'audio' || k === 'video' || k === 'pdf' ? mdFileEmbed(of[1], m[1]) : null; } return mdEmbed(m[2], m[1]); }
   return null;
 }
 function mdBlockStart(L, i) {

@@ -2,9 +2,10 @@
    notes (packext.js) and/or quick buttons (qbtn.js) from one person to another. Bundles (packbundle.js) list packs to install with one code; updating a pack
    in place is packupd.js. Packs come from a file, from pasted text, or from the pack library (packlib.js: browse it, or type a code). All of them go through the
    same checks and the same install step, which live here.
-   A pack is DATA ONLY. It cannot contain code, scripts or remote files: a section is fields and entries (and a look chosen from a few options, packui.js),
+   A pack is DATA, and from format 6 the ONE place it can carry code is a panel with code (packjs.js): off until the person turns it on, for that exact code, on that
+   device, in a sandbox with no network (docs/PACKS.md, Panels). It cannot contain scripts anywhere else, or remote files: a section is fields and entries (and a look chosen from a few options, packui.js),
    a theme is colour variables plus optional CSS that is cleaned and scoped to that theme (themes.js), an icon set is drawings rebuilt from an allow-list of
-   SVG shapes. Everything in it is checked and cut down to size before anything is kept (packClean); nothing in a file is ever run or inserted as HTML.
+   SVG shapes. Everything in it is checked and cut down to size before anything is kept (packClean); nothing in a file is ever run (except such a panel) or inserted as HTML.
    Installing only adds, and never reads anything from the person's data; what a pack may DO (buttons, extra fields, tasks, reminders) it has to ask for
    (packperm.js) and nothing is allowed until the person says so. An update of a pack that is already installed changes its own parts in place, matched by
    their stable keys, and keeps what the person typed (packupd.js).
@@ -18,7 +19,7 @@
                     group and visibleWhen; a section can have groups and templates, and the type multiselect (packfields.js)
        themes: [{ name, base, vars { '--bg': '#…' }, css, options [{ id, type, … }] }],
        format 3 also: extends [{ target, key, name, fields }], buttons [{ id, name, icon, act, … }], icons [{ key, name, style, weight, replace, add }] } */
-const PACK_FORMAT = 5, PACK_MAX_BYTES = 2 * 1024 * 1024, PACK_LIMIT = { sections: 12, fields: 24, entries: 500, themes: 6 };
+const PACK_FORMAT = 6, PACK_MAX_BYTES = 2 * 1024 * 1024, PACK_LIMIT = { sections: 12, fields: 24, entries: 500, themes: 6 };
 const pkS = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim().slice(0, n);
 const PK_TYPES = ['text', 'note', 'number', 'date', 'check', 'select', 'rating', 'url', 'tags', 'multiselect', 'calculated', 'reference'];
 const pkColor = v => (/^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(String(v || '').trim()) ? String(v).trim() : '');
@@ -45,6 +46,14 @@ function pkValue(f, v) { // one entry value cut to its field's type; null = drop
   return pkS(v, f.type === 'note' ? 5000 : 500) || null;
 }
 // raw parsed JSON -> { pack, warnings } (a clean copy that holds only what the format knows) or an Error saying what is wrong
+/* Format 6 (0.11): each part of it is read by the module that owns it, registered here with pk6Register({ id, read(raw, pack, warn), need(pack), has(pack), install(pack, src) }):
+     read     takes what the file says (raw) and adds the cleaned parts to the pack (never trusts raw), adding a sentence to `warn` for anything it leaves out
+     need     true when the pack uses something only format 6 has (packFormatNeeded then answers 6)       has   true when the pack holds something of this module's own (so a pack with nothing else in it is not empty)
+     install  called by packInstall after the sections are made (optional)
+   The modules are packsync.js, packdraw.js, packjs.js, packembed.js and packlook.js; they load after this file. */
+const PK6 = [];
+function pk6Register(m) { const i = PK6.findIndex(x => x.id === m.id); if (i >= 0) PK6[i] = m; else PK6.push(m); return m; }
+function pk6Each(fn, label, warn) { for (const m of PK6) { try { fn(m); } catch (e) { if (warn) warn.push(`Part of this pack (${m.id}) could not be read and was left out.`); if (typeof logW === 'function') logW('packs', label + ' failed', { id: m.id, err: e }); } } }
 function packClean(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw) || raw.opentick !== 'pack') throw new Error('This is not an OpenTick pack. A pack file starts with "opentick": "pack".');
   const fmt = Number(raw.format); if (!Number.isInteger(fmt) || fmt < 1) throw new Error('This pack does not say which format it uses.');
@@ -108,12 +117,14 @@ function packClean(raw) {
     else if (css.length > 100000) { warn.push(`The extra CSS of the theme “${name}” is larger than 100 KB, so it was left out.`); }
     else if (/url\(\s*['"]?\s*(?!data:(?:image|font)\/|#|\))/i.test(rawCss)) warn.push(`The CSS of the theme “${name}” asked for something from the web (pictures and fonts must be embedded as data); those parts were removed.`);
     const options = themeOptClean(rt.options); if (arr(rt.options).length > options.length) warn.push(`Some options of the theme “${name}” were not valid (an id, a type of range / toggle / choice / color, and at least two choices), so they were left out.`);
-    pack.themes.push({ name, base: pkS(rt.base, 24).toLowerCase(), vars, ...(css && css.length <= 100000 ? { css } : {}), ...(options.length ? { options } : {}) });
+    const look = typeof plookClean === 'function' ? plookClean(rt, warn, name) : null; // font, sounds, layout, glass, keyword and drawing colours (packlook.js)
+    pack.themes.push({ name, base: pkS(rt.base, 24).toLowerCase(), vars, ...(css && css.length <= 100000 ? { css } : {}), ...(options.length ? { options } : {}), ...(look ? { look } : {}) });
   }
   if (typeof pkxCollect === 'function') pkxCollect(pack, warn);
   if (typeof qbPackRead === 'function') { const bt = qbPackRead(raw.buttons, pack, warn); if (bt.length) pack.buttons = bt; } // quick buttons (qbtn.js)
   if (typeof icoPackRead === 'function') { const ics = icoPackRead(raw.icons, pack, warn); if (ics.length) pack.icons = ics; } // icon sets (icopack.js)
-  if (!pack.sections.length && !pack.themes.length && !(pack.extends && pack.extends.length) && !(pack.buttons && pack.buttons.length) && !(pack.icons && pack.icons.length)) throw new Error('This pack has nothing in it that OpenTick can use: no sections, themes, icons, fields or buttons.');
+  pk6Each(m => { if (m.read) m.read(raw, pack, warn); }, 'reading a format 6 part', warn);
+  if (!PK6.some(m => m.has && m.has(pack)) && !pack.sections.length && !pack.themes.length && !(pack.extends && pack.extends.length) && !(pack.buttons && pack.buttons.length) && !(pack.icons && pack.icons.length)) throw new Error('This pack has nothing in it that OpenTick can use: no sections, themes, icons, fields or buttons.');
   return { pack, warnings: warn };
 }
 // a reference field's choice as a pack file says it: 'self' (this section), 'section:<key>' (another section of the pack), 'slot:<name>' (a section the person chooses: declared in the permissions) or a built-in section
@@ -136,12 +147,14 @@ function packParse(text) {
 // the 0.9.1 parts of a section: actions and the related panel, checked against the pack's own permission manifest
 function packSecExtras(rs, name, warn, perms, fields) {
   const o = {}; if (typeof packActionsClean !== 'function') return o;
-  const a = packActionsClean(rs.actions, { name }, warn, perms), r = packRelatedClean(rs.related, { name }, warn, perms), rem = packRemindersClean(rs.reminders, { name }, fields || [], warn, perms); if (a.length) o.actions = a; if (r.length) o.related = r; if (rem.length) o.reminders = rem; return o;
+  const a = packActionsClean(rs.actions, { name }, warn, perms), r = packRelatedClean(rs.related, { name }, warn, perms), rem = packRemindersClean(rs.reminders, { name }, fields || [], warn, perms); if (a.length) o.actions = a; if (r.length) o.related = r; if (rem.length) o.reminders = rem;
+  if (typeof pksyClean === 'function' && rs.sync != null) { const y = pksyClean(rs.sync, { name }, fields || [], warn, perms); if (y.length) o.sync = y; } // format 6: keep in step (packsync.js)
+  return o;
 }
 // the lowest format that can hold everything this pack uses: 1 for a pack that uses nothing new (it keeps working in 0.9.0), 2 otherwise
 // what a pack adds beyond sections and themes, in the words of the "added" message (each part has its own file: packext.js, qbtn.js)
 function packExtras(pack) { const e = []; if (typeof pkxInstall === 'function') e.push(...(pkxInstall(pack).extra || [])); if (typeof qbInstall === 'function') e.push(...(qbInstall(pack).extra || [])); if (typeof icoInstall === 'function') e.push(...(icoInstall(pack).extra || [])); return e.length ? { extra: e } : {}; }
-function packFormatNeeded(pack) { if (pkFormat5(pack)) return 5; if (pkFormat4(pack)) return 4; if ((pack.extends && pack.extends.length) || (pack.icons && pack.icons.length) || (pack.buttons && pack.buttons.length) || pack.sections.some(x => x.ui) || (pack.themes || []).some(t => t.css || t.options)) return 3; return pack.permissions || pack.sections.some(s => (s.actions && s.actions.length) || (s.related && s.related.length) || (s.reminders && s.reminders.length) || pkfSectionAdvanced(s)) ? 2 : 1; }
+function packFormatNeeded(pack) { if (PK6.some(m => m.need && m.need(pack))) return 6; if (pkFormat5(pack)) return 5; if (pkFormat4(pack)) return 4; if ((pack.extends && pack.extends.length) || (pack.icons && pack.icons.length) || (pack.buttons && pack.buttons.length) || pack.sections.some(x => x.ui) || (pack.themes || []).some(t => t.css || t.options)) return 3; return pack.permissions || pack.sections.some(s => (s.actions && s.actions.length) || (s.related && s.related.length) || (s.reminders && s.reminders.length) || pkfSectionAdvanced(s)) ? 2 : 1; }
 // format 5 (0.10.2): permissions and actions across every section. Writing to any built-in section (create, change, tick off, delete), the scope "all", the sections added
 // in 0.10.2 (classes, lessons, periods, timezones, templates, lists, slots, and contacts as a target), panels that show a whole section, and the fields kind and class of a task.
 // A pack that uses none of it keeps the format it had, so every pack published before still opens in the OpenTick it was made for.
@@ -164,10 +177,12 @@ function packInstall(pack, src = {}) {
   const themes = pkuThemes(pack), extra = packExtras(pack);
   (S.settings.packsDone = S.settings.packsDone && typeof S.settings.packsDone === 'object' ? S.settings.packsDone : {})[pack.id] = { v: pack.version, at: now }; // this device, so "Installed" also shows for theme packs
   pksRecordInstall(pack, made, src); // the synced record of this pack (packstate.js): other devices see it, with the person's later choices about it
+  pk6Each(m => { if (m.install) m.install(pack, src); }, 'installing a format 6 part');
   if (typeof icoSync === 'function') icoSync(true);
   save(); logI('packs', 'pack added', { pack: pkLogId(pack, src), version: pack.version, source: src.kind || 'file', sections: made.length, entries, themes });
   if (src.kind === 'library' && typeof pkstInstalled === 'function') pkstInstalled(pack.id, pack.version); // the opt-in install count
   if (typeof lacctChanged === 'function') lacctChanged();
+  histNote('import', `Pack “${pack.name}” added${pack.version ? ' (v' + pack.version + ')' : ''}: ` + [made.length && plural(made.length, 'section'), themes && plural(themes, 'theme'), entries && plural(entries, 'entry').replace('entrys', 'entries')].filter(Boolean).join(', ') + (src.kind === 'library' ? ' · from the library' : src.kind ? '' : ' · from a file'), 'pack');
   return { sections: made, updated: [], entries, themes, ...extra };
 }
 // one or more sections as a pack
@@ -188,7 +203,7 @@ function packFromSections(list, meta = {}, withEntries = true) {
       entries: ents[n].map(e => { const vals = {}; for (const [k, v] of Object.entries(e.vals)) { const f = s.fields.find(x => x.id === k); if (f && f.type === 'reference') { const l = saRefList(v).map(r => { const p = saRefParse(r), m = p && emap.get(p.id); return m && p.target === 'sec:' + list[skeys.indexOf(m.sk)].id ? (m.sk === skeys[n] ? '@' + m.k : '@' + m.sk + '/' + m.k) : ''; }).filter(Boolean); if (l.length) vals[k] = f.ref && f.ref.multi ? l : l[0]; } else vals[k] = v; }
         return { key: emap.get(e.id).k, title: e.title, vals, ...(e.notes ? { notes: e.notes } : {}), ...(e.done ? { done: true } : {}) }; }) })),
   };
-  out.sections.forEach((os, n) => { const src = list[n]; pkfSectionOut(src, os); if (src.actions && src.actions.length) os.actions = src.actions; if (src.related && src.related.length) os.related = src.related; if (src.reminders && src.reminders.length) os.reminders = src.reminders;
+  out.sections.forEach((os, n) => { const src = list[n]; pkfSectionOut(src, os); if (src.actions && src.actions.length) os.actions = src.actions; if (src.related && src.related.length) os.related = src.related; if (src.reminders && src.reminders.length) os.reminders = src.reminders; if (src.sync && src.sync.length && typeof pksyMapKeys === 'function') { const y = pksyMapKeys(src.sync, src.fields); if (y.length) os.sync = y; }
     for (const t of [...(os.related || []).map(r => r.target), ...(os.actions || []).map(a => a.target)]) if (/^slot:/.test(t || '')) { const sl = src.packId ? saSlotsOf(src.packId).find(x => x.id === t.slice(5)) : null; slot(t.slice(5), sl ? sl.name : t.slice(5)); } });
   const pm = pkaPermsFor(out.sections); if (pm || slots.length) out.permissions = { sections: pm ? pm.sections : [], ...(slots.length ? { slots } : {}) }; // an exported pack asks for exactly what its own actions and panels need, and declares the slots it uses
   out.format = packFormatNeeded(out); return out;
@@ -211,17 +226,18 @@ function packPreview(pack, warnings, again, entry, opts = {}) { // entry: the li
   const verLine = !isNew && plan.from && pack.version && plan.from !== pack.version ? `Version ${esc(plan.from)} → ${esc(pack.version)}` : pack.version ? 'Version ' + esc(pack.version) : '';
   const rows = pack.sections.map(s => `<div class="pk-i" style="--c:${esc(s.color || 'var(--acc)')}"><span>${iconAny(s.icon, 18, 'layers')}</span><b>${esc(s.name)}</b><small>${s.fields.length} field${s.fields.length === 1 ? '' : 's'}${s.entries.length ? ` · ${s.entries.length} entr${s.entries.length === 1 ? 'y' : 'ies'}` : ''}${s.ui ? ' · own look' : ''}</small></div>`).join('')
     + pack.themes.map(t => `<div class="pk-i" style="--c:${esc(t.vars['--acc'])}"><span><i class="pk-sw" style="background:${esc(t.vars['--bg'])}"><u style="background:${esc(t.vars['--acc'])}"></u></i></span><b>${esc(t.name)}</b><small>Theme${t.css ? ' · with styles' : ''}${t.options ? ' · ' + plural(t.options.length, 'setting') : ''}</small></div>`).join('')
-    + (typeof pkxRows === 'function' ? pkxRows(pack) : '') + (typeof qbRows === 'function' ? qbRows(pack) : '') + (typeof icoRows === 'function' ? icoRows(pack) : ''); // extra task fields, buttons and icon sets (packext.js, qbtn.js, icopack.js)
+    + (typeof pkxRows === 'function' ? pkxRows(pack) : '') + (typeof qbRows === 'function' ? qbRows(pack) : '') + (typeof icoRows === 'function' ? icoRows(pack) : '') + (typeof pkjRows === 'function' ? pkjRows(pack) : '') + (typeof pkdRows === 'function' ? pkdRows(pack) : ''); // extra task fields, buttons, icon sets, panels and drawing kits (packext.js, qbtn.js, icopack.js, packjs.js, packdraw.js)
   const note = isNew ? '' : mode === 'older' ? `<p class="pk-warn">${ic('alert', 13)} You have version ${esc(plan.from)}, and this is older (${esc(pack.version)}). Installing it replaces the pack’s definitions with the older ones. Your entries stay.</p>`
     : mode === 'same' ? '<p class="hint">You already have this version. Applying it again refreshes the pack’s own layout and fields; what you added stays.</p>'
     : `<div class="pk-chg"><b>What changes</b><ul>${plan.changes.map(x => `<li>${esc(x)}</li>`).join('')}</ul><p class="hint">Your entries, your own fields and every choice you made stay. This updates the pack you have; it does not add a second copy.</p></div>`;
   const other = plan.otherAuthor ? `<p class="pk-warn">${ic('alert', 13)} This pack has the same name as one you have, but a different author. Only continue if you trust it.</p>` : '';
   openModal(`<h3>${isNew ? '' : 'Update '}${esc(pack.name)}</h3>${opts.label ? `<p class="hint">${esc(opts.label)}</p>` : ''}<p class="hint">${[verLine, pack.author ? 'by ' + esc(pack.author) : '', pack.license ? esc(pack.license) : '', entry ? 'Code <code class="pkl-cc">' + esc(entry.code) + '</code>' : ''].filter(Boolean).join(' · ')}</p>${pack.description ? `<p>${esc(pack.description)}</p>` : ''}`
-    + `<div class="pk-list">${rows}</div>${note}${other}` + (warnings.length ? `<p class="hint">${ic('alert', 12)} ${warnings.map(esc).join('<br>')}</p>` : '')
+    + (typeof pkshotBlock === 'function' ? pkshotBlock(entry) : '') + `<div class="pk-list">${rows}</div>${note}${other}` + (warnings.length ? `<p class="hint">${ic('alert', 12)} ${warnings.map(esc).join('<br>')}</p>` : '')
     + (pack.permissions ? pkpInstallBlock(pack, opts.suggest) : '')
-    + `<p class="hint">${ic('shield', 13)} A pack is data only. It cannot run code, and it does not touch what you already have${pack.permissions ? ' beyond the permissions you allow above' : ''}.${pack.homepage ? ` <a href="${esc(pack.homepage)}" target="_blank" rel="noopener noreferrer">${esc(pack.homepage.replace(/^https?:\/\//, '').slice(0, 50))}</a>` : ''}</p>`
+    + `<p class="hint">${ic('shield', 13)} ${typeof pkjHasCode === 'function' && pkjHasCode(pack) ? 'A pack is data. The one exception is the code of a panel: it is off until you turn it on, and then it runs in a sandbox with no internet and no way into your data except what you allow above. It does not touch what you already have' : 'A pack is data only. It cannot run code, and it does not touch what you already have'}${pack.permissions ? ' beyond the permissions you allow above' : ''}.${pack.homepage ? ` <a href="${esc(pack.homepage)}" target="_blank" rel="noopener noreferrer">${esc(pack.homepage.replace(/^https?:\/\//, '').slice(0, 50))}</a>` : ''}</p>`
     + (typeof lacctLinksHtml === 'function' ? lacctLinksHtml(entry) : '')
     + `<div class="mact"><span class="sp"></span><button type="button" data-m="no">Cancel</button><button type="button" class="pri" data-m="ok">${isNew ? 'Add to OpenTick' : mode === 'older' ? 'Install the older version' : mode === 'same' ? 'Apply again' : 'Update'}</button></div>`, m => {
+    if (typeof pkshotWire === 'function') pkshotWire(m, entry);
     m.onclick = e => {
       const b = e.target.closest('[data-m]'); if (!b) { if (e.target.classList.contains('mback')) { closeModal(); if (again) again(); } return; }
       if (typeof lacctLinkClick === 'function' && lacctLinkClick(b, entry, { kind: 'pack', id: pack.id, version: pack.version, name: pack.name, format: pack.format, warnings }, () => packPreview(pack, warnings, again, entry, opts))) return;

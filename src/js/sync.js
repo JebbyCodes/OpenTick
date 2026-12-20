@@ -264,7 +264,7 @@ async function snapReseal(key) {
 }
 async function snapRestore(key) {
   const v = await snapUnpack(await idb('readonly', s => s.get(key)), true); if (!v) throw new Error('That backup is gone');
-  await snapSave(true); replaceAll(JSON.parse(v.data)); histNote('import', 'Restored the automatic backup from ' + key.slice(5, 15)); save();
+  await snapSave(true); replaceAll(JSON.parse(v.data)); histNote('import', 'Restored the automatic backup from ' + key.slice(5, 15), 'import'); save();
 }
 // the downloaded copy is a normal backup file: sealed (and openable with the passphrase anywhere) when Backups encryption is on
 async function snapDownload(key) {
@@ -285,6 +285,7 @@ function syncSchemaFor(snap) {
   if (packs.some(r => r && ((r.slots && Object.keys(r.slots).length) || (r.perms && (r.perms.slots || []).length)))) return 9;
   if (((snap && snap.pkperms) || []).some(r => r && r.caps && Object.keys(r.caps).some(k => k.startsWith('slot:')))) return 9;
   if (((snap && snap.centries) || []).some(e => e && (e.links || []).some(l => l && l.t !== 'tasks' && l.t !== 'notes'))) return 9;
+  if (((snap && snap.drawings) || []).length) return 9; // 0.11: a drawing is data an older app would drop when it next wrote the file
   return 8;
 }
 function buildPayload() {
@@ -499,7 +500,7 @@ async function undoMerge() {
   const raw = await premergeLoad();
   if (!raw) { toast('Nothing to undo'); return; }
   if (!await askConfirm('Put your data back the way it was before the last sync brought in changes? Newer changes made since then are lost on this device and the other devices are updated to match.', 'Undo')) return;
-  replaceAll(JSON.parse(raw)); histNote('import', 'Restored the data from before the last sync'); save(); U.sel = null; render(); toast('Restored'); syncNow();
+  replaceAll(JSON.parse(raw)); histNote('import', 'Restored the data from before the last sync', 'import'); save(); U.sel = null; render(); toast('Restored'); syncNow();
 }
 
 /* ---------- dialog ---------- */
