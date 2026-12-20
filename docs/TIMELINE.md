@@ -18,20 +18,20 @@ _Generated from [CHANGELOG.md](../CHANGELOG.md) by `scripts/release/timeline.mjs
 
 [Full notes](../CHANGELOG.md#0110) · [Release](https://github.com/JebbyCodes/OpenTick/releases/tag/v0.11.0)
 
-## 0.10.4 · date not recorded
+## 0.10.4 · 2026-12-11
 
 - Boot issues
 - Updated some dependencies to their latest version
 
 [Full notes](../CHANGELOG.md#0104) · [Release](https://github.com/JebbyCodes/OpenTick/releases/tag/v0.10.4)
 
-## 0.10.3 · date not recorded
+## 0.10.3 · 2026-12-09
 
 - Backend CI testing
 
 [Full notes](../CHANGELOG.md#0103) · [Release](https://github.com/JebbyCodes/OpenTick/releases/tag/v0.10.3)
 
-## 0.10.2 · date not recorded
+## 0.10.2 · 2026-12-09
 
 - Packs can read and write every section, by explicit permission (pack format 5)
 - A new, wider scope: "any of my records"
@@ -45,7 +45,7 @@ _Generated from [CHANGELOG.md](../CHANGELOG.md) by `scripts/release/timeline.mjs
 
 [Full notes](../CHANGELOG.md#0102) · [Release](https://github.com/JebbyCodes/OpenTick/releases/tag/v0.10.2)
 
-## 0.10.1 · date not recorded
+## 0.10.1 · 2026-12-08
 
 - Sections can point at anything (pack format 4)
 - Automatic backups
@@ -59,7 +59,7 @@ _Generated from [CHANGELOG.md](../CHANGELOG.md) by `scripts/release/timeline.mjs
 
 [Full notes](../CHANGELOG.md#0101) · [Release](https://github.com/JebbyCodes/OpenTick/releases/tag/v0.10.1)
 
-## 0.10.0 · date not recorded
+## 0.10.0 · 2026-12-02
 
 - Packs update in place
 - Update checks, off by default
@@ -73,7 +73,7 @@ _Generated from [CHANGELOG.md](../CHANGELOG.md) by `scripts/release/timeline.mjs
 
 [Full notes](../CHANGELOG.md#0100) · [Release](https://github.com/JebbyCodes/OpenTick/releases/tag/v0.10.0)
 
-## 0.9.1 · date not recorded
+## 0.9.1 · 2026-11-26
 
 - Custom keyboard shortcuts
 - Pack usage counts (optional, off by default)
@@ -87,7 +87,7 @@ _Generated from [CHANGELOG.md](../CHANGELOG.md) by `scripts/release/timeline.mjs
 
 [Full notes](../CHANGELOG.md#091) · [Release](https://github.com/JebbyCodes/OpenTick/releases/tag/v0.9.1)
 
-## 0.9.0 · date not recorded
+## 0.9.0 · 2026-11-20
 
 - Fixed: the number keys now open the pinned view you pressed. A pinned page counts as a section in the order shown,…
 - Fixed: holding a key no longer repeats its action. Holding 2 used to open Tasks over and over so the page flickered;…
@@ -101,7 +101,7 @@ _Generated from [CHANGELOG.md](../CHANGELOG.md) by `scripts/release/timeline.mjs
 
 [Full notes](../CHANGELOG.md#090) · [Release](https://github.com/JebbyCodes/OpenTick/releases/tag/v0.9.0)
 
-## 0.8.0 · date not recorded
+## 0.8.0 · 2026-11-11
 
 - Fixed: pressing Calendar lit the wrong button and opened Classes when you had a view pinned (for example Classes)
 - Fixed: the "Next" line on a project card did not scroll to its end. Long names that slide sideways (calendar chips,…
@@ -115,7 +115,7 @@ _Generated from [CHANGELOG.md](../CHANGELOG.md) by `scripts/release/timeline.mjs
 
 [Full notes](../CHANGELOG.md#080) · [Release](https://github.com/JebbyCodes/OpenTick/releases/tag/v0.8.0)
 
-## 0.7.0 · date not recorded
+## 0.7.0 · 2026-11-09
 
 - New: pin any page next to the sections. Right-click (or press and hold on a touch screen) a page title or a tab, for…
 - New: your own reminder sound. Settings → Sound & focus → Reminder sound: choose an MP3, WAV, OGG or M4A file (up to…
@@ -129,7 +129,7 @@ _Generated from [CHANGELOG.md](../CHANGELOG.md) by `scripts/release/timeline.mjs
 
 [Full notes](../CHANGELOG.md#070) · [Release](https://github.com/JebbyCodes/OpenTick/releases/tag/v0.7.0)
 
-## 0.6.2 · date not recorded
+## 0.6.2 · 2026-11-07
 
 - Changed: Calendar and Timetable are one Calendar now. One switcher holds Month, Week, 3 days, Day, Agenda and…
 - Changed: the Calendar's toolbar is the same everywhere and says what it does. Back, Today, forward, one Add button,…
@@ -143,7 +143,7 @@ _Generated from [CHANGELOG.md](../CHANGELOG.md) by `scripts/release/timeline.mjs
 
 [Full notes](../CHANGELOG.md#062) · [Release](https://github.com/JebbyCodes/OpenTick/releases/tag/v0.6.2)
 
-## 0.6.1 · date not recorded
+## 0.6.1 · 2026-11-05
 
 - Fixed: the time was missing on phones. One style rule hid the clock on every screen narrower than 820 px, so only…
 - Fixed: the Shift + L key hint on the "+" beside Lists was drawn inside a button too small for it and sliced off by…
@@ -156,7 +156,7 @@ _Generated from [CHANGELOG.md](../CHANGELOG.md) by `scripts/release/timeline.mjs
 
 [Full notes](../CHANGELOG.md#061) · [Release](https://github.com/JebbyCodes/OpenTick/releases/tag/v0.6.1)
 
-## 0.6.0 · date not recorded
+## 0.6.0 · 2026-11-04
 
 - Fixed: stepping the timetable widget to next week and beyond showed "Can't load widget" on Android
 - Less cramped: Settings → Appearance → Spacing (Roomy is the new default, Standard is the old look, Compact fits…
@@ -170,7 +170,7 @@ _Generated from [CHANGELOG.md](../CHANGELOG.md) by `scripts/release/timeline.mjs
 
 [Full notes](../CHANGELOG.md#060) · [Release](https://github.com/JebbyCodes/OpenTick/releases/tag/v0.6.0)
 
-## 0.5.3 · date not recorded
+## 0.5.3 · 2026-10-31
 
 - Docker is now part of every release
 - The Docker image is pushed to the registry only after the GitHub Release exists, so latest never moves for a release…
@@ -184,13 +184,13 @@ _Generated from [CHANGELOG.md](../CHANGELOG.md) by `scripts/release/timeline.mjs
 
 [Full notes](../CHANGELOG.md#053) · [Release](https://github.com/JebbyCodes/OpenTick/releases/tag/v0.5.3)
 
-## 0.5.2 · date not recorded
+## 0.5.2 · 2026-10-31
 
 - Internal maintenance
 
 [Full notes](../CHANGELOG.md#052) · [Release](https://github.com/JebbyCodes/OpenTick/releases/tag/v0.5.2)
 
-## 0.5.1 · date not recorded
+## 0.5.1 · 2026-10-29
 
 - Fixed: on phones the Day / 3 days / Week switch in the timetable was pushed off the screen
 - Tooltips on every button: hover with a mouse, press and hold on a touch screen (letting go does not press the…
@@ -204,7 +204,7 @@ _Generated from [CHANGELOG.md](../CHANGELOG.md) by `scripts/release/timeline.mjs
 
 [Full notes](../CHANGELOG.md#051) · [Release](https://github.com/JebbyCodes/OpenTick/releases/tag/v0.5.1)
 
-## 0.5.0 · date not recorded
+## 0.5.0 · 2026-10-29
 
 - Reminders any time before a task
 - Background service on every platform
