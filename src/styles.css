@@ -834,6 +834,7 @@ body.tdrag{touch-action:none;overflow:hidden}body.tdrag .tt-col.over,body.tdrag 
 a.fl{cursor:pointer;color:var(--acc);text-decoration:underline;text-underline-offset:2px}a.fl.miss{color:var(--red)}
 .ne-att{margin:0 14px 8px}.ne-att>summary{cursor:pointer;color:var(--muted);font-size:13px;display:flex;align-items:center;gap:6px;padding:4px 0;list-style:none}.ne-att>summary::-webkit-details-marker{display:none}
 .ne-att[open]>summary{margin-bottom:6px}
+.ne-att:not([open])>:not(summary){display:none!important}
 .fv-body{flex:1;min-height:0;display:flex;flex-direction:column;overflow:auto;background:var(--side)}
 .fv-pdf{flex:1;width:100%;min-height:0;border:0;background:#fff}
 .fv-note{margin:0;padding:6px 12px;border-top:1px solid var(--line)}
