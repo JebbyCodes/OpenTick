@@ -1345,21 +1345,26 @@ function appStart() {
   bgApply();
   uiInit();
   render();
-  mqStart();
-  checkReminders(); setTimeout(csoundLoad, 1200); // the reminder sound the person chose is decoded ahead of time
-  setInterval(checkReminders, 20000);
-  skHintsStart();
-  setInterval(clockPaint, 1000); setInterval(editedSweep, 20000); setTimeout(filesGC, 25000);
-  setTimeout(() => snapSave(), 8000); setInterval(() => snapSave(), 30 * 60000); // one automatic local backup a day
-  if (!WIDGET) setTimeout(integrityAuto, 60000); // the daily data check (quiet unless something needs a look)
-  // keep the timetable's "now" line moving (not while typing, in a dialog, or mid-drag)
-  setInterval(() => { if (!Vault.locked && U.page === 'timetable' && !U.drag && !$('#modal.on') && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) renderMain(); }, 60000);
-  if (S.settings.pomo.faceDown) { try { if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission !== 'function') fdEnable(); else if (typeof DeviceOrientationEvent !== 'undefined') { window.addEventListener('deviceorientation', fdHandler); FD.on = true; } } catch (e) { /* no sensor */ } }
-  startSync();
-  if (!WIDGET) setTimeout(() => { try { tzWatch(); } catch (e) { /* later */ } }, 600); // did the device change zone while OpenTick was closed?
-  if (!WIDGET) updStart(); // does nothing unless the person turned the update check on
-  if (!WIDGET && typeof backupStart === 'function') backupStart(); // does nothing unless the person chose where backups go (Settings → Backups)
-  if (!WIDGET) { setTimeout(widgetPull, 900); window.addEventListener('focus', widgetPull); widgetPush(); bgStart(); }
+  const startAfterFirstPaint = () => {
+    mqStart();
+    checkReminders(); setTimeout(csoundLoad, 1200); // the reminder sound the person chose is decoded ahead of time
+    setInterval(checkReminders, 20000);
+    skHintsStart();
+    setInterval(clockPaint, 1000); setInterval(editedSweep, 20000); setTimeout(filesGC, 25000);
+    setTimeout(() => snapSave(), 8000); setInterval(() => snapSave(), 30 * 60000); // one automatic local backup a day
+    if (!WIDGET) setTimeout(integrityAuto, 60000); // the daily data check (quiet unless something needs a look)
+    // keep the timetable's "now" line moving (not while typing, in a dialog, or mid-drag)
+    setInterval(() => { if (!Vault.locked && U.page === 'timetable' && !U.drag && !$('#modal.on') && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) renderMain(); }, 60000);
+    if (S.settings.pomo.faceDown) { try { if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission !== 'function') fdEnable(); else if (typeof DeviceOrientationEvent !== 'undefined') { window.addEventListener('deviceorientation', fdHandler); FD.on = true; } } catch (e) { /* no sensor */ } }
+    startSync();
+    if (!WIDGET) setTimeout(() => { try { tzWatch(); } catch (e) { /* later */ } }, 600); // did the device change zone while OpenTick was closed?
+    if (!WIDGET) updStart(); // does nothing unless the person turned the update check on
+    if (!WIDGET && typeof backupStart === 'function') backupStart(); // does nothing unless the person chose where backups go (Settings → Backups)
+    if (!WIDGET) { setTimeout(widgetPull, 900); window.addEventListener('focus', widgetPull); widgetPush(); bgStart(); }
+  };
+  // Give Android/WebView a chance to display the first screen before starting background work.
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => setTimeout(startAfterFirstPaint, 0));
+  else setTimeout(startAfterFirstPaint, 0);
 }
 // the data is open again (unlocked after a lock, or switched to another vault): show it, and bring the reminders and sync back
 function appResume() {
