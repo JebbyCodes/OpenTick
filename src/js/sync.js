@@ -274,7 +274,7 @@ async function snapDownload(key) {
 }
 
 /* ---------- engine ---------- */
-const Sync = { cfg: loadSyncCfg(), state: 'off', msg: '', busy: false, queued: false, timer: 0, get on() { return !!(this.cfg.provider && PROVIDERS[this.cfg.provider]); } };
+const Sync = { cfg: loadSyncCfg(), state: 'off', msg: '', busy: false, queued: false, done: null, resolveDone: null, timer: 0, get on() { return !!(this.cfg.provider && PROVIDERS[this.cfg.provider]); } };
 const ago = ts => { const m = Math.round((Date.now() - ts) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : new Date(ts).toLocaleDateString(); };
 
 // the schema a snapshot needs. 8 is what OpenTick 0.10.0 reads and writes; it would turn a reference field into plain text and drop slot bindings, then sync that damage to every device,
@@ -362,8 +362,13 @@ function scheduleSync(ms) { clearTimeout(Sync.timer); if (Sync.on && Sync.cfg.au
 async function syncNow(manual) {
   if (!Sync.on) return;
   if (Vault.locked) { if (manual) toast('Locked: unlock OpenTick to sync'); return; }
-  if (Sync.busy) { Sync.queued = true; return; }
+  if (Sync.busy) {
+    Sync.queued = true;
+    if (Sync.done) await Sync.done;
+    return;
+  }
   clearTimeout(Sync.timer);
+  Sync.done = new Promise(resolve => { Sync.resolveDone = resolve; });
   Sync.busy = true; setSync('busy');
   const c = Sync.cfg, P = PROVIDERS[c.provider], pc = c[c.provider], t0 = Date.now();
   let changed = false;
@@ -402,6 +407,10 @@ async function syncNow(manual) {
     if (!offline && !(e && (e.sync || e.vault) && /rejected the login|refusing|Locked|not unlocked|passphrase this device/.test(e.message))) scheduleSync(60000);
   } finally {
     Sync.busy = false;
+    const resolveDone = Sync.resolveDone;
+    Sync.done = null;
+    Sync.resolveDone = null;
+    if (resolveDone) resolveDone();
     if (Sync.queued) { Sync.queued = false; scheduleSync(500); }
   }
 }

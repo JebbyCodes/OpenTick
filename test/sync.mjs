@@ -69,6 +69,8 @@ try {
   // first device creates folder + file; second device joins and ends up with the SAME welcome tasks (no duplicates)
   const A = device(srv), B = device(srv);
   await sync(A);
+  await Promise.all([A.syncNow(true), A.syncNow(true)]);
+  assert.equal(A.Sync.state, 'ok', A.Sync.msg);
   assert.ok(srv.files.has(FILE)); assert.equal(srv.count('MKCOL'), 1);
   const payload = remote(srv); assert.equal(payload.app, 'opentick'); assert.ok(!('settings' in payload) && !('fired' in payload), 'device-local state is not uploaded');
   assert.ok(!JSON.stringify(payload).includes('secret'), 'credentials never reach the server');
