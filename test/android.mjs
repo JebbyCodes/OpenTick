@@ -15,6 +15,11 @@ for (const m of xml.matchAll(/strokeWidth="([\d.]+)"/g)) assert.ok(+m[1] >= 2, '
 assert.doesNotMatch(xml, /<text|android:text/i);
 const main = rd('src/js/main.js'); assert.match(main, /icon = 'ic_stat_opentick'/, 'the app asks for this drawable by name');
 assert.match(main, /Android\/i\.test\(navigator\.userAgent/, 'only on Android: other platforms do not get an Android resource name');
+const appStart = main.slice(main.indexOf('function appStart()'), main.indexOf('// the data is open again'));
+assert.match(appStart, /render\(\);\s*const startAfterFirstPaint = \(\) => \{/, 'the initial screen is rendered before optional startup work');
+assert.match(appStart, /requestAnimationFrame\(\(\) => setTimeout\(startAfterFirstPaint, 0\)\)/, 'background startup waits until after the first frame');
+assert.match(appStart, /else setTimeout\(startAfterFirstPaint, 0\)/, 'startup still runs where requestAnimationFrame is unavailable');
+assert.ok(appStart.indexOf('startSync()') > appStart.indexOf('const startAfterFirstPaint'), 'sync starts in the deferred startup work');
 assert.match(rd('scripts/android/android-widgets.mjs'), /readdirSync\(join\(src, 'res'\)\)/, 'every res/<dir>/<file> is copied into the generated project');
 assert.match(rd('.github/actions/setup-android/action.yml'), /node scripts\/android\/android-widgets\.mjs/, 'CI runs the copy step');
 // the capabilities the attachment code needs
