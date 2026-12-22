@@ -285,7 +285,7 @@ function openHelp(id) {
 const closeModalIfOpen = () => { if (typeof $ === 'function' && $('#modal.on') && typeof closeModal === 'function') closeModal(); };
 function helpGo(id) {
   const el = document.getElementById(id); if (!el) return;
-  el.scrollIntoView({ behavior: bgReduced() ? 'auto' : 'smooth', block: 'start' }); if (el.querySelector('h2')) el.querySelector('h2').focus({ preventScroll: true });
+  el.scrollIntoView({ behavior: 'auto', block: 'start' }); if (el.querySelector('h2')) el.querySelector('h2').focus({ preventScroll: true });
 }
 const HELP_ACT = {
   hgo(el) { helpGo(el.dataset.t); },
