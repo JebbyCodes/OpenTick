@@ -31,14 +31,19 @@ Vulnerabilities in unrelated third-party applications, services or infrastructur
 
 Security vulnerabilities must be reported privately rather than disclosed through public GitHub Issues, Discussions or Pull Requests.
 
+Reports can be submitted through either of the following channels:
+
+- **GitHub:** GitHub's Private Vulnerability Reporting feature, accessible through the repository's **Security** tab using **Report a vulnerability**, where the feature is enabled.
+- **Email:** dev.opentick@outlook.com
+
 Depending on the severity and potential impact of the vulnerability, different levels of priority may be assigned.
 
 | Severity | Examples | Contact |
 |---|---|---|
-| **Critical** | Breaking or bypassing encryption; unauthorised remote code execution; complete authentication bypass; compromise of application signing credentials or update distribution. | dev.opentick@outlook.com |
-| **High** | Unauthorised access to sensitive user data; privilege escalation; bypassing application permission restrictions; unauthorised modification or deletion of user data; serious file system access vulnerabilities. | dev.opentick@outlook.com |
-| **Medium** | Security-control bypasses; exploitable injection vulnerabilities; unauthorised access to restricted application functionality; crafted input or imported content causing exploitable denial of service. | dev.opentick@outlook.com |
-| **Low** | Limited information disclosure; minor security weaknesses with restricted impact; vulnerabilities requiring unusual conditions or substantial user interaction. | dev.opentick@outlook.com |
+| **Critical** | Breaking or bypassing encryption; unauthorised remote code execution; complete authentication bypass; compromise of application signing credentials or update distribution. | GitHub Private Vulnerability Reporting or dev.opentick@outlook.com |
+| **High** | Unauthorised access to sensitive user data; privilege escalation; bypassing application permission restrictions; unauthorised modification or deletion of user data; serious file system access vulnerabilities. | GitHub Private Vulnerability Reporting or dev.opentick@outlook.com |
+| **Medium** | Security-control bypasses; exploitable injection vulnerabilities; unauthorised access to restricted application functionality; crafted input or imported content causing exploitable denial of service. | GitHub Private Vulnerability Reporting or dev.opentick@outlook.com |
+| **Low** | Limited information disclosure; minor security weaknesses with restricted impact; vulnerabilities requiring unusual conditions or substantial user interaction. | GitHub Private Vulnerability Reporting or dev.opentick@outlook.com |
 
 Severity classifications are indicative. The actual severity of a vulnerability will depend on its exploitability, potential impact, affected users and the conditions required to exploit it.
 
