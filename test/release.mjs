@@ -140,6 +140,7 @@ const EXPECTED_WORKFLOWS = [
   'build-watch.yml',
   'build-web.yml',
   'ci.yml',
+  'codeql.yml',
   'deploy-pages.yml',
   'prepare-release.yml',
   'publish-chocolatey.yml',
@@ -156,7 +157,7 @@ const EXPECTED_WORKFLOWS = [
 assert.deepEqual(
   WF,
   EXPECTED_WORKFLOWS,
-  'workflow files are named build-* / publish-* / deploy-* / prepare-release / ci / release',
+  'workflow files are named build-* / publish-* / deploy-* / prepare-release / ci / codeql / release',
 );
 
 for (const f of WF) {
