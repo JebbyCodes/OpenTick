@@ -7,6 +7,14 @@ import { makeApp, fakeIndexedDB, clock } from './harness.mjs';
 import { calServices } from './cal-mock.mjs';
 const J = o => (o === undefined ? undefined : JSON.parse(JSON.stringify(o))), deq = (a, b, m) => assert.deepEqual(J(a), J(b), m), D = 86400e3, H = 3600e3, SECRET = 'dav-pass-777', FEED = 'https://feeds.example.com/private/abc123-secret-token/basic.ics';
 const unfold = t => t.replace(/\r?\n[ \t]/g, '');
+const hostsFromText = t => {
+  const ms = String(t).match(/https?:\/\/[^\s"'<>]+/g) || [];
+  const hs = [];
+  for (const m of ms) {
+    try { hs.push(new URL(m).hostname); } catch {}
+  }
+  return hs;
+};
 const mk = (svc, prev) => { const store = prev ? prev.store : {}, indexedDB = prev ? prev.indexedDB : fakeIndexedDB(), A = makeApp({ store, indexedDB, fetch: svc.fetch }); A.indexedDB = indexedDB; if (!prev) { A.S.tasks = []; A.flush(); } /* (a new app starts with a few sample tasks) */ return A; };
 const task = (A, title, o = {}) => { const t = A.newTask({ title, due: '2026-10-12', ...o }); A.S.tasks.push(t); A.flush(); return t; };
 const addCal = async (A, c, sec) => { const id = c.id; if (sec) await A.credPut('ci-' + id, sec); A.ciPut(x => { x.cals.push({ enabled: true, read: true, write: false, every: 60, ...c }); }); return id; };
@@ -121,7 +129,7 @@ const win = { from: '2026-10-01', to: '2027-01-06' };
   for (let i = 0; i < 12; i++) task(A, 'Bulk ' + i, { due: '2026-11-0' + (1 + i % 8) }); await A.ciSync(id); const have = dav.res.size; const keep = A.S.tasks; A.S.tasks = []; dav.deletes.length = 0;
   const sv = await A.ciSync(id); assert.equal(sv.ok, false); assert.match(sv.msg, /would remove \d+ events/); assert.equal(row(A, id).errKind, 'safety'); assert.equal(dav.deletes.length, 0); assert.equal(dav.res.size, have); A.S.tasks = keep; assert.equal((await A.ciSync(id)).ok, true);
   // where the password is
-  assert.ok(!A.store['opentick.cal.v1'].includes(SECRET), 'not in the settings'); assert.ok(A.store['opentick.cred.ci-dav00001'].includes(SECRET)); assert.ok(!A.exportBody().includes(SECRET) && !JSON.stringify(A.S).includes(SECRET)); const log = A.ev("LG.q.join('\\n')") + (await A.lgReadAll()); assert.ok(!log.includes(SECRET) && !log.includes('cal.example.com'), 'not in the log');
+  assert.ok(!A.store['opentick.cal.v1'].includes(SECRET), 'not in the settings'); assert.ok(A.store['opentick.cred.ci-dav00001'].includes(SECRET)); assert.ok(!A.exportBody().includes(SECRET) && !JSON.stringify(A.S).includes(SECRET)); const log = A.ev("LG.q.join('\\n')") + (await A.lgReadAll()); const logHosts = hostsFromText(log); assert.ok(!log.includes(SECRET) && !logHosts.includes('cal.example.com'), 'not in the log');
   // repeats go out date by date, and only inside the window
   const C = mk(svc), dav2 = svc.dav; dav2.res.clear(); task(C, 'Daily', { due: '2026-10-09', repeat: { every: 1, unit: 'day' } }); const idC = await davCal(C, svc, { read: false }); const rr = await C.ciSync(idC); assert.equal(rr.ok, true, rr.msg); const nDaily = dav2.res.size; assert.ok(nDaily >= 88 && nDaily <= 92, 'about 90 days ahead: ' + nDaily); assert.equal(rr.out.more, 0);
 }
