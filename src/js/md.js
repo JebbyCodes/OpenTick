@@ -62,7 +62,7 @@ function mdInline(src, noLinks) {
   });
   // [[Note title]] and [[Note title|shown text]]: links between notes
   t = t.replace(/\[\[([^\]\n|]+)(?:\|([^\]\n]*))?\]\]/g, (m, name, shown) => {
-    const label = (shown || name).trim(), n = !noLinks && MD_WIKI ? MD_WIKI(name.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'")) : null;
+    const label = (shown || name).trim(), n = !noLinks && MD_WIKI ? MD_WIKI(name.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')) : null;
     return hold(n ? `<a class="wl" data-note="${esc(n.id)}">${label}</a>` : `<span class="wl miss">${label}</span>`);
   });
   // {{task:ID.due}}: one property of a task, filled in live (taskref.js)
@@ -71,7 +71,7 @@ function mdInline(src, noLinks) {
   if (MD_TAG) t = t.replace(/\{\{tag:([^}\n]{1,100})\}\}/g, (m, ref) => hold(MD_TAG.prop(MD_UNESC(ref.trim()), noLinks)));
   // @[Name]: a mention of a contact (a link to their profile; plain text where links are not wanted, or when nobody has that name)
   t = t.replace(/(^|[^\w@])@\[([^\]\n]{1,120})\](?!\()/g, (m, pre, name) => {
-    const raw = name.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'"), c = !noLinks && MD_CONTACT ? MD_CONTACT(raw) : null;
+    const raw = name.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&'), c = !noLinks && MD_CONTACT ? MD_CONTACT(raw) : null;
     return pre + hold(c ? `<a class="ctm" data-ct="${esc(c.id)}" role="button" tabindex="0">@${name}</a>` : `<span class="ctm${noLinks ? '' : ' miss'}">@${name}</span>`);
   });
   // footnote references: [^id] (the text comes from a "[^id]: …" line)
