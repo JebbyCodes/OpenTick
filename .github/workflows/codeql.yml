@@ -17,7 +17,9 @@ permissions:
 
 concurrency:
   group: codeql-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Let scans finish instead of cancelling the newest run if commits arrive
+  # close together on the same branch.
+  cancel-in-progress: false
 
 jobs:
   analyze:
