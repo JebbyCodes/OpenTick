@@ -11,7 +11,7 @@ function prefApplied(path) {
   if (path === 'history.on') histToggled();
   if (path === 'bridge.on' && typeof bridgeNative === 'function') bridgeNative(); // register (or remove) the opentick:// scheme with the system
   if (path.startsWith('ui.')) { uiApply(); if (path === 'ui.density' || path === 'ui.autoDetail') { S.settings.ui.compact = S.settings.ui.density === 'compact'; renderDetail(); } }
-  else if (path.startsWith('a11y.')) { a11yApply(); if (path === 'a11y.tactile' && S.settings.a11y.tactile && typeof tactile === 'function') { if (!tactile('done')) toast('This device cannot vibrate from a web page, so there is nothing to feel here.'); } }
+  else if (path.startsWith('a11y.')) { a11yApply(); if ((path === 'a11y.tactile' && S.settings.a11y.tactile || path === 'a11y.tacLevel') && typeof tactile === 'function') { if (!tactile('done', true)) toast('This device cannot vibrate from a web page, so there is nothing to feel here. (The iPhone/iPad and Android apps can.)'); } }
   else if (path.startsWith('notes.')) { if (typeof undoApply === 'function') undoApply(); }
   else if (path === 'dateFmt') render();
   else if (path === 'iconSet') { if (typeof icoChanged === 'function') icoChanged(); }
@@ -50,7 +50,8 @@ const A11Y_GROUPS = [
   ]],
   ['Moving and tapping', [
     ['tap', 'check', 'Larger tap targets', 'Buttons, rows and fields are at least 44 px tall.'],
-    ['tactile', 'check', 'Tactile feedback', 'A small vibration when you press a button and a firmer one when something is done, deleted or goes wrong. Works on Android phones and tablets; iPhones, iPads and most computers cannot vibrate a web page.'],
+    ['tactile', 'check', 'Tactile feedback', 'A small vibration when you press a button and a firmer one when something is done, deleted or goes wrong. In the Android and iPhone/iPad apps it uses the phone’s own haptics; in a browser it works on Android phones and tablets only (iPhones, iPads and computers cannot vibrate a web page).'],
+    ['tacLevel', 'select', 'Tactile strength', 'Raise it if you cannot feel the feedback; some phones need a longer or firmer pulse than others. You feel the new strength as soon as you pick it.', [['light', 'Light'], ['medium', 'Medium'], ['strong', 'Strong']]],
     ['focus', 'check', 'Strong focus outline', 'A thick, bright outline around whatever the keyboard is on.'],
     ['tips', 'check', 'Button tooltips', 'Hover a button, or press and hold it on a touch screen, to see what it does.'],
   ]],

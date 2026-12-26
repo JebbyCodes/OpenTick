@@ -24,7 +24,7 @@ const srchRank = (title, words) => { const t = String(title || '').toLowerCase()
 function srchTask(t) {
   closeModal(); document.body.classList.remove('drawer');
   const list = S.lists.some(l => l.id === t.listId) ? (t.listId === 'inbox' ? 'inbox' : 'list:' + t.listId) : 'all';
-  setNav(t.status === 'done' ? 'done' : t.status === 'wontdo' ? 'wontdo' : list); U.sel = t.id; renderSide(); renderMain(); renderDetail();
+  setNav(t.status === 'done' ? 'done' : t.status === 'wontdo' ? (t.expired ? 'expired' : 'wontdo') : list); U.sel = t.id; renderSide(); renderMain(); renderDetail();
 }
 const srchGo = (page, fn) => () => { closeModal(); document.body.classList.remove('drawer'); U.page = page; U.sel = null; if (fn) fn(); render(); };
 
@@ -82,7 +82,7 @@ function srchGroups(q, scope) {
   const pageRows = [
     ...sectionsShown().map(([k, n, i]) => ({ label: n, i, run: () => { closeModal(); document.body.classList.remove('drawer'); U.page = sectionTarget(k); U.sel = null; render(); }, sub: 'View' })),
     ...CAL_MODES.map(([v, n, i]) => ({ label: 'Calendar: ' + n, i, run: () => { closeModal(); document.body.classList.remove('drawer'); calGo(v); }, sub: 'Calendar view' })),
-    ...SMART.concat([['done', 'Completed', 'check-circle'], ['wontdo', "Won't Do", 'slash'], ['trash', 'Trash', 'trash']]).map(([k, n, i]) => ({ label: n, i, run: () => { closeModal(); document.body.classList.remove('drawer'); setNav(k); }, sub: 'Tasks' })),
+    ...SMART.concat([['done', 'Completed', 'check-circle'], ['wontdo', "Won't Do", 'slash'], ['expired', 'Expired', 'hourglass'], ['trash', 'Trash', 'trash']]).map(([k, n, i]) => ({ label: n, i, run: () => { closeModal(); document.body.classList.remove('drawer'); setNav(k); }, sub: 'Tasks' })),
     ...[['kanban', 'Board'], ['matrix', 'Matrix'], ['gantt', 'Timeline'], ['focus', 'Focus timer'], ['history', 'History']].map(([k, n]) => ({ label: n, i: (PAGES.find(p => p[0] === k) || [0, 0, 'eye'])[2], run: srchGo(k), sub: 'View' })),
   ].filter(r => srchHas(r.label.toLowerCase(), words));
   add('pages', 'app', 'Pages & views', 'eye', pageRows.map(r => ({ label: r.label, html: srchHl(r.label, words), icon: r.i, hint: '', sub: r.sub, run: r.run })), pageRows.length);

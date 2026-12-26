@@ -9,7 +9,17 @@
 /* ---------- painting ---------- */
 const DW_PATHS = typeof WeakMap === 'function' ? new WeakMap() : null, DW_IMGS = new Map();
 function drPath2D(s) { let p = DW_PATHS && DW_PATHS.get(s); if (!p) { p = new Path2D(drStrokeD(s)); if (DW_PATHS) DW_PATHS.set(s, p); } return p; }
-function drPaintStroke(g, s) {
+// the halo painted UNDER a stroke that is hard to see on the page as shown (o.halo = its colour; display only: files, the clipboard and sync never have it)
+function drPaintHalo(g, s, hc) {
+  g.save(); g.globalAlpha = 1; g.lineJoin = 'round'; g.lineCap = 'round'; g.strokeStyle = hc; g.fillStyle = hc;
+  if (s.k === 'text') { const C = drC(); g.font = `${s.s}px Helvetica, Arial, sans-serif`; g.textBaseline = 'alphabetic'; g.lineWidth = 3; String(s.t).split('\n').forEach((l, i) => g.strokeText(l, s.p[0], s.p[1] + s.s * C.ASC + i * s.s * C.LH)); }
+  else if (drFree(s) && s.q) { g.lineWidth = 3; g.stroke(drPath2D(s)); g.fill(drPath2D(s)); }
+  else if (drFree(s) && s.p.length === 2) { g.beginPath(); g.arc(s.p[0], s.p[1], Math.max(0.2, s.w / 2) + 1.5, 0, 7); g.fill(); }
+  else { g.lineWidth = s.w + 3; g.stroke(drPath2D(s)); }
+  g.restore();
+}
+function drPaintStroke(g, s, o) {
+  if (o && o.halo) drPaintHalo(g, s, o.halo);
   const C = drC(); g.save(); g.globalAlpha = s.o;
   if (s.k === 'text') { g.fillStyle = s.c; g.font = `${s.s}px Helvetica, Arial, sans-serif`; g.textBaseline = 'alphabetic'; String(s.t).split('\n').forEach((l, i) => g.fillText(l, s.p[0], s.p[1] + s.s * C.ASC + i * s.s * C.LH)); g.restore(); return; }
   if (s.k === 'hi') g.globalCompositeOperation = 'multiply';
@@ -28,11 +38,12 @@ function drImage(d, done) {
 }
 // the paper, its lines and the picture under the strokes. o.transparent: no paper · o.editor: a chequer-free grey page edge and a shadow
 function drPaintPage(g, d, o) {
-  o = o || {}; const w = d.w, h = d.h;
-  if (o.editor) { g.save(); g.shadowColor = 'rgba(0,0,0,.28)'; g.shadowBlur = 14; g.shadowOffsetY = 3; g.fillStyle = d.paper || '#f2f2f5'; g.fillRect(0, 0, w, h); g.restore(); if (!d.paper) { g.save(); g.fillStyle = 'rgba(120,120,130,.08)'; const q = 24; for (let y = 0; y < h; y += q) for (let x = (y / q) % 2 ? q : 0; x < w; x += q * 2) g.fillRect(x, y, Math.min(q, w - x), Math.min(q, h - y)); g.restore(); } }
-  else if (!o.transparent && d.paper) { g.fillStyle = d.paper; g.fillRect(0, 0, w, h); }
-  if (!o.transparent) { const bg = drBgD(d); if (bg) { g.save(); g.strokeStyle = drBgColor(d); g.globalAlpha = d.bg === 'dots' ? 0.3 : 0.12; g.lineWidth = d.bg === 'dots' ? 2.4 : 1; g.lineCap = 'round'; g.stroke(new Path2D(bg)); g.restore(); } }
+  o = o || {}; const w = d.w, h = d.h, dk = o.view === 'dark', paper = o.view ? drShownPaper(d.paper, o.view) : d.paper, back = paper || drBackdrop('', o.view, ''); // o.view: how the page LOOKS (light / dark); the drawing itself is not changed
+  if (o.editor) { g.save(); g.shadowColor = dk ? 'rgba(0,0,0,.6)' : 'rgba(0,0,0,.28)'; g.shadowBlur = 14; g.shadowOffsetY = 3; g.fillStyle = paper || back; g.fillRect(0, 0, w, h); g.restore(); if (!paper) { g.save(); g.fillStyle = dk ? 'rgba(255,255,255,.06)' : 'rgba(120,120,130,.08)'; const q = 24; for (let y = 0; y < h; y += q) for (let x = (y / q) % 2 ? q : 0; x < w; x += q * 2) g.fillRect(x, y, Math.min(q, w - x), Math.min(q, h - y)); g.restore(); } }
+  else if (!o.transparent && paper) { g.fillStyle = paper; g.fillRect(0, 0, w, h); }
+  if (!o.transparent) { const bg = drBgD(d); if (bg) { g.save(); g.strokeStyle = drBgColor(d, back); g.globalAlpha = d.bg === 'dots' ? 0.3 : 0.12; g.lineWidth = d.bg === 'dots' ? 2.4 : 1; g.lineCap = 'round'; g.stroke(new Path2D(bg)); g.restore(); } }
   if (d.img) { const im = drImage(d, o.onImg); if (im) { const k = Math.min(w / im.naturalWidth, h / im.naturalHeight), iw = im.naturalWidth * k, ih = im.naturalHeight * k; g.drawImage(im, (w - iw) / 2, (h - ih) / 2, iw, ih); } }
+  if (o.editor && o.px) { g.save(); g.strokeStyle = drChrome(back, o.desk).edge; g.lineWidth = 1.5 * o.px; g.strokeRect(-0.75 * o.px, -0.75 * o.px, w + 1.5 * o.px, h + 1.5 * o.px); g.restore(); } // the edge of the page reads at 3:1 against the desk and the paper (o.px: one screen pixel in page units)
 }
 
 /* ---------- pictures and files ---------- */
@@ -147,6 +158,8 @@ function dwRefresh(id) {
   if (!id) return; for (const el of $$(`.dw-emb[data-dw="${id}"]`)) { const t = document.createElement('template'); t.innerHTML = drEmbedHtml(id, ''); if (t.content.firstChild) el.replaceWith(t.content.firstChild); }
   const th = $$(`.dw-thumb[data-dw="${id}"]`); for (const el of th) el.innerHTML = drSvgInline(drById(id), { cls: 'dw-t' });
 }
+// every picture of a drawing on the page, redrawn (the page look changed: Settings, the theme, the editor's page menu)
+function dwRefreshAll() { try { const ids = new Set(); for (const el of $$('.dw-emb[data-dw],.dw-thumb[data-dw]')) ids.add(el.dataset.dw); for (const id of ids) dwRefresh(id); } catch (e) { /* the page is not up yet */ } }
 // the drawings no note shows and no pack made (kept: nothing is thrown away on its own)
 function drUnused() {
   const used = new Set(); for (const n of S.notes) for (const id of drRefs(n.body)) used.add(id);
@@ -177,11 +190,15 @@ SET_REG.push(() => setPanel({
   tab: 'notes', id: 'draw', order: 40, title: 'Drawing',
   html: () => {
     const c = drCfg(), un = drUnused(), kb = Math.round(drBytes() / 1024);
-    return `<p class="hint">Draw in a note with <b>/</b> then “Drawing”, or start a note that is a drawing from the Notes page. Everything here is for the pen and the pointer; it is kept on every device you sync.</p>
+    return `<p class="hint">Draw in a note with <b>/</b> then “Drawing”, or start a note that is a drawing from the Notes page. Everything here is for the pen and the pointer; it is kept on every device you sync (except the page look, below).</p>
     <label class="row"><span>Pen pressure <small class="hint">How much a smart pen's pressure changes the line (0 turns it off)</small></span><input type="range" min="0" max="100" step="5" data-drc="pressure" value="${c.pressure}"><b>${c.pressure}%</b></label>
     <label class="row"><span>Smoothing <small class="hint">Steadies a shaky hand</small></span><input type="range" min="0" max="100" step="5" data-drc="smooth" value="${c.smooth}"><b>${c.smooth}%</b></label>
     <label class="row"><span>Eraser <small class="hint">The eraser end of a pen, and the Eraser tool</small></span><select data-drc="eraser"><option value="stroke"${c.eraser === 'stroke' ? ' selected' : ''}>Remove the whole line</option><option value="pixel"${c.eraser === 'pixel' ? ' selected' : ''}>Rub out only what it touches</option></select></label>
     <label class="row"><span>Pen button <small class="hint">The button on the side of the pen</small></span><select data-drc="barrel">${DR_BARREL.map(([v, n]) => `<option value="${v}"${c.barrel === v ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
+    <h4>Light and dark pages <small class="hint">on this device only</small></h4>
+    <p class="hint">Only how a page is <i>shown</i> changes: a drawing keeps its paper and every stroke keeps its colour, in files, in sync and on your other devices.</p>
+    <label class="row"><span>Page look <small class="hint">Dark shows a light paper dark. Follow the app does what the theme does.</small></span><select data-drc="view" aria-label="Page look">${DW_LOOKS.map(([v, n]) => `<option value="${v}"${c.view === v ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
+    <label class="chkl"><input type="checkbox" data-drc="adapt"${c.adapt ? ' checked' : ''}> Keep every stroke visible: a thin outline under ink that is hard to see on the page as shown (near-black on dark, near-white on light)</label>
     <label class="chkl"><input type="checkbox" data-drc="palm"${c.palm ? ' checked' : ''}> Ignore a resting hand while the pen is near</label>
     <label class="chkl"><input type="checkbox" data-drc="stylus"${c.stylus ? ' checked' : ''}> Draw with the pen or mouse only (a finger moves the page)</label>
     <label class="chkl"><input type="checkbox" data-drc="straighten"${c.straighten ? ' checked' : ''}> Hold still at the end of a line to make it straight</label>
@@ -190,7 +207,7 @@ SET_REG.push(() => setPanel({
     ${un.length ? `<div class="mrow"><button class="btn sm" data-drc-act="unused">Review the ${un.length} unused…</button></div>` : ''}`;
   },
   onChange(e) {
-    const t = e.target, k = t.dataset && t.dataset.drc; if (!k) return false; const v = t.type === 'checkbox' ? t.checked : t.type === 'range' ? +t.value : t.value; drCfgSet({ [k]: v }); setPanelRefresh('draw'); return true;
+    const t = e.target, k = t.dataset && t.dataset.drc; if (!k) return false; const v = t.type === 'checkbox' ? t.checked : t.type === 'range' ? +t.value : t.value; drCfgSet({ [k]: v }); setPanelRefresh('draw'); if (k === 'view' || k === 'adapt') { if (typeof dwRefreshAll === 'function') dwRefreshAll(); } return true;
   },
   onClick(e) {
     if (!e.target.closest('[data-drc-act=unused]')) return false;

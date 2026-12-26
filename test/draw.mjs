@@ -67,8 +67,36 @@ assert.ok(run('drUnused().length') >= 2, 'drawings no note shows are found (and 
 /* 6. settings and sync */
 assert.equal(run('drCfgNorm({ pressure: 500, smooth: -4, eraser: "x", barrel: "x", color: "red", recent: ["#123456", "#123456", "bad"] }).pressure'), 100); const cfg = run('drCfgNorm({ smooth: -4, eraser: "x", barrel: "x", color: "red", recent: ["#123456", "#123456", "bad"] })');
 assert.equal(cfg.smooth, 0); assert.equal(cfg.eraser, 'stroke'); assert.equal(cfg.barrel, 'eraser'); assert.equal(cfg.color, ''); assert.deepEqual(cfg.recent, ['#123456']);
-assert.equal(run('PREF_SYNC.draw'), null); assert.ok(run('COLL.includes("drawings")'));
+assert.deepEqual(run('PREF_SYNC.draw'), { not: ['view', 'adapt'] }, 'the page look is a choice of each screen: the pen settings sync, the look does not'); assert.ok(run('COLL.includes("drawings")'));
 // settings and drawings survive a load (migrate) and a bad record cannot break it
 A.__run(`S.drawings.push({ id: 'dw-bad', strokes: 'nope', w: 'x' }); S.settings.draw = { pressure: 9999 }; migrate(S);`);
 assert.equal(run('S.settings.draw.pressure'), 100); assert.equal(run('drById("dw-bad").strokes.length'), 0); assert.equal(run('drById("dw-bad").w'), 1200);
+
+/* light and dark: a page LOOKS different, the drawing is never changed (draw.js: drShownPaper, drHardToSee, drChrome) */
+assert.equal(run('drContrast("#000000", "#ffffff")'), 21); assert.equal(run('drContrast("#777777", "#777777")'), 1);
+assert.equal(run('drParseColor("rgb(28, 28, 30)")'), '#1c1c1e'); assert.equal(run('drParseColor("color(srgb 1 1 1)")'), '#ffffff'); assert.equal(run('drParseColor("rgba(0, 0, 0, 0)")'), '', 'a transparent colour is not a colour'); assert.equal(run('drParseColor("#FFF")'), '#ffffff');
+for (const p of ['#ffffff', '#fffbe6', '#eef1f6', '#f4a62a', '#7c828d']) { const sh = run(`drShownPaper(${q(p)}, "dark")`); assert.ok(run(`drLum(${q(sh)})`) < 0.18, p + ' is shown dark'); assert.equal(run(`drShownPaper(${q(p)}, "light")`), p, 'light shows the paper as saved'); }
+for (const p of ['#1c1c1e', '#000000', '#2b2d31']) assert.equal(run(`drShownPaper(${q(p)}, "dark")`), p, 'a paper that is dark already is left alone');
+assert.equal(run('drShownPaper("", "dark")'), '', 'transparent stays transparent: the backdrop shows through');
+assert.equal(run('drViewOf("follow", true)'), 'dark'); assert.equal(run('drViewOf("follow", false)'), 'light'); assert.equal(run('drViewOf("dark", false)'), 'dark'); assert.equal(run('drViewOf("light", true)'), 'light');
+assert.equal(run('drCfgNorm({ view: "sepia" }).view'), 'light', 'the default is the paper as saved: nothing changes until a person asks'); assert.equal(run('drCfgNorm({}).adapt'), false, 'the outline is opt-in');
+// near-black and near-white ink: found on the page as shown, never recoloured, a halo only when asked
+assert.equal(run('drHardToSee({ k: "pen", c: "#1d2021", o: 1 }, "#1c1c1e")'), true); assert.equal(run('drHardToSee({ k: "pen", c: "#1d2021", o: 1 }, "#ffffff")'), false);
+assert.equal(run('drHardToSee({ k: "pen", c: "#ffffff", o: 1 }, "#ffffff")'), true); assert.equal(run('drHardToSee({ k: "pen", c: "#ffffff", o: 1 }, "#1c1c1e")'), false);
+assert.equal(run('drHardToSee({ k: "pen", c: "#e5484d", o: 0.1 }, "#ffffff")'), true, 'a faint stroke is hard to see however bright its colour');
+assert.equal(run('drHaloFor({ c: "#1d2021" })'), '#ffffff'); assert.equal(run('drHaloFor({ c: "#fafafa" })'), '#000000');
+const lookD = run(`(() => { const d = drNew({ name: 'Look', w: 300, h: 200, bg: 'grid', paper: '#ffffff', strokes: [{ k: 'pen', c: '#1d2021', w: 3, p: [10, 10, 100, 80] }, { k: 'pen', c: '#e5484d', w: 3, p: [10, 50, 100, 20] }, { k: 'text', c: '#1d2021', s: 20, t: 'hi', p: [20, 120] }] }); drAdd(d); return d.id; })()`);
+const lookBefore = run(`JSON.stringify(drById(${q(lookD)}))`), lookFile = run(`drToSvg(drById(${q(lookD)}))`);
+const light = run(`drSvgInline(drById(${q(lookD)}), { look: { view: 'light', adapt: false } })`), dark = run(`drSvgInline(drById(${q(lookD)}), { look: { view: 'dark', adapt: false } })`), darkA = run(`drSvgInline(drById(${q(lookD)}), { look: { view: 'dark', adapt: true } })`);
+assert.ok(light.includes('fill="#ffffff"') && !dark.includes('<rect width="300" height="200" fill="#ffffff"'), 'a dark look shows the paper dark'); assert.ok(dark.includes('stroke="#1d2021"'), 'the ink keeps the colour it was drawn in');
+assert.ok(!dark.includes('stroke-width="6"') && darkA.includes('stroke="#ffffff" stroke-width="6"'), 'the halo is only there when the outline is on'); assert.equal((darkA.match(/stroke-width="6"/g) || []).length, 1, 'one halo for the one stroke that is hard to see, not for the red one'); assert.ok(darkA.includes('<text stroke="#ffffff"'), 'text gets its halo too');
+assert.equal(run(`drSvgInline(drById(${q(lookD)}), { look: null })`).includes('stroke-width="6"'), false);
+assert.equal(run(`drToSvg(drById(${q(lookD)}))`), lookFile, 'a file is the same whatever the page look is'); A.__run(`S.settings.draw.view = 'dark'; S.settings.draw.adapt = true;`);
+assert.equal(run(`drToSvg(drById(${q(lookD)}))`), lookFile, 'an export is theme-neutral, also with the dark look and the outline on'); assert.equal(run(`JSON.stringify(drById(${q(lookD)}))`), lookBefore, 'showing a drawing dark never changes the drawing (so sync carries nothing of it)');
+assert.notEqual(run(`drSvgInline(drById(${q(lookD)}))`), light, 'what is shown follows the look of this device'); A.__run(`S.settings.draw.view = 'light'; S.settings.draw.adapt = false;`);
+// the editor's own marks read at 3:1 or more on every paper, in both looks
+for (const p of ['#ffffff', '#fffbe6', '#eef1f6', '#1c1c1e', '#000000']) for (const v of ['light', 'dark']) { const sh = run(`drShownPaper(${q(p)}, ${q(v)})`), c = run(`drChrome(${q(sh)})`); for (const k of ['acc', 'ring', 'edge']) assert.ok(run(`drContrast(${q(c[k])}, ${q(sh)})`) >= 3, `${k} on ${p} (${v}) is ${run(`drContrast(${q(c[k])}, ${q(sh)})`)}`); }
+// the page edge reads against the desk AND the paper, whatever mix of light and dark they are
+for (const desk of ['#ebebec', '#3a3834', '#000000', '#ffffff', '#1c1c1c']) for (const paper of ['#ffffff', '#1c1c1e', '#fffbe6']) { const e = run(`drChrome(${q(paper)}, ${q(desk)}).edge`); assert.ok(run(`drContrast(${q(e)}, ${q(paper)})`) >= 3 && run(`drContrast(${q(e)}, ${q(desk)})`) >= 3, `edge ${e} on ${paper} / ${desk}`); }
+console.log('draw look: ok');
 console.log('draw: ok');

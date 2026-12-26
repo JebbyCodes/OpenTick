@@ -165,7 +165,7 @@ const B2_ACT = {
     if (U.b2 || U.bsel || e.touches.length !== 1 || !b2Kind() || (e.target.closest && e.target.closest('input,select,textarea,button:not(.pe-main):not(.cdmain)'))) return;
     const x = rowOf(e.target); if (!x) return; const t = e.touches[0], src = e.target;
     h = { x: t.clientX, y: t.clientY, timer: setTimeout(() => {
-      fired = true; h = null; b2Start(x.id); try { if (!tactileOn() && navigator.vibrate) navigator.vibrate(20); } catch (_) { /* optional */ }
+      fired = true; h = null; b2Start(x.id); if (!tactileOn()) buzz(20);
       const end = () => { fired = false; U.suppress = Date.now(); src.removeEventListener('touchend', end); src.removeEventListener('touchcancel', end); };
       src.addEventListener('touchend', end); src.addEventListener('touchcancel', end);
     }, 520) };

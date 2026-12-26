@@ -18,6 +18,10 @@
    INTERSECTING their scopes. Access can never widen by merging; revoking on any device wins everywhere; only a deliberate grant that was made knowing the revocation
    (an epoch that matches) brings it back. The rule is commutative, associative and idempotent (test/packperm.mjs).
    A device that joined this account after the permissions were decided asks the person to confirm them once before they apply on it (pkpDevice below).
+   0.12.0, where a permission APPLIES (S.settings.permScope, a choice of each device, never synced): 'device' (default) a grant made on another device is shown here as
+   "allowed on another device" and does nothing here until the person allows it on THIS device (S.settings.pkDevice.ok, device-local: 'packId|key' -> the scope allowed
+   here); 'sync' the synced decision applies as soon as this device is confirmed. Both ways a revoke on any device still wins everywhere (it can only narrow access).
+   The record itself is a declared POLICY: no operating-system grant (camera, notifications, a folder) is ever carried in it, so nothing is lost or widened by syncing it.
    Every function reached by migrate() while core.js is still loading uses only function declarations and literals. */
 
 /* ---------- the registry of what can be asked for ---------- */
@@ -109,12 +113,17 @@ function pkpNormManifest(m) {
 function pkpDefaultScope(target, cap) { const t = pkpTarget(target), d = t && t.caps[cap], o = {}; if (!d) return o; if (d.fields) o.fields = pkpSort(d.defFields || d.fields); if (d.records) o.records = d.records[0]; return o; }
 
 /* ---------- state ---------- */
+// a scope in its one canonical shape (lists sorted, nothing unknown kept); used for stored grants and to compare what was allowed here with what was granted
+function pkpScopeNorm(x) {
+  const sc = x && typeof x === 'object' && !Array.isArray(x) ? x : {}, scope = {};
+  if (Array.isArray(sc.fields)) scope.fields = pkpSort(sc.fields.filter(v => typeof v === 'string' && v.length <= 30).slice(0, 26));
+  if (sc.records === 'pack-created' || sc.records === 'pack-linked' || sc.records === 'all') scope.records = sc.records;
+  if (Array.isArray(sc.relationships)) scope.relationships = pkpSort(sc.relationships.filter(v => typeof v === 'string' && v.length <= 20).slice(0, 6));
+  return scope;
+}
 function pkpNormCap(c) {
   if (!c || typeof c !== 'object') return null;
-  const t = v => (Number.isFinite(v) && v > 0 ? Math.round(v) : 0), sc = c.scope && typeof c.scope === 'object' && !Array.isArray(c.scope) ? c.scope : {}, scope = {};
-  if (Array.isArray(sc.fields)) scope.fields = pkpSort(sc.fields.filter(x => typeof x === 'string' && x.length <= 30).slice(0, 26));
-  if (sc.records === 'pack-created' || sc.records === 'pack-linked' || sc.records === 'all') scope.records = sc.records;
-  if (Array.isArray(sc.relationships)) scope.relationships = pkpSort(sc.relationships.filter(x => typeof x === 'string' && x.length <= 20).slice(0, 6));
+  const t = v => (Number.isFinite(v) && v > 0 ? Math.round(v) : 0), scope = pkpScopeNorm(c.scope);
   const rv = t(c.rv), gr = t(c.gr) && t(c.e) <= rv ? t(c.gr) : 0; // (a grant that says it saw a revocation that never happened is not a grant)
   return { rv, rk: rv ? (c.rk === 'd' ? 'd' : 'r') : '', gr, e: gr ? t(c.e) : 0, scope: gr ? scope : {}, ver: String(c.ver == null ? '' : c.ver).slice(0, 20), dev: String(c.dev == null ? '' : c.dev).slice(0, 60) };
 }
@@ -162,11 +171,11 @@ function pkpGrant(packId, key, scope, ver) {
   const r = pkpRecFor(packId), cur = r.caps[key], now = Date.now(), st = pkpState(cur);
   let c = cur ? { ...cur } : { rv: 0, rk: '', gr: 0, e: 0, scope: {}, ver: '', dev: '' };
   if (st === 'granted' && prefCanon(pkpScopeAnd(c.scope, scope)) !== prefCanon(scope)) { c.rv = Math.max(now, c.rv + 1, c.gr + 1); c.rk = 'r'; } // the new scope is wider somewhere: a fresh epoch
-  r.caps[key] = pkpNormCap({ ...c, gr: Math.max(now, c.gr + 1, c.rv + 1), e: c.rv, scope, ver, dev: actDev() }); pkpTouch(); return r.caps[key];
+  r.caps[key] = pkpNormCap({ ...c, gr: Math.max(now, c.gr + 1, c.rv + 1), e: c.rv, scope, ver, dev: actDev() }); pkpOkMap()[packId + '|' + key] = JSON.parse(JSON.stringify(r.caps[key].scope || {})); pkpTouch(); return r.caps[key]; // (the person decided it here: it is allowed here)
 }
 function pkpRevoke(packId, key, kind = 'r') {
   const r = pkpRec(packId); if (!r) { if (kind !== 'd') return false; } const rr = r || pkpRecFor(packId), c = rr.caps[key], now = Date.now();
-  rr.caps[key] = pkpNormCap({ ...(c || {}), rv: Math.max(now, (c ? c.rv : 0) + 1, (c ? c.gr : 0) + 1), rk: kind, gr: 0, ver: c ? c.ver : '', dev: actDev() }); pkpTouch(); return true;
+  rr.caps[key] = pkpNormCap({ ...(c || {}), rv: Math.max(now, (c ? c.rv : 0) + 1, (c ? c.gr : 0) + 1), rk: kind, gr: 0, ver: c ? c.ver : '', dev: actDev() }); delete pkpOkMap()[packId + '|' + key]; pkpTouch(); return true;
 }
 const pkpRevokeAll = packId => { const r = pkpRec(packId); if (!r) return 0; let n = 0; for (const k of Object.keys(r.caps)) if (pkpState(r.caps[k]) === 'granted') { pkpRevoke(packId, k, 'r'); n++; } return n; };
 function pkpTouch() { const d = pkpDevice(); if (!d.seen) { d.seen = true; d.confirmed = true; } save(); } // a device that decides something itself has seen the permissions
@@ -179,7 +188,24 @@ function pkpArrived(hadBefore) { // called after a merge: permissions appeared o
   if (S.pkperms.some(r => Object.values(r.caps).some(c => pkpState(c) === 'granted'))) { d.seen = true; d.confirmed = false; d.since = Date.now(); } // (the caller stores it)
 }
 const pkpUnconfirmed = () => !pkpDevice().confirmed;
-function pkpConfirmDevice() { const d = pkpDevice(); d.confirmed = true; d.seen = true; save(); pkAudit({ packId: '', op: 'confirm-device', target: '', rec: '', ok: true, cap: '' }); }
+/* ---------- 0.12.0: where a permission applies (this device only, or every device) ---------- */
+const pkpScope = () => (S.settings.permScope === 'sync' ? 'sync' : 'device');
+// what was allowed on THIS device ('packId|<target>.<cap>' -> the scope allowed here). Device-local like pkDevice; a device that already applied its permissions before 0.12.0 keeps them (they were allowed here)
+function pkpOkMap() {
+  const d = pkpDevice(); if (!d.ok || typeof d.ok !== 'object' || Array.isArray(d.ok)) d.ok = {};
+  if (!d.okSeeded && d.confirmed) { d.okSeeded = 1; for (const r of S.pkperms || []) for (const k of Object.keys(r.caps || {})) { const c = r.caps[k]; if (pkpState(c) === 'granted') d.ok[r.packId + '|' + k] = JSON.parse(JSON.stringify(c.scope || {})); } }
+  return d.ok;
+}
+// does a granted capability apply on this device? ('sync': yes; 'device': only what was allowed here, and a narrower scope than the one allowed here still applies)
+function pkpHere(packId, key, c) { // (both scopes are put in the same order first: a list of fields in another order is the same list)
+  if (pkpScope() === 'sync') return true; const a = pkpOkMap()[packId + '|' + key]; if (!a || !c) return false;
+  const na = pkpScopeNorm(a), nc = pkpScopeNorm(c.scope); return prefCanon(pkpScopeAnd(na, nc)) === prefCanon(nc);
+}
+function pkpApprove(packId, key) { const c = pkpCap(packId, key); if (!c || pkpState(c) !== 'granted') return false; pkpOkMap()[packId + '|' + key] = JSON.parse(JSON.stringify(c.scope || {})); pkpTouch(); return true; }
+// the granted permissions that wait for the person's OK on this device, as [packId, key]
+function pkpWaiting() { const out = []; if (pkpScope() === 'sync') return out; for (const r of S.pkperms || []) for (const k of Object.keys(r.caps || {})) { const c = r.caps[k]; if (pkpState(c) === 'granted' && !pkpHere(r.packId, k, c) && (typeof pksState !== 'function' || pksState(r.packId) === 'installed')) out.push([r.packId, k]); } return out; }
+function pkpSetScope(v) { S.settings.permScope = v === 'sync' ? 'sync' : 'device'; if (S.settings.permScope === 'device') pkpOkMap(); save(); }
+function pkpConfirmDevice() { const d = pkpDevice(); d.confirmed = true; d.seen = true; d.okSeeded = 1; for (const r of S.pkperms || []) for (const k of Object.keys(r.caps || {})) if (pkpState(r.caps[k]) === 'granted') pkpApprove(r.packId, k); save(); pkAudit({ packId: '', op: 'confirm-device', target: '', rec: '', ok: true, cap: '' }); }
 
 /* ---------- the question every operation asks ---------- */
 // → { ok: true, scope } | { ok: false, missing: '<target>.<cap>', why }.  ctx: { fields: [..] | field: '..', recordId, relationship }
@@ -193,6 +219,7 @@ function pkCan(packId, target, capId, ctx = {}) {
   const c = pkpCap(packId, key), s = pkpState(c);
   if (s !== 'granted') return no(s === 'denied' ? 'You said no to this when the pack was added.' : s === 'revoked' ? 'You turned this off.' : 'You have not allowed this.');
   if (pkpUnconfirmed()) return no('This device is new to your account. Review the permissions your packs have on it first (Settings → Sections and packs).');
+  if (!pkpHere(packId, key, c)) return no('This is allowed on another device' + (c.dev ? ' (' + c.dev + ')' : '') + ', not on this one yet. Allow it here: Settings → Sections and packs → Permissions.');
   let real = target; // a slot is the section the person chose for it: its capabilities, fields and records are THAT section's (nothing is allowed for a slot nobody has bound, or whose section is gone)
   if (typeof saSlotName === 'function' && saSlotName(target)) {
     real = saSlotTarget(packId, target); if (!real) return no(saSlotsOf(packId).some(x => x.id === saSlotName(target)) && (pksRec(packId).slots || {})[saSlotName(target)] ? 'The section you chose for this is gone. Choose another one (Settings → Sections and packs).' : 'You have not chosen which section this means yet (Settings → Sections and packs).');

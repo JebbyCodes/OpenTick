@@ -114,7 +114,7 @@ def main():
                     ctx, pg = run.page(vp)
                     pg.evaluate(js); pg.wait_for_timeout(600)
                     if vp == 'desktop' and name == 'tasks': pg.locator('#main', has_text='Finish the quarterly report').locator('text=Finish the quarterly report').first.click(); pg.wait_for_timeout(500)
-                    if must and not pg.get_by_text(must).first.is_visible(): sys.exit(f'ERROR: {vp}-{name}: the text {must!r} is not on screen, so the page is not the one expected.')
+                    if must and not any(e.is_visible() for e in pg.get_by_text(must).all()): sys.exit(f'ERROR: {vp}-{name}: the text {must!r} is not on screen, so the page is not the one expected.')
                     pg.evaluate("document.activeElement && document.activeElement.blur && document.activeElement.blur()"); pg.mouse.move(2, 2); pg.wait_for_timeout(150)   # nothing focused or hovered: no ring, no tooltip
                     path = out / f'{vp}-{name}.png'; settled_screenshot(pg, path); check_not_blank(path, path.name)
                     im = Image.open(path).convert('RGB'); im.save(path, optimize=True)

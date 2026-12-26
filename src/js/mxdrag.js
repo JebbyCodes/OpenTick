@@ -64,7 +64,7 @@ document.addEventListener('keydown', e => {
       const gh = g.ghost = g.el.cloneNode(true); gh.classList.add('tghost'); gh.removeAttribute('data-act'); gh.removeAttribute('draggable'); gh.removeAttribute('tabindex');
       for (const [k, v] of Object.entries({ position: 'fixed', margin: '0', width: g.gw + 'px', height: g.gh + 'px', zIndex: '300', pointerEvents: 'none', right: 'auto', bottom: 'auto' })) gh.style[k] = v;
       document.body.appendChild(gh); g.el.classList.add('drag'); document.body.classList.add('tdrag');
-      try { if (navigator.vibrate) navigator.vibrate(18); } catch (_) { /* optional */ }
+      buzz(18);
       place(g.x, g.y);
       g.tick = setInterval(() => { // scroll the grid while the finger sits near its top or bottom edge
         const sc = $('#main .matrix'); if (!sc || !g) return; const b = sc.getBoundingClientRect();

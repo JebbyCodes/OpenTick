@@ -263,7 +263,7 @@ const PREF_DEF = {
   quiet: { on: false, from: '22:00', to: '07:00' },
   digest: { on: false, at: '08:00' },
   keys: { hints: true },
-  a11y: { contrast: false, bold: false, dys: false, spacing: 'normal', links: false, nocol: false, gray: false, cursor: 'normal', tap: false, focus: false, labels: false, notrans: false, toast: 3, tactile: false },
+  a11y: { contrast: false, bold: false, dys: false, spacing: 'normal', links: false, nocol: false, gray: false, cursor: 'normal', tap: false, focus: false, labels: false, notrans: false, toast: 3, tactile: false, tacLevel: 'medium' },
   svc: { on: true, tray: true, autostart: false, persist: true, keep: true },
   tips: { on: true },
   look: { ui: 'default', uiName: '', text: 'same', textName: '', code: 'default', codeName: '', lh: 100, snip: [] }, // fonts, line spacing and CSS snippets (looks.js)
@@ -427,8 +427,9 @@ const COLL_MERGE = {}; // collection -> (x, y, winner) => merged record, for rec
 var SET_REG = []; // functions that register panels in Settings (setPanel, main.js); a module pushes its own while the app loads and main.js runs them once the panel list exists (a `var`, so it is usable before main.js is read)
 const PREF_SYNC = {
   theme: null, customThemes: null, themeOpts: null, look: null, iconSet: null, dateFmt: null, qb: null, sort: null, group: null, weekStart: null,
-  tasks: null, quiet: null, digest: null, tips: null, keys: null, clock: null, tz: null, secLook: null, kw: null, cf: null, glass: null, draw: null,
-  a11y: { not: ['tactile'] }, pomo: { not: ['faceDown'] }, gantt: { not: ['zoom', 'nameW', 'trayW'] },
+  tasks: null, quiet: null, digest: null, tips: null, keys: null, clock: null, tz: null, secLook: null, kw: null, cf: null, glass: null,
+  draw: { not: ['view', 'adapt'] }, // how a page LOOKS (light / dark, outline) is a choice of each screen
+  a11y: { not: ['tactile', 'tacLevel'] }, pomo: { not: ['faceDown'] }, gantt: { not: ['zoom', 'nameW', 'trayW'] },
   tt: { only: ['from', 'to', 'auto', 'weekends', 'fit', 'classes'] }, notes: { only: ['group'] },
   backup: { only: ['freq', 'keep', 'encrypt'] }, // 0.10.1: how often and how many; WHERE (folder, cloud account, tokens) and whether it is switched on stay on this device (backup.js)
 };
@@ -466,15 +467,16 @@ function stamp() {
    not logged. Quick successive edits of one record (typing a title) are folded into one entry. */
 const HIST_MAX = 2000, HIST_MERGE = 90000;
 const HIST_KIND = { tasks: 'task', lists: 'list', habits: 'habit', notes: 'note', slots: 'slot', projects: 'project', templates: 'template', countdowns: 'countdown', zones: 'zone', boards: 'board', contacts: 'contact', csections: 'section', centries: 'entry', drawings: 'drawing' };
-const HIST_ACT = { add: 'Added', edit: 'Edited', done: 'Completed', reopen: 'Reopened', wontdo: "Won't do", delete: 'Deleted', restore: 'Restored', purge: 'Deleted forever', import: 'Imported' };
-const HIST_IGN = new Set(['u', 'id', 'order', 'updated', 'created', 'doneAt', 'logU', 'deleted', 'log', 'pinned']);
+const HIST_ACT = { add: 'Added', edit: 'Edited', done: 'Completed', reopen: 'Reopened', wontdo: "Won't do", expired: 'Expired', delete: 'Deleted', restore: 'Restored', purge: 'Deleted forever', import: 'Imported' };
+const HIST_IGN = new Set(['u', 'id', 'order', 'updated', 'created', 'doneAt', 'logU', 'deleted', 'log', 'pinned', 'expired']);
 const HIST_FLAG = new Set(['notes', 'body', 'subtasks', 'log', 'banner', 'exc', 'rems', 'vars']); // changes shown as "edited", without values
 const histName = (k, o) => String((k === 'task' ? o.title : k === 'list' || k === 'habit' || k === 'project' || k === 'template' || k === 'countdown' || k === 'zone' || k === 'board' || k === 'contact' || k === 'section' || k === 'drawing' ? o.name : k === 'note' ? noteTitle(o) : o.title) || '').trim().slice(0, 90) || 'Untitled';
 function histChange(k, o, n) {
   if (k === 'task') {
     if (!o.deleted && n.deleted) return { a: 'delete' };
     if (o.deleted && !n.deleted) return { a: 'restore' };
-    if (o.status !== n.status) return { a: n.status === 'done' ? 'done' : n.status === 'wontdo' ? 'wontdo' : 'reopen' };
+    if (o.status !== n.status) return { a: n.status === 'done' ? 'done' : n.status === 'wontdo' ? (n.expired ? 'expired' : 'wontdo') : 'reopen' };
+    if (n.status === 'wontdo' && !o.expired !== !n.expired) return { a: n.expired ? 'expired' : 'wontdo' }; // (switched from one to the other)
   }
   if (k === 'note' && !o.pinned !== !n.pinned) return { a: 'edit', f: { pinned: [!!o.pinned, !!n.pinned] } };
   if (k === 'habit') { // check-ins: which days were ticked or unticked
@@ -864,6 +866,47 @@ function toggleDone(t) {
   save();
   if (typeof brEvent === 'function') brEvent(wasOpen ? 'task.completed' : 'task.reopened', t); // other apps that are connected hear about it
 }
+
+/* ---------- ending a task without doing it: "Won't do" and "Expired" (0.12.0) ----------
+   Both leave the task finished-but-not-done (status 'wontdo', so every list, count and sync rule that already knows Won't do keeps working). The difference is the
+   reason: Won't do is a choice ("I decided not to"); Expired is a fact ("it can no longer be done": the bin day went by, the event is over). An expired task also carries
+   expired: true, which is what the Expired view, the label, the icon and the History entry go by. A task that repeats can be ended for this time only (the occurrence is
+   kept as a record, like a completed one, and the series carries on with its next date) or all of it. Reopening clears both. */
+const taskEnded = t => t.status === 'wontdo';
+const endKind = t => t.status === 'wontdo' ? (t.expired ? 'expired' : 'wontdo') : '';
+const END_NAME = { wontdo: "Won't do", expired: 'Expired' };
+function endTask(t, kind, scope) {
+  if (kind !== 'wontdo' && kind !== 'expired') return false;
+  const expired = kind === 'expired';
+  if (scope === 'once' && t.status === 'open' && t.repeat && t.due) {
+    const nx = nextOcc(t);
+    if (nx) { // this occurrence is kept as a record of its own; the live task moves on exactly as when it is completed
+      const copy = { ...t, id: uid(), status: 'wontdo', log: 1, of: t.id, repeat: null, reminder: null, subtasks: t.subtasks.map(s => ({ ...s })), tags: [...t.tags], links: [...(t.links || [])], files: (t.files || []).map(f => ({ ...f })) };
+      if (expired) copy.expired = true; else delete copy.expired;
+      delete copy.until; delete copy.exc; delete copy.rems; delete copy.doneAt; if (!copy.dur) delete copy.dur;
+      S.tasks.push(copy);
+      t.due = nx; t.subtasks.forEach(s => { s.done = false; });
+      if (t.exc) { for (const k of Object.keys(t.exc)) if (k < nx) delete t.exc[k]; if (!Object.keys(t.exc).length) delete t.exc; }
+      if (Array.isArray(t.rems)) t.rems = t.rems.filter(r => typeof r === 'number');
+      if (t.notes) t.notes = t.notes.replace(/^(\s*(?:[-*+]|\d{1,9}[.)])\s+\[)[xX](\])/gm, '$1 $2');
+      save(); toast(`${END_NAME[kind]} this time — next: ${dueLabel(t)}`); sfx('undo');
+      return true;
+    }
+  }
+  t.status = 'wontdo'; if (expired) t.expired = true; else delete t.expired; delete t.doneAt;
+  save(); toast(`Marked as ${END_NAME[kind].toLowerCase()}${t.repeat ? ' — the whole series' : ''}`); sfx('undo');
+  return true;
+}
+function reopenTask(t) { t.status = 'open'; delete t.expired; delete t.doneAt; save(); sfx('undo'); }
+// asks "just this time, or the whole series?" for a task that repeats (any other task is ended straight away); resolves to 'once' | 'all' | null
+const askEndScope = (t, kind) => new Promise(res => {
+  if (!(t.repeat && t.due)) return res('all');
+  openModal(`<h3>${esc(END_NAME[kind])}: ${esc(t.title || 'this task')}</h3><p>This task repeats. ${kind === 'expired' ? 'Has only this time run out, or the whole series?' : 'Skip only this time, or stop the whole series?'}</p>
+<div class="mact" style="flex-wrap:wrap"><button data-m="no">Cancel</button><button data-m="all">The whole series</button><button class="pri" data-m="once">Just this time</button></div>`, m => {
+    const done = v => { closeModal(); res(v); };
+    m.onclick = e => { const b = e.target.closest('[data-m]'); if (b) done(b.dataset.m === 'no' ? null : b.dataset.m); else if (e.target.classList.contains('mback')) done(null); };
+  });
+});
 
 /* ---------- standalone notes ---------- */
 const noteById = id => S.notes.find(n => n.id === id);

@@ -21,6 +21,7 @@ function applyTheme() {
   if (typeof plookApply === 'function') plookApply(); // a theme's row spacing, corner radius and panel sides (packlook.js)
   if (typeof pkjTheme === 'function') pkjTheme(); // the colours the panels with code were given (packjs.js)
   if (typeof kwPaint === 'function') kwPaint(); // the person's own keyword colours (kwords.js)
+  if (typeof dwRefreshAll === 'function' && typeof S !== 'undefined' && S.settings && S.settings.draw && S.settings.draw.view === 'follow') dwRefreshAll(); // drawings follow the theme (draw.js: drLook)
   try { const c = getComputedStyle(document.documentElement).getPropertyValue('--side').trim(), m = document.querySelector('meta[name=theme-color]'); if (c && m) m.setAttribute('content', c); } catch (e) { /* cosmetic only */ }
 }
 const refresh = () => { renderSide(); renderMain(); renderDetail(); };
@@ -299,7 +300,7 @@ async function loadSnaps(m) {
   box.innerHTML = (list.length ? list.map(x => `<div class="snap"><span><b>${esc(fmt(x.at))}</b><small>${x.tag ? 'Before deleting everything · ' : ''}${x.tasks < 0 ? 'Encrypted' : `${x.tasks} task${x.tasks === 1 ? '' : 's'}${x.sealed ? ' · encrypted' : ''}`}</small></span><button data-snaprs="${esc(x.key)}">Restore</button><button class="ib" data-snapdl="${esc(x.key)}" title="Download this backup" aria-label="Download this backup">${ic('download', 15)}</button></div>`).join('') : '<p class="hint">The first automatic backup is made a few seconds after you open the app.</p>')
     + `<div class="snapfoot"><button data-m="snapnow">${ic('refresh', 14)} Back up now</button><span class="hint">One copy a day, the last ${SNAP_KEEP} kept, on this device only.</span></div>`;
 }
-const SET_TABS = [['general', 'General', 'sliders'], ['appearance', 'Appearance', 'sparkles'], ['input', 'Tasks & input', 'check-circle'], ['notes', 'Notes & drawing', 'notes'], ['notifications', 'Notifications', 'bell'], ['sound', 'Sound & focus', 'volume'], ['access', 'Accessibility', 'eye'], ['keys', 'Keyboard', 'code'], ['sections', 'Sections & packs', 'package'], ['data', 'Sync & encryption', 'cloud'], ['backups', 'Backups & restore', 'download'], ['integrity', 'Data integrity', 'shield'], ['widgets', 'Widgets & links', 'layers'], ['about', 'About & privacy', 'info']];
+const SET_TABS = [['general', 'General', 'sliders'], ['appearance', 'Appearance', 'sparkles'], ['input', 'Tasks & input', 'check-circle'], ['notes', 'Notes & drawing', 'notes'], ['notifications', 'Notifications', 'bell'], ['sound', 'Sound & focus', 'volume'], ['access', 'Accessibility', 'eye'], ['keys', 'Keyboard', 'code'], ['sections', 'Sections & packs', 'package'], ['data', 'Sync & encryption', 'cloud'], ['backups', 'Backups & restore', 'download'], ['integrity', 'Data integrity', 'shield'], ['widgets', 'Widgets & integrations', 'layers'], ['about', 'About & privacy', 'info']];
 const SET_MOVED = { buttons: 'input', integrations: 'widgets', layout: 'appearance', sidebar: 'appearance', pins: 'appearance' }; // an old tab id still opens the page its settings moved to
 /* Settings pages are built from their own settings plus PANELS: any module can add a block to a page with setPanel({ tab, id, order, title, html, onClick, onChange, ready }).
      tab      one of the ids in SET_TABS            id     a unique name (setPanelRefresh(id) repaints just that block)
@@ -398,6 +399,7 @@ ${privacySettingsHtml()}${typeof logSettingsHtml === 'function' ? logSettingsHtm
       if (typeof packsSettingsAct === 'function' && packsSettingsAct(a, b, m)) return;
       if (typeof backupSettingsAct === 'function' && backupSettingsAct(a, b, m)) return;
       if (typeof logSettingsAct === 'function' && logSettingsAct(a, b, m)) return;
+      if (typeof diagPanelAct === 'function' && diagPanelAct(a, m)) return;
       if (lookSettingsAct(a, b, m)) return;
       if (qbSettingsAct(a, b)) return;
       if (statsSettingsAct(a)) return;
@@ -871,7 +873,8 @@ const ACT = {
   async del() { const t = getT(U.sel); if (!t) return; if (S.settings.tasks.confirmDel && !(await askConfirm('Move “' + (t.title || 'this task') + '” to the bin?', 'Move to bin'))) return; t.deleted = Date.now(); toast('Moved to Trash'); sfx('trash'); save(); leaveThen(t.id, () => { closeDetail(); renderSide(); renderMain(); }); },
   restore: () => { delete getT(U.sel).deleted; save(); closeDetail(); renderSide(); renderMain(); },
   purge: () => { S.tasks = S.tasks.filter(t => t.id !== U.sel); save(); closeDetail(); renderSide(); renderMain(); },
-  wontdo: () => { const t = getT(U.sel); t.status = t.status === 'wontdo' ? 'open' : 'wontdo'; save(); refresh(); },
+  async wontdo() { const t = getT(U.sel); if (!t) return; if (t.status === 'wontdo') reopenTask(t); else { const sc = await askEndScope(t, 'wontdo'); if (!sc) return; endTask(t, 'wontdo', sc); } refresh(); },
+  async expired() { const t = getT(U.sel); if (!t || t.status === 'wontdo') return; const sc = await askEndScope(t, 'expired'); if (!sc) return; endTask(t, 'expired', sc); refresh(); },
   dup: () => { const t = getT(U.sel), c = newTask({ ...t, id: uid(), title: t.title + ' (copy)', status: 'open', created: Date.now(), subtasks: t.subtasks.map(s => ({ ...s, id: uid(), done: false })), tags: [...t.tags], links: [...(t.links || [])], files: (t.files || []).map(f => ({ ...f })) }); delete c.doneAt; delete c.deleted; S.tasks.push(c); U.sel = c.id; fx(rowSel(c.id), 'enter'); save(); refresh(); },
   // calendar
   calprev: () => calShift(-1), calnext: () => calShift(1),
@@ -943,7 +946,7 @@ const ACT = {
     const k = el.dataset.k, id = el.dataset.id;
     if (k === 'task') {
       const t = getT(id); if (!t) { toast('That task was deleted forever'); return; }
-      setNav(t.deleted ? 'trash' : t.status === 'done' ? 'done' : t.status === 'wontdo' ? 'wontdo' : t.listId === 'inbox' ? 'inbox' : 'list:' + t.listId); U.sel = id; renderMain(); renderDetail();
+      setNav(t.deleted ? 'trash' : t.status === 'done' ? 'done' : t.status === 'wontdo' ? (t.expired ? 'expired' : 'wontdo') : t.listId === 'inbox' ? 'inbox' : 'list:' + t.listId); U.sel = id; renderMain(); renderDetail();
     } else if (k === 'note') { if (noteById(id)) openNoteById(id); else toast('That note was deleted'); }
     else if (k === 'settings') histOpenSettings(id);
     else if (k === 'habit') { U.page = 'habits'; render(); }
@@ -1050,7 +1053,7 @@ document.addEventListener('change', async e => {
   if (el.dataset.fd !== undefined) {
     if (el.checked) {
       const r = await fdEnable();
-      if (r !== true) { el.checked = false; toast(r === 'denied' ? 'Motion access was denied — allow it in your browser settings' : 'No motion sensor found, so face-down mode needs a phone or tablet'); S.settings.pomo.faceDown = false; fdDisable(); save(); renderMain(); return; }
+      if (r !== true) { el.checked = false; toast(r === 'denied' ? 'Motion access was denied — allow it in your ' + (TAURI() ? 'device' : 'browser') + ' settings' : 'No motion sensor found, so face-down mode needs a phone or tablet'); S.settings.pomo.faceDown = false; fdDisable(); save(); renderMain(); return; }
       S.settings.pomo.faceDown = true; sfx('tick');
     } else { S.settings.pomo.faceDown = false; fdDisable(); }
     save(); P.act = pActive(); wlSync(); renderMain(); return;
@@ -1307,7 +1310,7 @@ document.addEventListener('touchend', e => { if (!swipe) return; const t = e.cha
       const gh = g.ghost = g.el.cloneNode(true); gh.classList.add('tghost'); gh.removeAttribute('data-act'); gh.removeAttribute('draggable');
       for (const [k, v] of Object.entries({ position: 'fixed', margin: '0', width: g.gw + 'px', height: g.gh + 'px', zIndex: '300', pointerEvents: 'none', right: 'auto', bottom: 'auto' })) gh.style[k] = v;
       document.body.appendChild(gh); g.el.classList.add('drag'); document.body.classList.add('tdrag');
-      try { if (navigator.vibrate) navigator.vibrate(18); } catch (_) { /* optional */ }
+      buzz(18);
       place(g.x, g.y);
       g.tick = setInterval(() => { // scroll the grid while the finger sits near an edge
         const sc = $('.tt-scroll'); if (!sc || !g) return; const b = sc.getBoundingClientRect();
@@ -1356,9 +1359,13 @@ function appStart() {
     // keep the timetable's "now" line moving (not while typing, in a dialog, or mid-drag)
     setInterval(() => { if (!Vault.locked && U.page === 'timetable' && !U.drag && !$('#modal.on') && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) renderMain(); }, 60000);
     if (S.settings.pomo.faceDown) { try { if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission !== 'function') fdEnable(); else if (typeof DeviceOrientationEvent !== 'undefined') { window.addEventListener('deviceorientation', fdHandler); FD.on = true; } } catch (e) { /* no sensor */ } }
-    startSync();
+    // 0.12.0: where the OS has a secure store, the sync and cloud logins come from it BEFORE the first sync; logins still in OpenTick's own storage are moved into it
+    if (!WIDGET && typeof secretInit === 'function') secretInit().then(async () => { if (!secretOs()) return; if (syncOsMarked()) await syncOsLoad(); if (typeof cloudSecretsLoad === 'function') await cloudSecretsLoad(); saveSyncCfg(); }).catch(() => { /* the logins stay where they were */ }).then(() => startSync());
+    else startSync();
     if (!WIDGET) setTimeout(() => { try { tzWatch(); } catch (e) { /* later */ } }, 600); // did the device change zone while OpenTick was closed?
     if (!WIDGET) updStart(); // does nothing unless the person turned the update check on
+    if (!WIDGET && typeof ciStart === 'function') ciStart(); // a timer, only when a calendar was switched on (Settings → Widgets & integrations → Calendars)
+    if (!WIDGET && typeof nfBoot === 'function') nfBoot(); // sends what could not be sent last time (only if notifications are on)
     if (!WIDGET && typeof backupStart === 'function') backupStart(); // does nothing unless the person chose where backups go (Settings → Backups)
     if (!WIDGET) { setTimeout(widgetPull, 900); window.addEventListener('focus', widgetPull); widgetPush(); bgStart(); }
   };

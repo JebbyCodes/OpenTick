@@ -7,7 +7,7 @@
    The shared image is an SVG drawn from the same numbers (stSvg), turned into a PNG with a canvas. */
 
 const ST_KINDS = [['task', 'Tasks'], ['note', 'Notes'], ['habit', 'Habits'], ['focus', 'Focus sessions'], ['list', 'Lists'], ['project', 'Projects'], ['slot', 'Timetable'], ['countdown', 'Countdowns'], ['contact', 'Contacts'], ['board', 'Boards'], ['template', 'Templates'], ['zone', 'Time zones'], ['section', 'Sections'], ['entry', 'Entries']];
-const ST_ACTS = ['add', 'edit', 'done', 'reopen', 'wontdo', 'delete', 'restore', 'purge'];
+const ST_ACTS = ['add', 'edit', 'done', 'reopen', 'wontdo', 'expired', 'delete', 'restore', 'purge'];
 const ST_RANGES = [['7', 'Last 7 days'], ['30', 'Last 30 days'], ['90', 'Last 3 months'], ['180', 'Last 6 months'], ['365', 'Last year'], ['all', 'All time'], ['custom', 'Custom dates…']];
 const ST_PANELS = [['cards', 'Key numbers'], ['heat', 'Heatmap'], ['trend', 'Over time'], ['kinds', 'By type'], ['acts', 'By action'], ['week', 'By weekday'], ['hour', 'By time of day'], ['lists', 'By list']];
 const ST_KIND_NAME = Object.fromEntries(ST_KINDS);

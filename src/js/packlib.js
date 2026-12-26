@@ -149,7 +149,7 @@ function packCodeOpen(prefill, again) {
       try {
         const hit = await pkFind(code); if (!m.isConnected && !$('#pkl-c')) return;
         if (!hit) { say('No pack has the code ' + code + '. Check it and try again.', true); return; }
-        closeModal(); (hit.kind === 'bundle' ? bundleOpenEntry : packOpenEntry)(hit, () => packCodeOpen(code, again));
+        closeModal(); (hit.kind === 'bundle' ? bundleOpenEntry : packOpenEntry)(hit, again); // (cancelling the preview goes back to whatever opened the code box, never to the code box itself: with the code filled in it looks it up at once and the preview came straight back)
       } catch (e) { say(e && e.pk ? e.message : 'Something went wrong. Try again.', true); }
       finally { busy = false; ok.disabled = false; }
     };

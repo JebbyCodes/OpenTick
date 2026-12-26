@@ -142,6 +142,12 @@ The availability of a build does not mean that every accessibility option has be
 
 The automated browser tests use Chromium through Playwright. OpenTick does not currently publish a comprehensive tested compatibility matrix for screen readers, browsers, operating systems and assistive technologies.
 
+## Added in 0.12.0
+
+- **Landscape on phones:** pages, setting panels, dialogs, the calendar and the floating bar are meant to fit and scroll in landscape without cutting controls off. `test/browser/test_landscape.py` and the layout tests run phone-sized viewports (landscape from 568×320 up to 932×430, and portrait) and check that nothing overflows sideways and every control can be reached. Browser tests are not a substitute for trying it on a real phone.
+- **Drawing in a dark look:** drawings can be shown on a light page, a dark page or the app's look. This changes only how a page is *shown*; a stroke keeps the colour it was drawn in, so a drawing never changes meaning. For near-black or near-white ink that would be hard to see, **Keep every stroke visible** (off by default) draws a thin outline under it on screen. The canvas outline, selection handles, grid and rulers are held to a 3:1 contrast ratio (WCAG 2.1 SC 1.4.11) and the colours of every built-in theme are checked for 4.5:1 text (SC 1.4.3) and 3:1 graphics (SC 1.4.11) by `node test/contrast.mjs`. A pair that falls short would be listed in `test/contrast-known.json` (the list is empty today) and the test fails if a new one appears.
+- **Expired and Won't do** are told apart by an icon and a word, not by colour alone.
+
 ## Known limitations
 
 The following limitations apply to the current implementation:
@@ -150,7 +156,7 @@ The following limitations apply to the current implementation:
 - **Screen-reader coverage:** OpenTick has a skip-to-content link, a live status region and accessible names or semantic roles on selected interface elements. This does not establish complete screen-reader compatibility, and not every control or state change has been comprehensively evaluated.
 - **Tap-target coverage:** The larger tap-target setting increases the minimum size of many commonly used controls, but not every interactive element is guaranteed to reach 44 pixels.
 - **Icon-button labels:** The text-label setting applies to supported icon buttons when suitable label information is available. It does not guarantee that every icon-only control receives a visible text label.
-- **Tactile feedback:** Vibration depends on device and browser support. iPhones, iPads and most computers cannot provide vibration through a web page.
+- **Tactile feedback:** Vibration depends on device and browser support. iPhones, iPads and most computers cannot provide vibration through a web page. In the Android and iPhone/iPad apps (0.12.0) OpenTick uses the device's own haptics and a **Tactile strength** setting; this has been tested only with stand-ins for the device calls, not on real phones, and some phones need a firmer strength.
 - **Readability fonts:** OpenDyslexic, Atkinson Hyperlegible and Lexend are not bundled with the application. Their availability depends on which fonts are installed on the device.
 - **Keyboard shortcuts:** Shortcuts are intended for computers and are disabled on phones and tablets. Browsers and operating systems reserve some keyboard combinations, which OpenTick cannot intercept.
 - **Assistive-technology testing:** There is no published comprehensive test matrix covering screen readers and other assistive technologies across all supported environments.

@@ -7,7 +7,7 @@
      backups        a restore point exists, how old it is, and that the ones kept can be read
      encryption     whether device / sync / backup encryption is on and working (a sealed round trip is tried)
      sync           whether sync is connected and the last time it worked
-     storage        the browser's room for this app and whether it promised to keep it
+     storage        the room left for this app (and, on the web, whether the browser promised to keep it)
      clock          no record is dated in the future (that would let it win every sync)
    Checks only read (apart from a harmless probe key). A repair takes a restore point first, changes only what is plainly broken, and is written to
    History. The results, the highest counts seen and the last 20 runs are kept on this device only (localStorage "opentick.integrity.v1": never synced,
@@ -44,7 +44,7 @@ async function integChecks() {
       else add('storage', 'ok', 'Saved on this device', integKB(size) + ' · reads back exactly as shown');
     }
   } catch (e) { add('storage', 'bad', 'This device’s storage could not be checked', String((e && e.message) || e)); }
-  if (size > 4.2e6) add('size', 'bad', 'Storage on this device is almost full', 'Browsers allow about 5 MB here. Export a backup, then delete things you no longer need, or move large notes into attachments.', null);
+  if (size > 4.2e6) add('size', 'bad', 'Storage on this device is almost full', 'The storage area OpenTick uses on this device holds about 5 MB. Export a backup, then delete things you no longer need, or move large notes into attachments.', null);
   else if (size > 3e6) add('size', 'warn', 'Storage on this device is getting full', integKB(size) + ' of about 5 MB is used by your data. Make a backup soon.', { id: 'backup', label: 'Make a restore point' });
   // ---- structure ----
   const dupes = [], noId = [], junk = [], odd = [];
@@ -79,7 +79,8 @@ async function integChecks() {
   let snaps = []; try { snaps = await snapList(); } catch (e) { snaps = []; }
   let snapDrop = [], snapWhen = 0;
   try {
-    const s0 = snaps.find(x => x.at > (o.ackAt || 0) && (!x.sealed || Vault.key)); // (restore points older than "that was on purpose" are not compared) if (s0) { const v = await idb('readonly', s => s.get(s0.key)), u = await snapUnpack(v, true), d = u && u.data ? JSON.parse(u.data) : null; snapWhen = s0.at; if (d) snapDrop = INTEG_COLLS.filter(([c]) => { const was = c === 'tasks' ? (d.tasks || []).filter(t => !t.deleted && !t.log).length : (d[c] || []).length; return was >= 10 && cur[c] < was * 0.6 && was - cur[c] >= 5; }).map(([c, n]) => [c, n, c === 'tasks' ? d.tasks.filter(t => !t.deleted && !t.log).length : d[c].length]); }
+    const s0 = snaps.find(x => x.at > (o.ackAt || 0) && (!x.sealed || Vault.key)); /* (restore points older than "that was on purpose" are not compared) */
+    if (s0) { const v = await idb('readonly', s => s.get(s0.key)), u = await snapUnpack(v, true), d = u && u.data ? JSON.parse(u.data) : null; snapWhen = s0.at; if (d) snapDrop = INTEG_COLLS.filter(([c]) => { const was = c === 'tasks' ? (d.tasks || []).filter(t => !t.deleted && !t.log).length : (d[c] || []).length; return was >= 10 && cur[c] < was * 0.6 && was - cur[c] >= 5; }).map(([c, n]) => [c, n, c === 'tasks' ? d.tasks.filter(t => !t.deleted && !t.log).length : d[c].length]); }
   } catch (e) { /* a sealed or damaged copy: the backups check says so */ }
   if (drops.length || snapDrop.length) add('counts', 'warn', 'Some things have become much fewer', [...drops.map(([c, n]) => `${n}: ${peak[c]} at most, now ${cur[c]}`), ...snapDrop.map(([c, n, was]) => `${n}: ${was} in the restore point of ${new Date(snapWhen).toLocaleDateString()}, now ${cur[c]}`)].join(' · ') + '. If you removed them on purpose, say so. If not, open Backups & restore and look at the restore points.', { id: 'ack', label: 'That was on purpose' });
   else add('counts', 'ok', 'Nothing has gone missing', INTEG_COLLS.filter(([c]) => cur[c]).map(([c, n]) => `${cur[c]} ${n}`).join(' · ') || 'No data yet');
@@ -103,11 +104,13 @@ async function integChecks() {
     const bad = Sync.state === 'error' || Sync.state === 'offline', stale = Sync.cfg.last && now - Sync.cfg.last > 3 * 864e5;
     add('sync', bad ? 'warn' : stale ? 'warn' : 'ok', bad ? 'Sync is not working right now' : stale ? 'Sync has not run for a while' : 'Sync is connected', `${PROVIDERS[Sync.cfg.provider] ? PROVIDERS[Sync.cfg.provider].name : Sync.cfg.provider}${Sync.cfg.last ? ' · last synced ' + ago(Sync.cfg.last) : ' · not synced yet'}${bad && Sync.msg ? ' · ' + Sync.msg : ''}${vaultScope('sync') ? ' · encrypted' : ''}`, bad || stale ? { id: 'sync', label: 'Sync now' } : null);
   }
-  // ---- browser storage ----
+  // ---- storage room (wording follows where OpenTick runs: a browser may clear its data when space runs low, an installed app keeps its own) ----
   try {
     if (navigator.storage && navigator.storage.estimate) {
-      const e = await navigator.storage.estimate(), persisted = navigator.storage.persisted ? await navigator.storage.persisted() : null, pct = e.quota ? Math.round(100 * e.usage / e.quota) : 0;
-      add('quota', pct > 85 ? 'bad' : pct > 60 || persisted === false ? 'warn' : 'ok', persisted === false ? 'The browser may clear this app’s data when space runs low' : 'The browser has room for your data', `${integKB(e.usage || 0)} used of ${integKB(e.quota || 0)} (${pct}%)${persisted ? ' · protected from automatic clearing' : persisted === false ? ' · not protected' : ''}`, persisted === false && navigator.storage.persist ? { id: 'persist', label: 'Ask the browser to protect it' } : null);
+      const e = await navigator.storage.estimate(), app = !!TAURI(), persisted = !app && navigator.storage.persisted ? await navigator.storage.persisted() : null, pct = e.quota ? Math.round(100 * e.usage / e.quota) : 0;
+      const title = app ? (pct > 85 ? 'This device is running short of room for OpenTick' : 'OpenTick has room for your data') : persisted === false ? 'The browser may clear this app’s data when space runs low' : 'The browser has room for your data';
+      const tail = app ? ' · kept in the app’s own storage (removed if the app is uninstalled or its data is cleared)' : persisted ? ' · protected from automatic clearing' : persisted === false ? ' · not protected' : '';
+      add('quota', pct > 85 ? 'bad' : pct > 60 || persisted === false ? 'warn' : 'ok', title, `${integKB(e.usage || 0)} used of ${integKB(e.quota || 0)} (${pct}%)${tail}`, persisted === false && navigator.storage.persist ? { id: 'persist', label: 'Ask the browser to protect it' } : null);
     }
   } catch (e) { /* not available here */ }
   // ---- clock ----
@@ -125,7 +128,7 @@ async function integChecks() {
 const INTEG_FIX = {
   async backup() { const k = await snapSave(true); return k ? 'A restore point was made.' : 'A restore point could not be made (is OpenTick locked, or storage full?).'; },
   async resave() { flush(); persist(); return 'Saved again.'; },
-  async persist() { const ok = await navigator.storage.persist(); return ok ? 'The browser promised to keep this app’s data.' : 'The browser did not agree. Installing OpenTick as an app, or using it often, often makes it say yes.'; },
+  async persist() { if (TAURI() || !navigator.storage || !navigator.storage.persist) return 'This only applies to the web version; the app keeps its data in its own storage.'; const ok = await navigator.storage.persist(); return ok ? 'The browser promised to keep this app’s data.' : 'The browser did not agree. Installing OpenTick as an app, or using it often, often makes it say yes.'; },
   async sync() { await syncNow(); return 'Synced.'; },
   async ack() { const o = integLoad(); o.ackAt = Date.now(); o.peak = {}; INTEG_COLLS.forEach(([c]) => { o.peak[c] = integCount(c); }); integStore(o); return 'Noted: these counts are now what is normal.'; },
   async clock() { const now = Date.now(); let n = 0; for (const c of COLL) for (const r of (Array.isArray(S[c]) ? S[c] : [])) if (r && typeof r.u === 'number' && r.u > now + 10 * 60 * 1000) { r.u = now; n++; } save(); return plural(n, 'record') + ' restamped to now.'; },

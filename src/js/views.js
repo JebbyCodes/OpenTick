@@ -120,7 +120,7 @@ const PAGES = [['home', 'Projects', 'dashboard'], ['tasks', 'Tasks', 'check-circ
 const SECTIONS = [['home', 'Projects', 'dashboard', ['home']], ['tasks', 'Tasks', 'check-circle', ['tasks', 'kanban', 'matrix', 'gantt']], ['notes', 'Notes', 'notes', ['notes', 'templates']], ['calendar', 'Calendar', 'calendar', ['calendar', 'timetable', 'countdowns', 'zones']], ['habits', 'Habits', 'activity', ['habits', 'focus']], ['contacts', 'Contacts', 'contact', ['contacts']], ['stats', 'Statistics', 'chart', ['stats', 'history']]];
 // how a view is named inside its section: [label, icon]
 const VIEW_TAB = { home: ['Projects', 'dashboard'], tasks: ['List', 'list'], kanban: ['Board', 'columns'], matrix: ['Matrix', 'grid'], gantt: ['Timeline', 'gantt'], notes: ['Notes', 'notes'], templates: ['Templates', 'copy'], calendar: ['Calendar', 'calendar'], timetable: ['Week & day', 'table'], countdowns: ['Countdowns', 'hourglass'], zones: ['Time zones', 'globe'], habits: ['Habits', 'activity'], focus: ['Focus', 'clock'], contacts: ['Contacts', 'contact'], stats: ['Overview', 'chart'], history: ['History', 'history'] };
-const FLAT = ['done', 'trash', 'wontdo', 'search'];
+const FLAT = ['done', 'trash', 'wontdo', 'expired', 'search'];
 // inline markdown in titles, never as links (rows are click targets)
 const FULLDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 // a tag is a coloured pill when it has a colour, plain muted text otherwise
@@ -190,7 +190,8 @@ function scopeTasks(nav) {
   if (nav === 'trash') return S.tasks.filter(t => t.deleted);
   let r = S.tasks.filter(t => !t.deleted);
   if (nav === 'done') return r.filter(t => t.status === 'done').sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
-  if (nav === 'wontdo') return r.filter(t => t.status === 'wontdo');
+  if (nav === 'wontdo') return r.filter(t => t.status === 'wontdo' && !t.expired);
+  if (nav === 'expired') return r.filter(t => t.status === 'wontdo' && t.expired);
   if (nav === 'search') { const q = U.q.toLowerCase(); return r.filter(t => t.status !== 'wontdo' && (t.title + ' ' + t.notes + ' ' + t.tags.join(' ') + ' ' + (t.files || []).map(f => f.name).join(' ')).toLowerCase().includes(q)); }
   r = r.filter(t => t.status !== 'wontdo');
   if (nav === 'inbox') return r.filter(t => t.listId === 'inbox');
@@ -209,6 +210,7 @@ function navTitle(nav) {
   if (s) return s[1];
   if (nav === 'done') return 'Completed';
   if (nav === 'wontdo') return "Won't Do";
+  if (nav === 'expired') return 'Expired';
   if (nav === 'trash') return 'Trash';
   if (nav === 'search') return 'Search';
   if (nav.startsWith('list:')) return listOf(nav.slice(5)).name;
@@ -334,7 +336,7 @@ ${sec('projects', 'Projects', `<button class="ib sm" data-act="addproject" title
 ${folded('projects') ? '' : projRows.join('') || '<p class="hint nohint">Link lists together in a project.</p>'}
 ${tags.length ? sec('tags', 'Tags') + (folded('tags') ? '' : tags.map(g => item('tag:' + g, g, 'tag', tagColor(g), openCount('tag:' + g))).join('')) : ''}
 ${sec('more', 'More')}
-${folded('more') ? '' : item('done', 'Completed', 'check-circle') + item('wontdo', "Won't Do", 'slash') + item('trash', 'Trash', 'trash')}
+${folded('more') ? '' : item('done', 'Completed', 'check-circle') + item('wontdo', "Won't Do", 'slash') + item('expired', 'Expired', 'hourglass') + item('trash', 'Trash', 'trash')}
 </div>`;
   const nq = $('#q'); if (nq) nq.value = keep || U.q;
 }
@@ -356,7 +358,7 @@ function rowHtml(t, showList) {
   const l = listOf(t.listId), done = t.subtasks.filter(s => s.done).length, fin = t.status !== 'open';
   const sOpen = typeof subIsOpen === 'function' && subIsOpen(t);
   return `<div class="task${fin ? ' fin' : ''}${sOpen ? ' subopen' : ''}${U.sel === t.id ? ' sel' : ''}${U.bsel && U.bsel.has(t.id) ? ' picked' : ''}${editedCls(t.id)}" data-act="open" data-id="${t.id}"${U.page === 'matrix' ? ' tabindex="0" role="button"' : canDrag() ? ' draggable="true"' : ''}>
-<button class="chk p${t.priority}${t.status === 'done' ? ' on' : ''}" data-act="toggle" data-id="${t.id}" aria-label="Complete task">${t.status === 'done' ? ic('check', 13) : t.status === 'wontdo' ? ic('slash', 13) : ''}</button>
+<button class="chk p${t.priority}${t.status === 'done' ? ' on' : ''}" data-act="toggle" data-id="${t.id}" aria-label="Complete task">${t.status === 'done' ? ic('check', 13) : t.status === 'wontdo' ? ic(t.expired ? 'hourglass' : 'slash', 13) : ''}</button>
 <div class="tb"><div class="ttl">${taskIcon(t)}${titleHtml(t)}</div><div class="meta">${t.due ? `<span class="due${isOverdue(t) ? ' late' : ''}">${esc(dueLabel(t))}</span>` : ''}${t.repeat ? ic('repeat', 12) : ''}${metaX(t)}${remsOf(t).length ? ic('bell', 12) : ''}${noteBadge(t)}${t.subtasks.length ? (typeof subBadge === 'function' ? subBadge(t, done) : `<span>${ic('list', 12)} ${done}/${t.subtasks.length}</span>`) : ''}${t.tags.map(tagChip).join('')}</div></div>
 ${showList ? `<span class="ln" title="${esc(listLabel(l.id))}"><i style="background:${l.color}"></i>${esc(l.name)}</span>` : ''}</div>${sOpen && typeof subTreeHtml === 'function' ? subTreeHtml(t) : ''}`;
 }
@@ -433,7 +435,7 @@ function renderTasks() {
 }
 
 /* ---------- history page ---------- */
-const HIST_ICON = { add: 'plus', edit: 'notes', done: 'check-circle', reopen: 'refresh', wontdo: 'slash', delete: 'trash', restore: 'upload', purge: 'x', import: 'download' };
+const HIST_ICON = { add: 'plus', edit: 'notes', done: 'check-circle', reopen: 'refresh', wontdo: 'slash', expired: 'hourglass', delete: 'trash', restore: 'upload', purge: 'x', import: 'download' };
 const HIST_NOTE_KIND = ['app', 'settings', 'pack', 'theme', 'import']; // lines about the app, not about one record: their text is shown as it is, not in quotes
 const HIST_KIND_NAME = { task: 'Task', list: 'List', project: 'Project', habit: 'Habit', note: 'Note', template: 'Template', countdown: 'Countdown', zone: 'Time zone', board: 'Board', slot: 'Slot', contact: 'Contact', section: 'Section', entry: 'Entry', settings: 'Settings', pack: 'Pack', theme: 'Theme', import: 'Import', app: '' };
 const HIST_FIELD = { title: 'Title', due: 'Due date', time: 'Time', dur: 'Duration', priority: 'Priority', tags: 'Tags', listId: 'List', section: 'Section', repeat: 'Repeat', reminder: 'Reminder', notes: 'Notes', subtasks: 'Subtasks', start: 'Plan start', astart: 'Actual start', slotId: 'Timetable slot', name: 'Name', color: 'Colour', icon: 'Icon', goal: 'Goal', sections: 'Sections', view: 'View', days: 'Days', end: 'End', loc: 'Location', body: 'Text', pinned: 'Pin', projectId: 'Project', banner: 'Banner', columns: 'Columns', scope: 'Scope', tz: 'Time zone', kb: 'Board column', org: 'Organisation', role: 'Role', emails: 'Emails', phones: 'Phone numbers', avail: 'Available hours', contactIds: 'People', classIds: 'Classes', fields: 'Fields', vals: 'Details' };
@@ -730,7 +732,7 @@ ${typeof tlBlock === 'function' ? tlBlock('task', t) : ''}
 ${filesHtml('task', t.id)}
 <div class="subs lnks"><div class="fh"><b>${ic('check-square', 14)} Subtasks</b>${t.subtasks.length ? `<span class="fcnt">${t.subtasks.filter(x => x.done).length}/${t.subtasks.length}</span>` : ''}</div>${t.subtasks.map(s => `<div class="sub"><button class="chk sm${s.done ? ' on' : ''}" data-act="subtog" data-sid="${s.id}">${s.done ? ic('check', 11) : ''}</button><input data-sf="${s.id}" value="${esc(s.title)}" class="${s.done ? 'fin' : ''}">${s.start || s.due ? `<small class="sd" title="Subtask dates (shown in the Gantt view)">${esc(s.start && s.due ? fmtDate(s.start) + ' – ' + fmtDate(s.due) : fmtDate(s.start || s.due))}</small>` : ''}<button class="ib sm" data-act="subdel" data-sid="${s.id}">${ic('x', 14)}</button></div>`).join('')}<input id="d-subnew" placeholder="+ Add subtask" autocomplete="off"></div>
 </div>
-<div class="dfoot">${t.deleted ? `<button class="btn" data-act="restore">Restore</button><button class="btn danger" data-act="purge">Delete forever</button>` : `<button class="btn" data-act="wontdo">${t.status === 'wontdo' ? 'Reopen' : "Won't do"}</button><button class="btn" data-act="dup">Duplicate</button><button class="btn danger" data-act="del">Delete</button>`}</div>`;
+<div class="dfoot">${t.deleted ? `<button class="btn" data-act="restore">Restore</button><button class="btn danger" data-act="purge">Delete forever</button>` : (t.status === 'wontdo' ? `<button class="btn" data-act="wontdo">Reopen</button>` : `<button class="btn" data-act="wontdo">Won't do</button><button class="btn" data-act="expired" title="It can no longer be done (its time has gone by)">Expired</button>`) + `<button class="btn" data-act="dup">Duplicate</button><button class="btn danger" data-act="del">Delete</button>`}</div>`;
   fitTa($('#detail textarea[data-f="notes"]'));
   fxFlush();
 }

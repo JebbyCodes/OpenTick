@@ -1,6 +1,6 @@
 # OpenTick Privacy Policy
 
-**Last updated:** 5 December 2026
+**Last updated:** 26 December 2026
 
 ## 1. Introduction
 
@@ -22,6 +22,8 @@ Your locally stored application data remains under your control. You can export 
 
 **Diagnostic log (optional; quiet by default).** Settings → About → Diagnostic log can keep a plain-text log of what the app did, so that a problem can be found. In its default setting ("Errors") a normal session writes nothing: a line appears only when something goes wrong. You can turn it off, or turn on more detail for as long as you need it. A line holds the part of the app it came from, a message written by the programmers, and numbers, ids and error names. It never holds the text of your tasks, notes, contacts, packs or file names, and never a passphrase, recovery key, password, token, sign-in code, web address with a login in it or e-mail address, at any level of detail; this is checked by automated tests, but read the file before you share it. The log stays on the device (a file in the app's data folder, or inside the browser on the web), is limited to the size you choose and is never synced, backed up, exported with your data or sent anywhere by OpenTick. "Clear log" deletes it; deleting all your data or resetting encryption does not, so a failed reset can still be investigated. "Export log" saves a copy that you can choose to send.
 
+**Diagnostics report (optional; made only when you ask).** Settings → About and Settings → Diagnostic log can make a report of your OpenTick version, device model, operating system and browser or WebView version, screen, language and UTC offset, storage room, which features the device has, counts of things (never what they say), which integrations are switched on, and the last few problem lines of the log, so that you can paste it into a bug report. It is made when you press a button, is not stored and is **never sent anywhere by OpenTick**: you copy or save it yourself. By default it leaves out your content, names, e-mail addresses, accounts, passwords and tokens, server addresses, file paths and device serial numbers; the option *Show identifiers* adds a few more technical details (such as the full user-agent text and the host names of your servers) after warning you. On Android, an optional setting (off by default) also writes the log, with the same redaction, to the system log (logcat), which someone with a cable and USB debugging on can read.
+
 Uninstalling OpenTick may not remove every file containing application data. Back up any important information before uninstalling or resetting the application.
 
 Your preferences (theme, quiet hours, accessibility options, clock format, keyboard hints and similar choices) are part of your data: if you turn on sync they travel with everything else, sealed with your passphrase when encryption is on. Settings that describe one device (window layout and sizes, pinned views, background services, the update-check choice, the system bridge, sounds) are stored on that device only and are never synced. If you choose your own reminder sound, the audio file is kept on the device only, like an attachment: it is never synced, never sent anywhere, and is removed when you choose the built-in sound again or reset the settings.
@@ -30,7 +32,9 @@ Your preferences (theme, quiet hours, accessibility options, clock format, keybo
 
 Sync is off by default. If you turn it on, OpenTick copies your data to a location **you** choose and control (for example a WebDAV server, a Git repository, an S3-compatible bucket, or a file in a folder). The developer does not operate this service and cannot see your data. The provider you pick has its own privacy policy, and whoever runs that server can read what is stored there unless you turn on encryption.
 
-Sync credentials (such as a password or token) are kept on your device only and are not included in the synced data.
+Sync credentials (such as a password or token) are kept on your device only and are not included in the synced data. In the desktop apps they are kept in the operating system's own secure store (Windows Credential Manager, macOS Keychain or the Linux Secret Service) when it is available, and otherwise in OpenTick's own storage on the device (sealed with your device passphrase if you turned that on). The same applies to the logins described below for backup places, notifications and calendars. They are never part of your data, a backup, an export, a sync file, the log or a diagnostics report.
+
+**Automatic backups (optional, off by default).** Settings → Backups & restore can save a copy of your data on a schedule. The places are a folder on your device, a place inside OpenTick on your device, Google Drive, OneDrive, Dropbox, a WebDAV server or S3-compatible storage that **you** choose, and you can add several (a "3-2-1" plan). Nothing is saved anywhere until you choose a place. With encryption on, a backup is encrypted on your device before it leaves; if it is off, OpenTick will not upload a backup to a cloud or server place unless you confirm. The service you choose has its own privacy policy and can see the file's name, size and time. The developer cannot see any of it. Where the places are and their schedule are this device's own and are not part of your data.
 
 ## 5. Encryption
 
@@ -57,6 +61,7 @@ Depending on the platform, OpenTick may ask for:
 - **Exact alarms (Android)** – so reminders arrive on time.
 - **Foreground service (Android)** – only for the optional persistent timetable notification.
 - **File access** – only for files you choose to attach, import or export.
+- **Vibration (phones and tablets)** – only for the optional tactile feedback (Settings → Accessibility).
 
 OpenTick does not request access to your contacts, location, camera, microphone or accounts. Time zones are read from your device's own settings; your location is never used.
 
@@ -64,7 +69,7 @@ OpenTick does not request access to your contacts, location, camera, microphone 
 
 ## 8. Network connections and third-party services
 
-OpenTick makes network requests only when you ask it to: for example to sync with the provider you configured, to load an embedded video, audio or web player that you put in a note, or to check for a newer version (see below). Those services are governed by their own privacy policies.
+OpenTick makes network requests only when you ask it to: for example to sync with the provider you configured, to back up to a place you chose, to send a notification or exchange calendar events with a service you set up (below), to load an embedded video, audio or web player that you put in a note, or to check for a newer version (see below). Those services are governed by their own privacy policies.
 
 **Update check.** It is off by default. If you turn on Settings → About & privacy → "Check for updates automatically", OpenTick asks GitHub's public release information for this project (api.github.com) whether a newer release exists, at most once a day while the app is open. "Check now" sends one such request, only when you press it. The request contains nothing about you, your data or your settings; as with any web request, GitHub can see the IP address it comes from and a generic client name, and handles that under its own privacy policy. OpenTick uses the answer only to show the version number and a link to the release page, and never downloads or installs anything by itself.
 
@@ -78,9 +83,13 @@ OpenTick makes network requests only when you ask it to: for example to sync wit
 
 **Reporting a problem with a pack.** The *Report a problem* button on a library pack or bundle sends the pack's id and version, the kind of problem you pick and the text you write, and, only if you leave *Include technical details* ticked, the OpenTick version, the platform (for example Windows or Android), the pack format and up to ten of the pack's own warnings. It never sends anything from your data, and it needs no account. Unless you choose *security*, the library service files it as a **public issue** on the project's GitHub, so do not write anything private in it; a *security* report is kept privately for the maintainers instead. *Open on the website* simply opens the library's page for that pack in your browser.
 
+**Notifications to other apps (optional, off by default).** Settings → Widgets & integrations can send a short message to a notification service you set up (ntfy, Gotify, Apprise or a webhook, on a server you choose, which may be ntfy.sh) when something happens in OpenTick, such as a backup failing. The message says what happened (for example "Backup failed", and the name of the place) and never contains your tasks, notes or other content. Nothing is sent until you add a service and switch events on; *Send a test notification* sends one message when you press it. Anyone who can read that service's topic can read the messages, so on a public server choose a topic name nobody can guess, or use your own server.
+
+**Calendars (optional, off by default).** Settings → Widgets & integrations → Calendars can read events from, and write your task titles and dates to, a calendar you connect (an .ics address, a CalDAV server, Google Calendar or a Microsoft calendar), only while you have it switched on and OpenTick is open. Task titles and dates leave your device for that calendar service when you let it write. Google and Microsoft sign-ins happen in your own browser; OpenTick never sees your password, keeps only the access it was given in the secure store described above, and asks Google to revoke it when you disconnect. Microsoft provides no way for an app to revoke its own access, so after disconnecting you can remove OpenTick in your Microsoft account's app permissions. Those services have their own privacy policies.
+
 Third-party services that you access independently, including GitHub when viewing the project's website or reporting an issue, are governed by their own privacy policies.
 
-If future versions introduce optional online features, integrations, or telemetry, this policy will be updated to describe the relevant data handling.
+There is still no telemetry, analytics or crash reporting. If future versions introduce optional online features, integrations, or telemetry, this policy will be updated to describe the relevant data handling.
 
 ## 9. Data sharing and sale
 

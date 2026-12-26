@@ -10,6 +10,7 @@ const DW_TOOLS = [['select', 'Select and move (V)'], ['pen', 'Pen (P)'], ['marke
 const DW_KEYS = { v: 'select', p: 'pen', m: 'marker', h: 'hi', e: 'eraser', l: 'line', a: 'arrow', r: 'rect', o: 'ellipse', g: 'poly', t: 'text' };
 const DW_SHAPES = ['line', 'arrow', 'rect', 'rrect', 'ellipse', 'tri', 'star'];
 const DW_PAGES = [['Wide (1200 × 800)', 1200, 800], ['Square (1000 × 1000)', 1000, 1000], ['A4 portrait (1000 × 1414)', 1000, 1414], ['A4 landscape (1414 × 1000)', 1414, 1000], ['Phone screen (800 × 1400)', 800, 1400], ['Slide (1600 × 900)', 1600, 900]];
+const DW_LOOKS = [['light', 'Light (paper as saved)'], ['dark', 'Dark (a light paper shown dark)'], ['follow', 'Follow the app (light or dark)']];
 const DW_PAPERS = [['#ffffff', 'White'], ['#fffbe6', 'Cream'], ['#eef1f6', 'Grey'], ['#1c1c1e', 'Dark'], ['#000000', 'Black'], ['', 'Transparent']];
 
 const dwClamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -32,7 +33,7 @@ function dwEdit(id, o) {
   if (!d) { d = o.drawing || drNew({ name: o.name || '', w: o.w || (window.innerWidth < 700 ? 800 : 1200), h: o.h || (window.innerWidth < 700 ? 1100 : 800), bg: o.bg || cfg.bg, paper: o.paper != null ? o.paper : cfg.paper, strokes: o.strokes || [], from: o.from }); if (!o.drawing && !o.fromTheme) { const th = typeof plookDraw === 'function' ? plookDraw() : null; if (th && th.paperColor && o.paper == null) d.paper = th.paperColor; if (th && th.paper && !o.bg) d.bg = th.paper; } }
   return new Promise(res => {
     const back = document.activeElement, root = document.createElement('div'); root.id = 'dwed'; root.className = 'dwed'; root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-label', 'Drawing editor');
-    DW = { d, isNew: !wasStored, cfg, tool: cfg.tool === 'select' && !d.strokes.length ? 'pen' : cfg.tool, color: dwInk(d), width: cfg.width, opacity: cfg.opacity, fill: cfg.fill, view: { x: 0, y: 0, k: 1 }, undo: [], redo: [], sel: new Set(), ptrs: new Map(), root, res, back, penAt: -1e9, fit: true };
+    DW = { d, isNew: !wasStored, cfg, tool: cfg.tool === 'select' && !d.strokes.length ? 'pen' : cfg.tool, color: dwInk(d), width: cfg.width, opacity: cfg.opacity, fill: cfg.fill, view: { x: 0, y: 0, k: 1 }, undo: [], redo: [], sel: new Set(), ptrs: new Map(), root, res, back, penAt: -1e9, fit: true, look: drLook(), hard: new Map() };
     root.innerHTML = dwHtml(); document.body.append(root); document.body.classList.add('dw-open');
     DW.stage = $('.dw-stage', root); DW.base = $('.dw-base', root); DW.live = $('.dw-live', root); DW.status = $('.dw-status', root);
     dwBind(root); dwResize(); dwFit(); dwRedraw(); dwSyncUi(); const nm = $('.dw-name', root); if (nm) nm.value = d.name || '';
@@ -57,7 +58,7 @@ function dwHtml() {
     <button type="button" class="ib" data-dw="page" title="Page: size and paper" aria-label="Page: size and paper">${ic('dw-grid', 18)}</button>
     <button type="button" class="ib dw-kit" data-dw="kit" title="Stencils from your packs" aria-label="Stencils from your packs" hidden>${ic('dw-palette', 18)}</button>
     <button type="button" class="ib" data-dw="more" title="Export, import and more" aria-label="Export, import and more">${ic('more', 18)}</button></div>
-  <div class="dw-stage" tabindex="-1"><canvas class="dw-base"></canvas><canvas class="dw-live"></canvas><textarea class="dw-ta" hidden aria-label="Text" rows="1"></textarea><div class="dw-status" role="status" aria-live="polite"></div></div>
+  <div class="dw-stage" tabindex="-1"><canvas class="dw-base"></canvas><canvas class="dw-live"></canvas><textarea class="dw-ta" hidden aria-label="Text" rows="1"></textarea><div class="dw-status" role="status" aria-live="polite"></div><div class="dw-hint" role="status" hidden><span class="dw-hint-t"></span><span class="dw-hint-b"><button type="button" class="btn sm" data-dw="look-adapt">Outline them</button><button type="button" class="btn sm" data-dw="look-light">Show the page as saved</button><button type="button" class="ib sm" data-dw="look-hide" title="Dismiss" aria-label="Dismiss">${ic('x', 14)}</button></span></div></div>
   <div class="dw-dock"><div class="dw-tools" role="toolbar" aria-label="Drawing tools">${tools}</div>
     <div class="dw-opts"><div class="dw-sws" role="group" aria-label="Colours"></div>
       <label class="dw-rng"><span>Size</span><input type="range" min="1" max="60" step="1" data-dwr="width" aria-label="Line size"><b data-dwv="width"></b></label>
@@ -130,31 +131,45 @@ function dwZoom(f, cx, cy) {
   const v = DW.view, k = dwClamp(v.k * f, 0.05, 12); if (cx == null) { cx = DW.sw / 2; cy = DW.sh / 2; }
   DW.view = { k, x: cx - (cx - v.x) * (k / v.k), y: cy - (cy - v.y) * (k / v.k) }; DW.fit = false; dwRedraw(); dwLive(); dwSyncUi();
 }
+// how the page LOOKS on this device (light / dark, and whether hard-to-see ink gets a halo); nothing here is saved into the drawing
+const dwBack = () => drShownPaper(DW.d.paper, DW.look.view) || drBackdrop('', DW.look.view, '');
+const dwDesk = () => (DW.desk === undefined ? (DW.desk = drParseColor(getComputedStyle(DW.stage).backgroundColor) || '') : DW.desk); // the colour around the page, as the theme makes it
+const dwChrome = () => drChrome(dwBack(), dwDesk());
+const dwHalo = s => (DW.look.adapt && drHardToSee(s, dwBack()) ? { halo: drHaloFor(s) } : null);
 function dwRedraw(o) {
   if (!DW) return; o = o || {}; const c = DW.base, g = c.getContext('2d'); if (!g) return; const v = DW.view, dp = DW.dpr;
   g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height); g.setTransform(dp * v.k, 0, 0, dp * v.k, dp * v.x, dp * v.y);
-  drPaintPage(g, DW.d, { editor: true, onImg: () => { if (DW) dwRedraw(); } });
-  const skip = o.skip; for (const s of o.strokes || DW.d.strokes) if (!skip || !skip.has(s.id)) drPaintStroke(g, s);
+  drPaintPage(g, DW.d, { editor: true, view: DW.look.view, desk: dwDesk(), px: 1 / v.k, onImg: () => { if (DW) dwRedraw(); } });
+  const skip = o.skip; for (const s of o.strokes || DW.d.strokes) if (!skip || !skip.has(s.id)) drPaintStroke(g, s, dwHalo(s));
+  dwHint();
 }
+// the strokes that are hard to see on this page, and a way out that is never taken silently
+function dwHard() { const bk = dwBack(); let n = 0; for (const s of DW.d.strokes) { const k = s.c + '|' + s.o + '|' + s.k + '|' + bk; let h = DW.hard.get(k); if (h === undefined) { h = drHardToSee(s, bk); if (DW.hard.size > 400) DW.hard.clear(); DW.hard.set(k, h); } if (h) n++; } return n; }
+function dwHint() {
+  const el = $('.dw-hint', DW.root); if (!el) return; const n = DW.look.adapt || DW.hintOff || DW.look.view !== 'dark' ? 0 : dwHard(); // only a page that was turned dark can hide ink that was visible on the paper it was drawn on
+  el.hidden = !n; if (!n) return; $('.dw-hint-t', el).textContent = (n === 1 ? '1 stroke is' : n + ' strokes are') + ' hard to see on this dark page. Their colours are not changed.';
+}
+// change how pages look on this device (a setting of this device: it is not part of any drawing)
+function dwSetLook(patch) { drCfgSet(patch); DW.look = drLook(); DW.hard.clear(); DW.hintOff = false; dwRedraw(); dwLive(); dwSyncUi(); toast(patch.adapt != null ? (patch.adapt ? 'Hard-to-see strokes get an outline on this screen' : 'No outline on strokes') : 'Page look: ' + (DW_LOOKS.find(l => l[0] === patch.view) || [0, ''])[1].split(' (')[0]); }
 let dwRaf = 0;
 function dwLive() { if (!DW || dwRaf) return; dwRaf = requestAnimationFrame(() => { dwRaf = 0; if (DW) dwPaintLive(); }); }
 function dwPaintLive() {
   const c = DW.live, g = c.getContext('2d'), v = DW.view, dp = DW.dpr, lv = DW.lv; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height); g.setTransform(dp * v.k, 0, 0, dp * v.k, dp * v.x, dp * v.y);
   const px = 1 / v.k;
   if (lv) {
-    if (lv.kind === 'free') { const s = lv.straight ? dwMake({ k: 'line', c: DW.color, o: lv.o, w: lv.w, p: lv.straight }) : dwFreeStroke(lv, true); if (s) drPaintStroke(g, s); }
-    else if (lv.kind === 'shape') { const s = dwShapeStroke(lv); if (s) drPaintStroke(g, s); }
-    else if (lv.kind === 'move' || lv.kind === 'scale') for (const s of lv.preview || []) drPaintStroke(g, s);
-    else if (lv.kind === 'marquee') { g.save(); g.setLineDash([5 * px, 4 * px]); g.lineWidth = px; g.strokeStyle = '#4772fa'; g.fillStyle = 'rgba(71,114,250,.10)'; const x = Math.min(lv.a[0], lv.b[0]), y = Math.min(lv.a[1], lv.b[1]); g.fillRect(x, y, Math.abs(lv.b[0] - lv.a[0]), Math.abs(lv.b[1] - lv.a[1])); g.strokeRect(x, y, Math.abs(lv.b[0] - lv.a[0]), Math.abs(lv.b[1] - lv.a[1])); g.restore(); }
+    if (lv.kind === 'free') { const s = lv.straight ? dwMake({ k: 'line', c: DW.color, o: lv.o, w: lv.w, p: lv.straight }) : dwFreeStroke(lv, true); if (s) drPaintStroke(g, s, dwHalo(s)); }
+    else if (lv.kind === 'shape') { const s = dwShapeStroke(lv); if (s) drPaintStroke(g, s, dwHalo(s)); }
+    else if (lv.kind === 'move' || lv.kind === 'scale') for (const s of lv.preview || []) drPaintStroke(g, s, dwHalo(s));
+    else if (lv.kind === 'marquee') { g.save(); g.setLineDash([5 * px, 4 * px]); g.lineWidth = px * 1.2; g.strokeStyle = dwChrome().acc; g.fillStyle = dwChrome().acc + '1a'; const x = Math.min(lv.a[0], lv.b[0]), y = Math.min(lv.a[1], lv.b[1]); g.fillRect(x, y, Math.abs(lv.b[0] - lv.a[0]), Math.abs(lv.b[1] - lv.a[1])); g.strokeRect(x, y, Math.abs(lv.b[0] - lv.a[0]), Math.abs(lv.b[1] - lv.a[1])); g.restore(); }
   }
-  if (DW.poly) { const p = DW.poly, pts = p.pts.slice(); if (p.cur) pts.push(p.cur); const s = pts.length > 1 ? dwMake({ k: 'poly', c: DW.color, o: DW.opacity, w: DW.width, p: pts.flat(), z: 0 }) : null; if (s) drPaintStroke(g, s); g.save(); g.fillStyle = '#4772fa'; for (const [i, q] of p.pts.entries()) { g.beginPath(); g.arc(q[0], q[1], (i ? 3.5 : 5.5) * px, 0, 7); g.fill(); } g.restore(); }
+  if (DW.poly) { const p = DW.poly, pts = p.pts.slice(); if (p.cur) pts.push(p.cur); const s = pts.length > 1 ? dwMake({ k: 'poly', c: DW.color, o: DW.opacity, w: DW.width, p: pts.flat(), z: 0 }) : null; if (s) drPaintStroke(g, s, dwHalo(s)); g.save(); g.fillStyle = dwChrome().acc; for (const [i, q] of p.pts.entries()) { g.beginPath(); g.arc(q[0], q[1], (i ? 3.5 : 5.5) * px, 0, 7); g.fill(); } g.restore(); }
   if (DW.sel.size && !(lv && (lv.kind === 'move' || lv.kind === 'scale'))) dwPaintSel(g, px);
   else if (lv && (lv.kind === 'move' || lv.kind === 'scale') && lv.preview && lv.preview.length) dwPaintSel(g, px, lv.preview);
-  if (DW.hover && (DW.tool === 'eraser' || (lv && lv.kind === 'erase'))) { g.save(); g.lineWidth = px; g.strokeStyle = '#7c828d'; g.setLineDash([3 * px, 3 * px]); g.beginPath(); g.arc(DW.hover[0], DW.hover[1], dwEraseR(), 0, 7); g.stroke(); g.restore(); }
+  if (DW.hover && (DW.tool === 'eraser' || (lv && lv.kind === 'erase'))) { g.save(); g.lineWidth = px * 1.2; g.strokeStyle = dwChrome().ring; g.setLineDash([3 * px, 3 * px]); g.beginPath(); g.arc(DW.hover[0], DW.hover[1], dwEraseR(), 0, 7); g.stroke(); g.restore(); }
 }
 function dwSelBox(list) { const l = list || DW.d.strokes.filter(s => DW.sel.has(s.id)); return drBBoxAll(l); }
 function dwPaintSel(g, px, list) {
-  const b = dwSelBox(list); if (!b) return; g.save(); g.lineWidth = px * 1.2; g.strokeStyle = '#4772fa'; g.setLineDash([5 * px, 4 * px]); g.strokeRect(b.l, b.t, b.r - b.l, b.b - b.t); g.setLineDash([]); g.fillStyle = '#fff';
+  const b = dwSelBox(list); if (!b) return; const ch = dwChrome(); g.save(); g.lineWidth = px * 1.2; g.strokeStyle = ch.acc; g.setLineDash([5 * px, 4 * px]); g.strokeRect(b.l, b.t, b.r - b.l, b.b - b.t); g.setLineDash([]); g.fillStyle = ch.handle;
   for (const [x, y] of [[b.l, b.t], [b.r, b.t], [b.r, b.b], [b.l, b.b]]) { g.beginPath(); g.rect(x - 5 * px, y - 5 * px, 10 * px, 10 * px); g.fill(); g.stroke(); } g.restore();
 }
 const dwEraseR = () => (9 + DW.width * 1.4) / DW.view.k;
@@ -164,7 +179,8 @@ const dwPt = e => { const r = DW.rect || DW.stage.getBoundingClientRect(), v = D
 function dwGestStart() { const a = [...DW.ptrs.values()]; const cx = (a[0].x + a[1].x) / 2, cy = (a[0].y + a[1].y) / 2, dist = Math.hypot(a[1].x - a[0].x, a[1].y - a[0].y) || 1; return { cx, cy, dist, view: { ...DW.view } }; }
 function dwCancelLive() { DW.lv = null; clearTimeout(DW.holdT); dwLive(); }
 function dwDown(e) {
-  if (!DW) return; const st = DW.stage; DW.rect = st.getBoundingClientRect(); if (e.pointerType === 'pen') DW.penAt = performance.now();
+  if (!DW || (e.target.closest && e.target.closest('.dw-hint'))) return; /* the hint's buttons are buttons, not paper */
+  const st = DW.stage; DW.rect = st.getBoundingClientRect(); if (e.pointerType === 'pen') DW.penAt = performance.now();
   if (DW.text) { e.preventDefault(); dwTextEnd(true); return; } if (document.activeElement !== st && st.focus) st.focus({ preventScroll: true });
   if (e.pointerType === 'touch') {
     DW.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -352,6 +368,7 @@ async function dwDo(act, el) {
   if (act === 'del') { const ids = DW.sel; if (ids.size) { const n = DW.d.strokes.filter(s => !ids.has(s.id)); DW.sel = new Set(); dwCommit(n); dwLive(); } return; }
   if (act === 'dup') return dwDuplicate();
   if (act === 'front' || act === 'back') { const s = dwSelected(), rest = DW.d.strokes.filter(x => !DW.sel.has(x.id)); if (s.length) dwCommit(act === 'front' ? [...rest, ...s] : [...s, ...rest]); return; }
+  if (act === 'look-adapt') return dwSetLook({ adapt: true }); if (act === 'look-light') return dwSetLook({ view: 'light' }); if (act === 'look-hide') { DW.hintOff = true; dwHint(); return; }
   if (act === 'page') return dwPageMenu(); if (act === 'more') return dwMoreMenu(); if (act === 'kit') return dwKitMenu();
   void el;
 }
@@ -376,8 +393,9 @@ function dwKey(e) {
 
 /* ---------- menus ---------- */
 async function dwPageMenu() {
-  const d = DW.d, items = [...DW_PAGES.map(([n]) => ({ label: n })), { label: 'Fit the page to the drawing' }, ...['plain', 'grid', 'lines', 'dots'].map(b => ({ label: 'Paper: ' + { plain: 'plain', grid: 'squared', lines: 'ruled', dots: 'dotted' }[b] + (d.bg === b ? ' ✓' : '') })), ...DW_PAPERS.map(([c, n]) => ({ label: 'Colour: ' + n + (d.paper === c ? ' ✓' : ''), ...(c ? { color: c } : {}) })), ...drKits().flatMap(k => k.papers.map(p => ({ label: 'Paper: ' + p.name + ' · ' + k.packName, pk: p })))];
+  const d = DW.d, items = [...DW_PAGES.map(([n]) => ({ label: n })), { label: 'Fit the page to the drawing' }, ...['plain', 'grid', 'lines', 'dots'].map(b => ({ label: 'Paper: ' + { plain: 'plain', grid: 'squared', lines: 'ruled', dots: 'dotted' }[b] + (d.bg === b ? ' ✓' : '') })), ...DW_PAPERS.map(([c, n]) => ({ label: 'Colour: ' + n + (d.paper === c ? ' ✓' : ''), ...(c ? { color: c } : {}) })), ...DW_LOOKS.map(([v, n]) => ({ label: 'Look on this device: ' + n + (drCfg().view === v ? ' ✓' : ''), look: v })), { label: 'Keep every stroke visible (outline)' + (drCfg().adapt ? ' ✓' : ''), look: 'adapt' }, ...drKits().flatMap(k => k.papers.map(p => ({ label: 'Paper: ' + p.name + ' · ' + k.packName, pk: p })))];
   const i = await askMenu('Page', items); if (i == null || !DW) return; const nP = DW_PAGES.length;
+  if (items[i].look) { dwSetLook(items[i].look === 'adapt' ? { adapt: !drCfg().adapt } : { view: items[i].look }); return; }
   DW.undo.push(dwSnapNow()); DW.redo = [];
   if (i < nP) { d.w = DW_PAGES[i][1]; d.h = DW_PAGES[i][2]; }
   else if (i === nP) { const b = drBBoxAll(d.strokes); if (!b) { DW.undo.pop(); return; } const m = 30, mv = d.strokes.map(s => drMove(s, m - b.l, m - b.t)); d.strokes = mv; d.w = Math.max(16, Math.min(8000, Math.ceil(b.r - b.l + m * 2))); d.h = Math.max(16, Math.min(8000, Math.ceil(b.b - b.t + m * 2))); }

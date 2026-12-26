@@ -98,7 +98,7 @@ function pkaRestore(r, snap) { for (const k of Object.keys(r)) delete r[k]; Obje
 // The audit records the real section, so "a record this pack made" still holds after a slot is pointed somewhere else.
 function pkApi(packId) {
   const real = target => saConcrete(packId, target) || '', tgt = target => real(target) || target, adp = target => saAdapter(real(target));
-  const refuse = (op, target, cap, r, rec) => { pkAudit({ packId, op, target: tgt(target), rec, ok: false, cap: r.missing || pkpKey(target, cap), why: r.why }); return { ok: false, missing: r.missing, why: r.why }; };
+  const refuse = (op, target, cap, r, rec) => { if (typeof nfEmit === 'function') nfEmit('permission-denied', { key: packId + ':' + (r.missing || pkpKey(target, cap)) }); pkAudit({ packId, op, target: tgt(target), rec, ok: false, cap: r.missing || pkpKey(target, cap), why: r.why }); return { ok: false, missing: r.missing, why: r.why }; };
   const gate = (op, target, cap, ctx, rec) => { const r = pkCan(packId, target, cap, ctx); return r.ok ? r : { fail: refuse(op, target, cap, r, rec) }; };
   const done = (op, target, cap, rec, extra = {}) => { pkAudit({ packId, op, target: tgt(target), rec, ok: true, cap: pkpKey(target, cap) }); return { ok: true, ...extra }; };
   const myEntry = id => { const e = S.centries.find(x => x.id === id), s = e && S.csections.find(x => x.id === e.sid); return e && s && s.packId === packId ? e : null; }; // (a pack can only link its own entries)

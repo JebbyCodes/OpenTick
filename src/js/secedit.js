@@ -1,8 +1,17 @@
 /* OpenTick secedit: rename a section and change its icon and colour; how the phone's tab bar sizes itself. */
 
 // the phone's tab bar is as tall as its tallest (wrapped) label; the page keeps that much room at the bottom through --tabh (secedit.css)
-function tabHeightSync() { const el = $('#tabbar'); if (!el) return; const h = el.offsetHeight; if (h > 0) document.documentElement.style.setProperty('--tabh', h + 'px'); }
+// --tabh: how tall the bar is when it is shown (the page keeps that much room); --tabv: how much of the bottom edge it covers right now (0 while it is hidden). The dock with the time and Sync, the + button,
+// the toast and the batch bar all sit above --tabv, so a taller bar (wrapped labels, a big font, the home-indicator strip) never covers them
+function tabHeightSync() {
+  const el = $('#tabbar'); if (!el) return; const h = el.offsetHeight, st = document.documentElement && document.documentElement.style; if (!st) return;
+  const rail = h > 0 && h > el.offsetWidth; // (on a short landscape phone screen the bar is a rail at the left: it takes width, not height)
+  if (h > 0 && !rail) st.setProperty('--tabh', h + 'px'); st.setProperty('--tabv', (h > 0 && !rail ? h : 0) + 'px'); st.setProperty('--railw', (rail ? el.offsetWidth : 0) + 'px');
+}
 window.addEventListener('resize', () => { try { tabHeightSync(); } catch (e) { /* the bar is not on screen */ } });
+window.addEventListener('orientationchange', () => { try { setTimeout(tabHeightSync, 120); } catch (e) { /* ignore */ } });
+// the bar changes height without the window changing: labels wrap once the fonts are in, the section list changes, a note opens and hides it
+if (typeof ResizeObserver === 'function' && typeof document !== 'undefined') { const el = document.getElementById && document.getElementById('tabbar'); if (el) { try { new ResizeObserver(() => { try { tabHeightSync(); } catch (e) { /* ignore */ } }).observe(el, { box: 'border-box' }); } catch (e) { /* no observer */ } } }
 
 /* ---------- a section's own name, icon and colour ----------
    S.settings.secLook = { <section id>: { name, icon, color } }, each part optional (left out = the built-in one). It is a synced preference, so the

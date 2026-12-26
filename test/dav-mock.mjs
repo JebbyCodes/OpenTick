@@ -11,11 +11,21 @@ export function davServer({ user = 'me', pass = 'secret', etags = true, dirs = [
     // cors: behave like a server configured for browser clients (preflight + exposed ETag)
     const CORS = cors ? { 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'ETag' } : {};
     const done = (c, h = {}, b) => { res.writeHead(c, { ...CORS, ...h }); res.end(b); };
-    if (req.method === 'OPTIONS') return cors ? done(204, { 'Access-Control-Allow-Methods': 'GET, PUT, MKCOL, PROPFIND, OPTIONS', 'Access-Control-Allow-Headers': 'Authorization, Content-Type, If-Match, If-None-Match' }) : done(405);
+    if (req.method === 'OPTIONS') return cors ? done(204, { 'Access-Control-Allow-Methods': 'GET, PUT, MKCOL, PROPFIND, DELETE, OPTIONS', 'Access-Control-Allow-Headers': 'Authorization, Content-Type, If-Match, If-None-Match' }) : done(405);
     if (req.headers.authorization !== 'Basic ' + Buffer.from(user + ':' + pass).toString('base64')) return done(401);
     let body = ''; req.on('data', c => body += c); req.on('end', () => {
       const f = files.get(path), tag = f && etags ? { ETag: f.etag } : {};
+      if (req.method === 'PROPFIND') { // Depth 1 listing of a folder (what Nextcloud / Apache answer, simplified)
+        if (srv.noList) return done(405);
+        const dir = path.replace(/\/+$/, '');
+        if (!D.has(dir)) return done(404);
+        const kids = [...files.keys()].filter(p => p.startsWith(dir + '/') && !p.slice(dir.length + 1).includes('/'));
+        const xml = `<?xml version="1.0"?><d:multistatus xmlns:d="DAV:"><d:response><d:href>${dir}/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat></d:response>` + kids.map(p => `<d:response><d:href>${encodeURI(p).replace(/&/g, '&amp;')}</d:href><d:propstat><d:prop><d:resourcetype/><d:getcontentlength>${Buffer.byteLength(files.get(p).body)}</d:getcontentlength></d:prop></d:propstat></d:response>`).join('') + '</d:multistatus>';
+        return done(207, { 'Content-Type': 'application/xml' }, xml);
+      }
+      if (req.method === 'DELETE') { if (srv.noDelete) return done(405); if (!f) return done(404); files.delete(path); return done(204); }
       if (req.method === 'GET') {
+        if (srv.getHook) { const r = srv.getHook(path, f); if (r) return done(r.status || 200, {}, r.body); }
         if (!f) return done(404);
         if (etags && req.headers['if-none-match'] === f.etag) return done(304, tag);
         return done(200, { 'Content-Type': 'application/json', ...tag }, f.body);

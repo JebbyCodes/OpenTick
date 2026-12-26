@@ -7,7 +7,7 @@
    md.js asks MD_TASK for the html, so every place that renders Markdown gets this. Nothing here stores anything: the text holds only the reference. */
 
 const TP_REF = /^(?:"([^"]{1,200})"|([\w-]{3,40}))(?:@(\d{4}-\d{2}-\d{2}))?(?:\.([a-z]{2,12}))?$/i;
-const tpStatus = t => ({ open: 'Open', done: 'Completed', wontdo: "Won't do" }[t.status] || 'Open');
+const tpStatus = t => (t.status === 'wontdo' && t.expired ? 'Expired' : { open: 'Open', done: 'Completed', wontdo: "Won't do" }[t.status] || 'Open');
 const tpDay = ms => (ms ? fmtDate(ymd(new Date(ms))) : '');
 // every property you can show: [key, label, fn(view) -> text]. `view` is the task, or the occurrence of it that was asked for (see tpOcc)
 const TP_PROPS = [

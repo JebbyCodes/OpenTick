@@ -126,7 +126,7 @@ document.addEventListener('pointerdown', e => {
     let items = null; try { items = pinCtxItems(p.el); } catch (x) { items = null; }
     if (!items) { PIN.press = null; return; }
     PIN.fired = true; PIN.press = null;
-    try { if (navigator.vibrate) navigator.vibrate(10); } catch (x) { /* no vibration */ }
+    buzz(10);
     ctxOpen(p.x, p.y + 10, items);
   }, 480);
 }, true);

@@ -37,12 +37,31 @@ async function syncSecretsLoad() {
   try { const b = JSON.parse(await vOpen(JSON.parse(raw), 'cred')), c = Sync.cfg; c.webdav.pass = (b.webdav || {}).pass || ''; c.git.token = (b.git || {}).token || ''; c.s3.secret = (b.s3 || {}).secret || ''; SYNC_SEC_OK = true; } catch (e) { /* stays locked: the logins are kept as they are */ }
 }
 function syncSecretsWipe() { const c = Sync.cfg; if (c && vaultOn()) { c.webdav.pass = ''; c.git.token = ''; c.s3.secret = ''; SYNC_SEC_OK = false; } }
+const SYNC_OS = 'opentick.sync.logins', syncOsMarked = () => { try { return localStorage.getItem(SYNC_SEC) === '{"os":1}'; } catch (e) { return false; } };
+const syncBlank = c => ({ ...c, webdav: { ...c.webdav, pass: '' }, git: { ...c.git, token: '' }, s3: { ...c.s3, secret: '' } });
+// 0.12.0: where the OS has a secure store the logins live there (secret.js). They are moved only after the store returned them identical; until then (and when it does not answer) they stay as they were.
+function syncSecretsToOs() {
+  if (typeof secretOs !== 'function' || !secretOs() || vaultLocalOn() || !SYNC_SEC_OK) return;
+  secBusy = secBusy.then(async () => {
+    try {
+      if (vaultLocalOn()) return; // the device passphrase was switched on meanwhile: the sealed entry is the one that counts
+      const body = syncSecrets(Sync.cfg), any = body.webdav.pass || body.git.token || body.s3.secret;
+      if (!any) { if (syncOsMarked()) { await secretDrop(SYNC_OS); localStorage.removeItem(SYNC_SEC); } return; }
+      if (!(await secretPut(SYNC_OS, JSON.stringify(body)))) return;
+      localStorage.setItem(SYNC_KEY, JSON.stringify(syncBlank(Sync.cfg))); localStorage.setItem(SYNC_SEC, '{"os":1}');
+    } catch (e) { /* the readable entry is still right */ }
+  });
+}
+async function syncOsLoad() {
+  if (!syncOsMarked()) return; await secretInit(); if (!secretOs()) return;
+  try { const b = JSON.parse(await secretGet(SYNC_OS)), c = Sync.cfg; c.webdav.pass = (b.webdav || {}).pass || ''; c.git.token = (b.git || {}).token || ''; c.s3.secret = (b.s3 || {}).secret || ''; SYNC_SEC_OK = true; } catch (e) { /* stays unread: nothing overwrites what the store has */ }
+}
 function saveSyncCfg() {
   if (Vault.locked) return;
   const c = Sync.cfg;
   try {
-    if (vaultLocalOn()) { localStorage.setItem(SYNC_KEY, JSON.stringify({ ...c, webdav: { ...c.webdav, pass: '' }, git: { ...c.git, token: '' }, s3: { ...c.s3, secret: '' } })); if (SYNC_SEC_OK) syncSecretsStore(); }
-    else if (SYNC_SEC_OK) { localStorage.setItem(SYNC_KEY, JSON.stringify(c)); localStorage.removeItem(SYNC_SEC); }
+    if (vaultLocalOn()) { localStorage.setItem(SYNC_KEY, JSON.stringify(syncBlank(c))); if (SYNC_SEC_OK) { syncSecretsStore(); if (typeof secretOs === 'function' && secretOs()) secBusy = secBusy.then(() => secretDrop(SYNC_OS)); } } // (a login the OS store held before is removed there: it is sealed with the passphrase now)
+    else if (SYNC_SEC_OK) { if (syncOsMarked() && typeof secretOs === 'function' && secretOs()) localStorage.setItem(SYNC_KEY, JSON.stringify(syncBlank(c))); else { localStorage.setItem(SYNC_KEY, JSON.stringify(c)); localStorage.removeItem(SYNC_SEC); } syncSecretsToOs(); }
   } catch (e) { /* ignore */ }
   if (typeof cloudSave === 'function') cloudSave(); // the cloud-backup sign-ins (cloudbk.js) are stored the same way, so they follow every change of the encryption setting
 }
@@ -377,7 +396,7 @@ async function syncNow(manual) {
     // sealed sync needs the key before anything is read or written; nothing is ever uploaded readable by mistake
     if (vaultScope('sync') && !Vault.key && !(await vaultEnsureKey(!!manual))) throw syncErr('Locked: enter your passphrase to sync');
     for (let n = 0; ; n++) {
-      if (n >= 4) throw syncErr('The server keeps changing underneath us — will try again shortly');
+      if (n >= 4) { if (typeof nfEmit === 'function') nfEmit('sync-conflict', { key: 'cas' }); throw syncErr('The server keeps changing underneath us — will try again shortly'); }
       flush();
       const r = await P.read(pc, c.rev);
       flush(); // anything typed while we were waiting on the network is stamped before we merge
@@ -402,6 +421,7 @@ async function syncNow(manual) {
     const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
     const msg = e && e.sync ? e.message : e && e.vault ? e.message : 'Sync failed: ' + ((e && e.message) || e);
     setSync(offline ? 'offline' : 'error', msg);
+    if (!offline && typeof nfEmit === 'function') nfEmit('sync-failed', { key: String(msg).slice(0, 40), detail: String(msg).slice(0, 140) });
     (offline || (e && (e.sync || e.vault)) ? logW : logE)('sync', offline ? 'sync skipped: offline' : 'sync stopped', { provider: c.provider, manual: !!manual, reason: offline ? '' : e && (e.sync || e.vault) ? e.message : '', err: offline || (e && (e.sync || e.vault)) ? null : e, ms: Date.now() - t0 });
     if (manual) toast(msg);
     if (!offline && !(e && (e.sync || e.vault) && /rejected the login|refusing|Locked|not unlocked|passphrase this device/.test(e.message))) scheduleSync(60000);

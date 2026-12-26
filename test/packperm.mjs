@@ -144,6 +144,28 @@ assert.ok(/Confirm/.test(B.__run('pkpSettingsNote()')), 'Settings offers to conf
 assert.equal(A.__run('pkpUnconfirmed()'), false, 'the device that decided never has to confirm');
 // revoking on one device takes effect on the other as soon as they sync
 wait(3000); B.__run(`pkpRevoke('rt', 'tasks.search_records')`); B.flush(); await sync(B, A); assert.equal(api(A, 'rt', 'search', 'tasks', 'tax').ok, false, 'revoked on B, refused on A');
+// 0.12.0: where a permission applies. 'This device only' (the default): what another device allows waits for an OK on THIS device; 'Synced across devices': it applies at once.
+assert.equal(B.__run('pkpScope()'), 'device', 'this device only is the default');
+wait(3000); A.__run(`pkpGrant('rt', 'tasks.search_records', {}, '1.0.0')`); A.flush(); await sync(A, B);
+assert.equal(st(B, 'rt', 'tasks.search_records'), 'granted', 'the decision arrived on B (it is a declared policy that travels)');
+const bw = api(B, 'rt', 'search', 'tasks', 'tax'); assert.equal(bw.ok, false, 'but a grant made on another device does nothing here yet'); assert.ok(/allowed on another device/i.test(bw.why), bw.why);
+assert.deepEqual(J(B.__run('pkpWaiting()')), [['rt', 'tasks.search_records']]); assert.ok(/waiting for your OK|Allow all here/.test(B.__run('pkpScopeHtml()')), 'and Settings says so');
+assert.ok(/data-m="pkpscope"/.test(B.__run('pkpScopeHtml()')) && /aria-checked="true"[^>]*data-v="device"/.test(B.__run('pkpScopeHtml()')), 'the choice is on the screen');
+B.__run(`pkpApprove('rt', 'tasks.search_records')`); assert.equal(api(B, 'rt', 'search', 'tasks', 'tax').ok, true, 'allowed here, it works here'); assert.equal(B.__run('pkpWaiting().length'), 0);
+// a narrower grant from the other device still applies; a wider one waits again
+wait(3000); A.__run(`pkpGrant('rt', 'tasks.search_records', { fields: ['title'] }, '1.0.0')`); A.flush(); await sync(A, B); assert.equal(api(B, 'rt', 'search', 'tasks', 'tax').ok, true, 'narrower than what was allowed here: still applies');
+// synced across devices: what another device allows applies at once
+B.__run(`pkpRevoke('rt', 'tasks.search_records')`); B.flush(); await sync(B, A); wait(3000); A.__run(`pkpGrant('rt', 'tasks.search_records', {}, '1.0.0')`); A.flush(); await sync(A, B);
+assert.equal(api(B, 'rt', 'search', 'tasks', 'tax').ok, false, 'a fresh grant from A waits on B in the default mode'); B.__run(`pkpSetScope('sync')`); assert.equal(api(B, 'rt', 'search', 'tasks', 'tax').ok, true, 'in the synced mode it applies at once'); assert.equal(B.S.settings.permScope, 'sync');
+B.__run(`pkpSetScope('device')`); assert.equal(B.__run('pkpScope()'), 'device'); assert.equal(api(B, 'rt', 'search', 'tasks', 'tax').ok, false, 'back to this device only: what B never allowed itself waits again');
+B.__run(`pkpApprove('rt', 'tasks.search_records')`); assert.ok(!('permScope' in J(A.snapshot().settings || {})) || A.S.settings.permScope !== 'sync', 'the choice is not carried to other devices');
+const snapB = J(B.snapshot()); assert.ok(!JSON.stringify(snapB.settings || {}).includes('permScope') && !JSON.stringify(snapB.settings || {}).includes('pkDevice'), 'neither the choice nor the device approvals are in what sync carries');
+// a permission the person grants HERE applies here at once, whatever order its field list was written in (the list is kept sorted; a comparison that went by order called it "allowed on another device")
+B.__run(`pkpSetScope('device')`); wait(3000); B.__run(`pkpGrant('rt', 'tasks.view_record_summary', { fields: ['title', 'notes', 'f:auth'] }, '1.0.0')`);
+assert.equal(B.__run(`pkpHere('rt', 'tasks.view_record_summary', pkpCap('rt', 'tasks.view_record_summary'))`), true, 'granted here with fields in any order: it applies here');
+assert.ok(!J(B.__run('pkpWaiting()')).some(w => w[1] === 'tasks.view_record_summary'), 'and it is not listed as waiting for an OK');
+B.__run(`pkpOkMap()['rt|tasks.view_record_summary'] = { fields: ['title'] }`); assert.equal(B.__run(`pkpHere('rt', 'tasks.view_record_summary', pkpCap('rt', 'tasks.view_record_summary'))`), false, 'a narrower OK given here does not cover a wider grant');
+B.__run(`pkpOkMap()['rt|tasks.view_record_summary'] = { fields: ['f:auth', 'title', 'notes', 'extra'] }`); assert.equal(B.__run(`pkpHere('rt', 'tasks.view_record_summary', pkpCap('rt', 'tasks.view_record_summary'))`), true, 'a wider OK given here covers it, in any order');
 // applying a synced event never runs anything: an event that says "create" does not create
 const nTasks = B.S.tasks.length; B.S.pkact.push({ id: 'pa-forged1', packId: 'rt', op: 'create', target: 'tasks', rec: 'ghost', ts: 1, ok: true, cap: 'tasks.create_record', dev: 'x', undone: false }); B.flush(); assert.equal(B.S.tasks.length, nTasks, 'events are history, never commands');
 

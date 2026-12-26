@@ -20,6 +20,10 @@ const CL = { cfg: null, tok: {}, secOk: true, refreshing: {}, busy: {} };
 const CL_P = {
   gdrive: { label: 'Google Drive', service: 'Google', auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', revoke: 'https://oauth2.googleapis.com/revoke', scope: 'https://www.googleapis.com/auth/drive.file', authExtra: { access_type: 'offline', prompt: 'consent' }, secret: true, scheme: false, api: 'https://www.googleapis.com', where: 'a folder named “OpenTick backups” in your Drive (OpenTick can only see files it made)' },
   onedrive: { label: 'OneDrive', service: 'Microsoft', auth: 'https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize', token: 'https://login.microsoftonline.com/consumers/oauth2/v2.0/token', scope: 'Files.ReadWrite.AppFolder offline_access', authExtra: {}, secret: false, scheme: true, api: 'https://graph.microsoft.com/v1.0', where: 'the app folder “Apps/OpenTick” in your OneDrive (OpenTick can only see that folder)' },
+  /* 0.12.0 calendars (calint.js) use the same sign-in, token storage, renewal and revocation as the three storage services above. They are NOT backup destinations (cal: true).
+     They share the app registration of the same company (Google Drive's client ID and secret; OneDrive's client ID), so there is nothing more to register; the account must have the Calendar API / Calendars permission switched on. */
+  gcal: { cal: true, shareWith: 'gdrive', label: 'Google Calendar', service: 'Google', auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', revoke: 'https://oauth2.googleapis.com/revoke', scope: 'https://www.googleapis.com/auth/calendar.app.created', authExtra: { access_type: 'offline', prompt: 'consent' }, secret: true, scheme: false, api: 'https://www.googleapis.com/calendar/v3' },
+  mscal: { cal: true, shareWith: 'onedrive', label: 'Microsoft calendar', service: 'Microsoft', auth: 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize', token: 'https://login.microsoftonline.com/common/oauth2/v2.0/token', scope: 'Calendars.Read offline_access', authExtra: {}, secret: false, scheme: true, api: 'https://graph.microsoft.com/v1.0' },
   dropbox: { label: 'Dropbox', service: 'Dropbox', auth: 'https://www.dropbox.com/oauth2/authorize', token: 'https://api.dropboxapi.com/oauth2/token', revoke: 'https://api.dropboxapi.com/2/auth/token/revoke', scope: 'files.content.write files.content.read', authExtra: { token_access_type: 'offline' }, secret: false, scheme: true, api: 'https://api.dropboxapi.com', content: 'https://content.dropboxapi.com', where: 'the app folder “Apps/OpenTick” in your Dropbox (OpenTick can only see that folder)' },
 };
 const clErr = (kind, msg) => bkErr(kind, msg);
@@ -28,9 +32,11 @@ const clErr = (kind, msg) => bkErr(kind, msg);
 function clCfgLoad() { try { const o = JSON.parse(localStorage.getItem(CLOUD_KEY)); CL.cfg = o && typeof o === 'object' ? o : {}; } catch (e) { CL.cfg = {}; } for (const id of Object.keys(CL_P)) { const c = CL.cfg[id] && typeof CL.cfg[id] === 'object' ? CL.cfg[id] : {}; CL.cfg[id] = { cid: /^[\w.~:@/-]{6,200}$/.test(c.cid || '') ? c.cid : '', acct: typeof c.acct === 'string' ? c.acct.slice(0, 120) : '', folder: typeof c.folder === 'string' ? c.folder.slice(0, 200) : '', on: c.on === true }; } return CL.cfg; }
 const clCfg = id => (CL.cfg || clCfgLoad())[id] || {};
 function clSecLoadPlain() { try { const raw = localStorage.getItem(CLOUD_SEC); if (!raw) { CL.secOk = true; return; } const o = JSON.parse(raw); if (o && o.plain && typeof o.plain === 'object') { CL.tok = o.plain; CL.secOk = true; } else CL.secOk = false; /* sealed: wait for the key */ } catch (e) { CL.secOk = true; } }
-async function cloudSecretsLoad() { // after the key is back (vaultAdoptKey)
+const CL_OS = 'opentick.cloud.tokens', clOsMarked = () => { try { return localStorage.getItem(CLOUD_SEC) === '{"os":1}'; } catch (e) { return false; } };
+async function cloudSecretsLoad() { // after the key is back (vaultAdoptKey), or after the OS store answered
   let raw = null; try { raw = localStorage.getItem(CLOUD_SEC); } catch (e) { /* none */ }
   if (!raw) { CL.secOk = true; return; }
+  if (raw === '{"os":1}') { await secretInit(); if (!secretOs()) return; try { CL.tok = JSON.parse(await secretGet(CL_OS)) || {}; CL.secOk = true; } catch (e) { /* stays unread: nothing overwrites what the store has */ } return; }
   try { const o = JSON.parse(raw); CL.tok = o.plain && typeof o.plain === 'object' ? o.plain : JSON.parse(await vOpen(o, 'cred')); CL.secOk = true; } catch (e) { /* stays unread: the stored tokens are not overwritten */ }
 }
 let clSecBusy = Promise.resolve();
@@ -43,15 +49,17 @@ function cloudSave() {
     if (!CL.secOk) return; // sealed tokens not read back yet: never overwrite them
     const body = JSON.stringify(CL.tok), any = Object.keys(CL.tok).length > 0;
     if (!any) { localStorage.removeItem(CLOUD_SEC); return; }
-    if (vaultLocalOn()) { clSecBusy = clSecBusy.then(async () => { try { localStorage.setItem(CLOUD_SEC, JSON.stringify(await vSeal(body, 'cred'))); } catch (e) { /* the previous entry is still right */ } }); }
-    else localStorage.setItem(CLOUD_SEC, JSON.stringify({ plain: CL.tok }));
+    if (vaultLocalOn()) { clSecBusy = clSecBusy.then(async () => { try { localStorage.setItem(CLOUD_SEC, JSON.stringify(await vSeal(body, 'cred'))); if (typeof secretOs === 'function' && secretOs()) await secretDrop(CL_OS); } catch (e) { /* the previous entry is still right */ } }); }
+    else if (clOsMarked() && typeof secretOs === 'function' && secretOs()) clSecBusy = clSecBusy.then(async () => { if (!(await secretPut(CL_OS, body))) localStorage.setItem(CLOUD_SEC, JSON.stringify({ plain: CL.tok })); }); // (the store did not answer: keep them where they can be read)
+    else { localStorage.setItem(CLOUD_SEC, JSON.stringify({ plain: CL.tok })); if (typeof secretOs === 'function' && secretOs()) clSecBusy = clSecBusy.then(async () => { try { if (!vaultLocalOn() && await secretPut(CL_OS, body)) localStorage.setItem(CLOUD_SEC, '{"os":1}'); } catch (e) { /* stays where it was */ } }); } // 0.12.0: moved to the OS store once it holds them identical
   } catch (e) { /* storage full: the next save tries again */ }
 }
-const clWipeAll = () => { CL.tok = {}; CL.cfg = null; try { localStorage.removeItem(CLOUD_KEY); localStorage.removeItem(CLOUD_SEC); localStorage.removeItem(CLOUD_PEND); } catch (e) { /* none */ } };
+const clWipeAll = () => { CL.tok = {}; CL.cfg = null; if (typeof secretDrop === 'function') secretDrop(CL_OS); try { localStorage.removeItem(CLOUD_KEY); localStorage.removeItem(CLOUD_SEC); localStorage.removeItem(CLOUD_PEND); } catch (e) { /* none */ } };
 clCfgLoad(); clSecLoadPlain();
 
 /* ---------- what each platform can do ---------- */
-const clClientId = id => (clCfg(id).cid || ((typeof OTMETA !== 'undefined' && OTMETA.oauth) || {})[id] || '');
+const clClientId = id => (clCfg(id).cid || ((typeof OTMETA !== 'undefined' && OTMETA.oauth) || {})[id] || (CL_P[id] && CL_P[id].shareWith ? clClientId(CL_P[id].shareWith) : ''));
+const clSecret = id => (CL.tok[id] && CL.tok[id].secret) || (CL_P[id] && CL_P[id].shareWith && CL.tok[CL_P[id].shareWith] && CL.tok[CL_P[id].shareWith].secret) || '';
 function clRedirect(id) {
   const P = CL_P[id], T = TAURI(), L = typeof location !== 'undefined' ? location : null;
   if (!T && L && /^https?:$/.test(L.protocol)) return L.origin + L.pathname; // the page itself: it finishes the sign-in when the service sends the browser back
@@ -62,7 +70,7 @@ function clSupport(id) {
   const P = CL_P[id];
   if (typeof crypto === 'undefined' || !crypto.subtle || (typeof isSecureContext !== 'undefined' && isSecureContext === false)) return { ok: false, why: 'Signing in needs https or the OpenTick app.' };
   if (!clRedirect(id)) return { ok: false, why: TAURI() ? `${P.service} only lets a website sign in this way, so ${P.label} works in the web version of OpenTick. In the app, choose Dropbox or OneDrive, or a folder.` : 'Signing in needs the OpenTick app, or OpenTick opened from a web address (https), not from a file on disk.' };
-  if (!clClientId(id)) return { ok: false, setup: true, why: `This build of OpenTick has no ${P.service} app registered. You can register your own (free) and paste its client ID below; docs/CLOUD-BACKUPS.md shows how.` };
+  if (!clClientId(id)) return { ok: false, setup: true, why: P.cal ? `Calendar sign-in uses the ${P.service} app registration from Backups (${CL_P[P.shareWith].label}). This build has none: register your own (docs/CLOUD-BACKUPS.md), paste its client ID under Backups → ${CL_P[P.shareWith].label} → “Use your own app registration”, and switch the Calendar API / Calendars permission on for it.` : `This build of OpenTick has no ${P.service} app registered. You can register your own (free) and paste its client ID below; docs/CLOUD-BACKUPS.md shows how.` };
   return { ok: true };
 }
 // whether the system should send opentick:// links to this app (desktop: the scheme is only registered while it is needed)
@@ -80,12 +88,12 @@ async function clForm(url, body) { // a token call (form-encoded)
 // only a short standard OAuth error code (invalid_grant …) may reach the log; anything else becomes 'other'
 const clCode = c => typeof c === 'string' && /^[a-z_]{3,40}$/.test(c) ? c : 'other';
 // begin: remember the secrets of this attempt, return the address to open in the browser
-async function oaStart(id) {
+async function oaStart(id, o) {
   const P = CL_P[id], s = clSupport(id); if (!s.ok) throw clErr('cfg', s.why);
   const verifier = clRand(48), state = clRand(24), challenge = clB64u(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)))), redirect = clRedirect(id);
-  try { localStorage.setItem(CLOUD_PEND, JSON.stringify({ id, verifier, state, redirect, at: Date.now() })); } catch (e) { throw clErr('io', 'Could not start the sign-in: storage is full.'); }
+  try { localStorage.setItem(CLOUD_PEND, JSON.stringify({ id, verifier, state, redirect, at: Date.now(), extra: !!(o && o.extra), cal: (o && o.cal) || undefined, scope: (o && o.scope) || undefined })); } catch (e) { throw clErr('io', 'Could not start the sign-in: storage is full.'); }
   logI('cloud', 'sign-in started', { provider: id }); // never the verifier, state or address
-  const u = new URL(P.auth); const q = { client_id: clClientId(id), response_type: 'code', redirect_uri: redirect, scope: P.scope, state, code_challenge: challenge, code_challenge_method: 'S256', ...P.authExtra };
+  const u = new URL(P.auth); const q = { client_id: clClientId(id), response_type: 'code', redirect_uri: redirect, scope: (o && o.scope) || P.scope, state, code_challenge: challenge, code_challenge_method: 'S256', ...P.authExtra };
   for (const [k, v] of Object.entries(q)) u.searchParams.set(k, v);
   return { url: u.toString(), state, challenge };
 }
@@ -99,14 +107,14 @@ async function oaFinish(params) {
   if (!params.code) { logW('cloud', 'sign-in failed: no code came back', { provider: p.id }); return { ok: false, id: p.id, error: 'The service did not send a code.' }; }
   const P = CL_P[p.id]; if (!P) return { ok: false, ignored: true };
   const body = { grant_type: 'authorization_code', code: params.code, redirect_uri: p.redirect, client_id: clClientId(p.id), code_verifier: p.verifier };
-  if (P.secret && CL.tok[p.id] && CL.tok[p.id].secret) body.client_secret = CL.tok[p.id].secret;
+  if (P.secret && clSecret(p.id)) body.client_secret = clSecret(p.id);
   try {
     const j = await clForm(P.token, body); if (!j.access_token) throw clErr('auth', 'No access token came back.');
     const old = CL.tok[p.id] || {};
-    CL.tok[p.id] = { access: String(j.access_token), refresh: String(j.refresh_token || ''), exp: Date.now() + Math.max(60, +j.expires_in || 3600) * 1000, ...(old.secret ? { secret: old.secret } : {}) };
+    CL.tok[p.id] = { access: String(j.access_token), refresh: String(j.refresh_token || ''), exp: Date.now() + Math.max(60, +j.expires_in || 3600) * 1000, ...(old.secret ? { secret: old.secret } : {}), ...(p.scope ? { scope: p.scope } : {}) };
     CL.cfg[p.id] = { ...clCfg(p.id), on: true, acct: '', folder: '' }; cloudSave();
     logI('cloud', 'signed in', { provider: p.id });
-    return { ok: true, id: p.id };
+    return { ok: true, id: p.id, extra: !!p.extra, cal: p.cal };
   } catch (e) { logW('cloud', 'sign-in failed: the token call was refused', { provider: p.id, kind: (e && e.bk) || 'error', reason: clCode(e && e.oauth) }); return { ok: false, id: p.id, error: String((e && e.message) || e).slice(0, 220) }; }
 }
 // a link that came back to the app: opentick://oauth/<provider>?code=…&state=…
@@ -127,7 +135,9 @@ function oaResumeWeb() {
 }
 async function oaDone(pr) {
   const r = await pr; if (r.ignored) return r;
-  if (r.ok) { if (typeof toast === 'function') toast(`Connected to ${CL_P[r.id].label}. Making the first backup…`); bkPut({ dest: r.id, on: true, next: 0, err: '', errKind: '', fails: 0 }); if (typeof bridgeNative === 'function') bridgeNative(); const b = await backupRun({ manual: true }); if (typeof toast === 'function') toast(b.ok ? 'Backup saved' : 'Backup failed: ' + String(b.error || '').slice(0, 100)); }
+  if (CL_P[r.id] && CL_P[r.id].cal) { if (typeof ciSignedIn === 'function') await ciSignedIn(r); return r; } // (a calendar, not a backup place)
+  if (r.ok && r.extra && typeof planAdopt === 'function') { const t = await planAdopt(r.id); if (typeof toast === 'function') toast(t); if (typeof bridgeNative === 'function') bridgeNative(); } // an extra place of the 3-2-1 plan: the main place is left as it is
+  else if (r.ok) { if (typeof toast === 'function') toast(`Connected to ${CL_P[r.id].label}. Making the first backup…`); bkPut({ dest: r.id, on: true, next: 0, err: '', errKind: '', fails: 0 }); if (typeof bridgeNative === 'function') bridgeNative(); const b = await backupRun({ manual: true }); if (typeof toast === 'function') toast(b.ok ? 'Backup saved' : 'Backup failed: ' + String(b.error || '').slice(0, 100)); }
   else if (typeof toast === 'function') toast('Sign-in failed: ' + r.error);
   bkPaint(); return r;
 }
@@ -138,7 +148,7 @@ async function clToken(id) {
   if (!t.refresh) throw clErr('auth', `The ${P.label} sign-in ran out. Press Reconnect.`);
   if (!CL.refreshing[id]) CL.refreshing[id] = (async () => {
     try {
-      const body = { grant_type: 'refresh_token', refresh_token: t.refresh, client_id: clClientId(id) }; if (P.secret && t.secret) body.client_secret = t.secret;
+      const body = { grant_type: 'refresh_token', refresh_token: t.refresh, client_id: clClientId(id) }; if (P.secret && clSecret(id)) body.client_secret = clSecret(id);
       const j = await clForm(P.token, body);
       CL.tok[id] = { ...CL.tok[id], access: String(j.access_token), exp: Date.now() + Math.max(60, +j.expires_in || 3600) * 1000, ...(j.refresh_token ? { refresh: String(j.refresh_token) } : {}) }; cloudSave();
       logD('cloud', 'sign-in renewed', { provider: id });
@@ -231,9 +241,9 @@ function clProvider(id) {
     support: () => clSupport(id),
     where() { const c = clCfg(id); return c.acct || (CL.tok[id] ? P.label : ''); },
     connected() { return !!(CL.tok[id] && (CL.tok[id].access || CL.tok[id].refresh)) || (!CL.secOk && clCfg(id).on); }, // sealed tokens not read yet (locked) still count as connected
-    async pick() { // Connect: opens the sign-in in the browser; the result comes back through oaFinish
+    async pick(_i, o) { // Connect: opens the sign-in in the browser; the result comes back through oaFinish
       const s = clSupport(id); if (!s.ok) throw clErr('cfg', s.why);
-      const { url } = await oaStart(id), T = TAURI();
+      const { url } = await oaStart(id, o), T = TAURI();
       if (T && T.core && T.core.invoke && typeof desktopApp === 'function' && desktopApp()) { try { await T.core.invoke('link_scheme', { on: true }); } catch (e) { /* an older shell: the link may not come back */ } }
       if (!T && typeof location !== 'undefined') { location.assign(url); return 'pending'; } // the page leaves and comes back; oaResumeWeb finishes
       openExternal(url); return 'pending';
@@ -264,22 +274,22 @@ function clProvider(id) {
     },
   };
 }
-for (const id of Object.keys(CL_P)) BK_DEST[id] = clProvider(id);
+for (const id of Object.keys(CL_P)) if (!CL_P[id].cal) BK_DEST[id] = clProvider(id);
 
 /* ---------- the settings controls ---------- */
 function cloudChange(el, m) {
-  const k = el.dataset.cl, c = bkLocal(), P = BK_DEST[c.dest], id = c.dest; if (!P || !CL_P[id]) return true;
+  const k = el.dataset.cl, c = bkLocal(), id = bkEditing(), P = BK_DEST[id]; if (!P || !CL_P[id]) return true;
   if (k === 'plainok') { bkPut({ plainOk: el.checked }); bkPaint(); return true; }
   if (k === 'cid') { const v = String(el.value || '').trim(); if (v && !/^[\w.~:@/-]{6,200}$/.test(v)) { toast('That does not look like a client ID'); return true; } CL.cfg[id] = { ...clCfg(id), cid: v }; cloudSave(); bkPaint(); return true; }
   if (k === 'secret') { const v = String(el.value || '').trim(); if (v) { CL.tok[id] = { ...(CL.tok[id] || {}), secret: v }; } else if (CL.tok[id]) { const { secret, ...rest } = CL.tok[id]; CL.tok[id] = rest; if (!Object.keys(rest).length) delete CL.tok[id]; } cloudSave(); bkPaint(); toast(v ? 'Saved on this device' : 'Removed'); return true; }
   return true;
 }
 function cloudAct(a, b, m) {
-  const c = bkLocal(), id = c.dest, P = BK_DEST[id]; if (!P || !CL_P[id]) return false;
+  const id = bkEditing(), P = BK_DEST[id]; if (!P || !CL_P[id]) return false;
   if (a === 'bk-connect') { bkConnect(P, id); return true; }
-  if (a === 'bk-disconnect') { (async () => { if (await askConfirm(`Disconnect ${CL_P[id].label}? OpenTick stops backing up there and forgets the sign-in. The backups already in ${CL_P[id].label} stay where they are.`, 'Disconnect')) await cloudDisconnect(id); })(); return true; }
+  if (a === 'bk-disconnect') { (async () => { if (await askConfirm(`Disconnect ${CL_P[id].label}? OpenTick stops backing up there and forgets the sign-in. The backups already in ${CL_P[id].label} stay where they are.` + (CL_P[id].revoke ? '' : ` ${CL_P[id].service} gives apps no way to cancel their own access, so OpenTick can only forget it here. To cancel it for good, remove OpenTick under the apps that can use your ${CL_P[id].service} account (in your ${CL_P[id].service} account settings).`), 'Disconnect')) await cloudDisconnect(id); })(); return true; }
   return false;
 }
-async function cloudDisconnect(id) { await BK_DEST[id].forget(); bkPut({ on: false, dest: 'none', last: 0, next: 0, err: '', errKind: '', fp: '' }); bkPaint(); if (typeof toast === 'function') toast('Disconnected'); }
+async function cloudDisconnect(id) { await BK_DEST[id].forget(); if (typeof planRemove === 'function') planRemove(id); if (bkLocal().dest === id) bkPut({ on: false, dest: 'none', last: 0, next: 0, err: '', errKind: '', fp: '' }); bkPaint(); if (typeof toast === 'function') toast('Disconnected'); }
 // the page itself may be the place a sign-in comes back to
 if (typeof setTimeout === 'function') setTimeout(() => { try { if (!(typeof WIDGET !== 'undefined' && WIDGET)) oaResumeWeb(); } catch (e) { /* no sign-in to finish */ } }, 700);

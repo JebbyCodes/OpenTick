@@ -27,10 +27,10 @@ const LG_FLOOD = 300; // lines per minute, then they are counted instead of writ
 function lgCfg() {
   if (LG.c) return LG.c;
   let o = null; try { o = JSON.parse(localStorage.getItem(LG_KEY) || 'null'); } catch (e) { o = null; }
-  return (LG.c = { level: o && LG_LV.includes(o.level) ? o.level : 'error', mb: o && LG_MB.includes(o.mb) ? o.mb : 2 });
+  return (LG.c = { level: o && LG_LV.includes(o.level) ? o.level : 'error', mb: o && LG_MB.includes(o.mb) ? o.mb : 2, logcat: !!(o && o.logcat) });
 }
 function lgSetCfg(patch) {
-  const c = { ...lgCfg(), ...patch }; if (!LG_LV.includes(c.level)) c.level = 'error'; if (!LG_MB.includes(c.mb)) c.mb = 2;
+  const c = { ...lgCfg(), ...patch }; if (!LG_LV.includes(c.level)) c.level = 'error'; if (!LG_MB.includes(c.mb)) c.mb = 2; c.logcat = !!c.logcat;
   LG.c = c; try { localStorage.setItem(LG_KEY, JSON.stringify(c)); } catch (e) { /* storage off: it lasts until the app is closed */ }
   return c;
 }
@@ -113,11 +113,23 @@ function lgPlan(urgent) {
   const ms = urgent ? 400 : 3000;
   if (LG.t && !urgent) return; clearTimeout(LG.t); LG.t = setTimeout(() => { LG.t = 0; lgFlush(); }, ms);
 }
+/* Android's system log (logcat). With the setting on, every line that is written to the log file is also handed to the app shell, which prints it with the tag the Rust side
+   uses (so `adb logcat -s RustStdoutStderr:V` shows it, one line each, "OpenTick LEVEL [area] message"). The lines are the already-redacted ones: nothing more is revealed than the log file holds.
+   Off by default (a line in logcat can be read by anyone holding the phone with USB debugging on). An older shell without the command gets the browser console instead (what `adb logcat -s chromium:V` shows). */
+function lgMirror(text) {
+  try {
+    if (!lgCfg().logcat || typeof isAndroidApp !== 'function' || !isAndroidApp()) return;
+    const lines = text.split('\n').filter(l => /^\d{4}-\d\d-\d\dT/.test(l)).map(l => l.slice(25)); if (!lines.length) return;
+    const T = typeof TAURI === 'function' ? TAURI() : null;
+    const viaConsole = () => { for (const l of lines) { const lv = l.slice(0, 5).trim(); (lv === 'ERROR' ? console.error : lv === 'WARN' ? console.warn : console.log)('OpenTick ' + l); } };
+    if (T && T.core && T.core.invoke) T.core.invoke('diag_log', { lines }).catch(viaConsole); else viaConsole();
+  } catch (e) { /* mirroring is a courtesy, never a failure */ }
+}
 async function lgFlush() {
   clearTimeout(LG.t); LG.t = 0; lgFoldRepeat();
   if (LG.busy) { LG.t = setTimeout(() => { LG.t = 0; lgFlush(); }, 500); return; }
   if (!LG.q.length) return;
-  let text = LG.q.join('\n') + '\n'; LG.q = [];
+  let text = LG.q.join('\n') + '\n'; LG.q = []; lgMirror(text);
   if (!LG.session) { LG.session = true; text = lgHeader() + '\n' + text; }
   LG.busy = true;
   try { const s = await lgOpen(); await s.write(text, lgCfg().mb * 1048576); LG.err = ''; }
@@ -177,7 +189,8 @@ function lgIdbSink() {
 async function lgReadAll() { await lgFlush(); const s = await lgOpen(); return s.read(); }
 async function lgClear() { LG.q = []; LG.rep = null; LG.session = false; const s = await lgOpen(); await s.clear(); }
 async function lgExport() {
-  const body = await lgReadAll(), head = `OpenTick diagnostic log\nExported ${new Date().toISOString()} · ${lgPlatform()} · level ${lgCfg().level}\nIt holds no note, task or other record text and no passphrases, tokens or keys (see Settings → Diagnostic log), but read it before you share it.\n\n`;
+  const body = await lgReadAll(); let rep = ''; try { rep = diagText(await diagCollect({ identifiers: false })) + '\n'; } catch (e) { rep = `(the device report could not be made: ${lgErrMsg(e && e.message || e)})\n\n`; }
+  const head = `OpenTick diagnostic log\nExported ${new Date().toISOString()} · ${lgPlatform()} · level ${lgCfg().level}\nIt holds no note, task or other record text and no passphrases, tokens or keys (see Settings → Diagnostic log), but read it before you share it.\n\n${rep}--- log ---\n`;
   const name = `opentick-${new Date().toISOString().slice(0, 10)}.log`;
   return saveBlob(name, new Blob([head + (body || '(the log is empty)\n')], { type: 'text/plain' }));
 }
@@ -206,11 +219,15 @@ function logSettingsHtml() {
 <p class="hint" id="lg-desc">${esc(LG_DESC[c.level])}</p>
 <div class="row"><label for="lg-mb">Largest size</label><select id="lg-mb" data-lg="mb">${LG_MB.map(n => `<option value="${n}"${c.mb === n ? ' selected' : ''}>${n} MB</option>`).join('')}</select></div>
 <p class="hint">When it is full, the older half is dropped, so the log never grows beyond this. <span id="lg-st"></span></p>
+${typeof isAndroidApp === 'function' && isAndroidApp() ? `<label class="chkl"><input type="checkbox" data-lg="logcat"${c.logcat ? ' checked' : ''}> <span>Also write the log to Android’s system log (logcat)</span></label><p class="hint">Lets a developer follow the app live with <code>adb logcat -s RustStdoutStderr:V</code> (or save it below). Same redacted lines as the file; off by default.</p>` : ''}
 <div class="dgrid"><button data-m="lg-export">${ic('download', 18)}<span><b>Export log…</b><small>Save the log as a .log file to look at or send</small></span></button>
 ${T ? `<button data-m="lg-show">${ic('folder', 18)}<span><b>Show log file</b><small>Open the folder that holds it</small></span></button>` : ''}
-<button data-m="lg-clear">${ic('trash', 18)}<span><b>Clear log</b><small>Delete what has been written so far</small></span></button></div></div>`;
+<button data-m="lg-clear">${ic('trash', 18)}<span><b>Clear log</b><small>Delete what has been written so far</small></span></button>
+${typeof isAndroidApp === 'function' && isAndroidApp() ? `<button data-m="lg-logcat">${ic('download', 18)}<span><b>Save logcat…</b><small>This app’s own recent system log lines, redacted</small></span></button>` : ''}</div>
+<details class="diag-d" id="diag-d"><summary>Device information for a bug report</summary><p class="hint">The same report as in About: version, device, OS, features, sync and backup state and the last problems. Pasting it into a GitHub issue helps a lot. It has no names, accounts, servers, paths or content unless you turn on “Show identifiers”.</p>${diagPanelHtml()}</details></div>`;
 }
 async function lgStatus(m) {
+  const dd = $('#diag-d', m || document); if (dd && !dd.__bound) { dd.__bound = true; dd.addEventListener('toggle', () => { if (dd.open) diagPanelBind(dd); }); }
   const el = $('#lg-st', m || document); if (!el) return;
   try { const s = await lgOpen(), n = await s.size(); el.textContent = `Now ${n < 1024 ? n + ' bytes' : n < 1048576 ? Math.round(n / 1024) + ' KB' : (n / 1048576).toFixed(1) + ' MB'} · ${s.kind === 'file' ? s.where : s.where}` + (LG.err ? ` · last write failed: ${LG.err}` : ''); }
   catch (e) { el.textContent = 'The log could not be opened: ' + lgErrMsg(e && e.message || e); }
@@ -219,11 +236,18 @@ function logSettingsChange(el, m) {
   const k = el.dataset && el.dataset.lg; if (!k) return false;
   if (k === 'level') { const was = lgCfg().level; lgSetCfg({ level: el.value }); const d = $('#lg-desc', m || document); if (d) d.textContent = LG_DESC[lgCfg().level]; if (was !== lgCfg().level) logI('app', 'log level changed', { from: was, to: lgCfg().level }); }
   else if (k === 'mb') lgSetCfg({ mb: +el.value });
+  else if (k === 'logcat') { lgSetCfg({ logcat: !!el.checked }); logI('app', 'logcat mirror ' + (el.checked ? 'on' : 'off')); }
   lgStatus(m); return true;
 }
 function logSettingsAct(a, b, m) {
   if (a === 'lg-export') { lgExport().then(ok => { if (ok) toast('Log saved'); }).catch(e => toast('Could not save the log: ' + lgErrMsg(e && e.message || e))); return true; }
   if (a === 'lg-show') { lgFlush().then(() => lgOpen()).then(s => s.reveal()).then(ok => { if (!ok) toast('This build cannot open the folder'); }).catch(e => toast('Could not open the folder: ' + lgErrMsg(e && e.message || e))); return true; }
+  if (a === 'lg-logcat') {
+    (async () => { const raw = await diagLogcat(1500); if (raw == null) { toast('logcat is not available in this build (it needs the Android app shell from 0.12.0)'); return; }
+      const body = raw.split('\n').map(l => diagTxt(l, 400)).join('\n'), day = new Date().toISOString().slice(0, 10);
+      await saveBlob(`opentick-logcat-${day}.txt`, new Blob([`OpenTick logcat · saved ${new Date().toISOString()} · ${lgPlatform()}\nOnly this app's own lines (its process), each one run through the log's redaction. Read it before you share it.\n\n${body}\n`], { type: 'text/plain' })); })().catch(e => toast('Could not save logcat: ' + lgErrMsg(e && e.message || e)));
+    return true;
+  }
   if (a === 'lg-clear') { askConfirm('Clear the diagnostic log? Everything written to it so far is deleted.', 'Clear').then(ok => { if (ok) lgClear().then(() => { toast('Log cleared'); lgStatus(m); }).catch(e => toast('Could not clear the log: ' + lgErrMsg(e && e.message || e))); }); return true; }
   return false;
 }

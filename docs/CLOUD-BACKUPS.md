@@ -1,4 +1,4 @@
-# Cloud backups (OpenTick 0.10.1)
+# Cloud backups (OpenTick 0.12.0)
 
 Google Drive, OneDrive and Dropbox can be the destination of the automatic backups (see `BACKUPS.md` for the schedule, names, retention and errors, which are the same).
 
@@ -33,6 +33,18 @@ To build with the IDs of your registrations (they are public values, never put t
 ```
 OPENTICK_OAUTH_GDRIVE=… OPENTICK_OAUTH_ONEDRIVE=… OPENTICK_OAUTH_DROPBOX=… npm run build
 ```
+
+### Calendars use the same registrations (0.12.0)
+
+Google Calendar and Microsoft calendars (see `NOTIFICATIONS-AND-CALENDARS.md`) sign in the same way and reuse the registration of the same company, so nothing new is built in. Whoever
+registers the apps must also: for **Google**, enable the *Google Calendar API* in the same project (scopes `calendar.app.created`, `calendar.calendarlist.readonly`, `calendar.events.owned.readonly`);
+for **Microsoft**, add the delegated permissions `Calendars.Read` and `Calendars.ReadWrite` to the same registration. A calendar sign-in is separate from a Drive/OneDrive one: you can use either alone.
+
+### Disconnecting and revoking
+
+*Disconnect* always deletes the sign-in on this device. **Google and Dropbox** are then told to revoke it. **Microsoft has no revoke call for apps**, so OpenTick can only forget the sign-in here:
+to cancel it for good, remove OpenTick under the apps that can use your Microsoft account (account.microsoft.com → Privacy; myapps.microsoft.com for a work account). The Disconnect question for OneDrive says so.
+Refresh tokens are replaced whenever the service sends a new one (rotation), and a revoked or expired grant is reported as "sign in again", never retried silently.
 
 ## Where the sign-in is kept
 

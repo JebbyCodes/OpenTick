@@ -14,7 +14,7 @@ export function fakeIndexedDB() {
 }
 export function makeApp({ fetch = globalThis.fetch, store = {}, indexedDB, version, patch } = {}) { // patch(code): a changed copy of the app's source (a test can make a device that behaves like an older release) // version: what a built app reports as APP_VERSION (unbuilt code says 'dev')
   const els = {}, LST = {}, win = { addEventListener() {}, innerWidth: 1800, ...(version ? { OT: { version } } : {}) };
-  const el = () => ({ innerHTML: '', value: '', dataset: {}, style: {}, textContent: '', classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, focus() {}, select() {}, setAttribute() {}, click() {}, querySelector: () => el(), querySelectorAll: () => [], setSelectionRange() {}, value: '' });
+  const el = () => ({ innerHTML: '', value: '', dataset: {}, style: {}, textContent: '', classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, focus() {}, select() {}, setAttribute() {}, addEventListener() {}, removeEventListener() {}, click() {}, querySelector: () => el(), querySelectorAll: () => [], setSelectionRange() {}, value: '' });
   const ctx = vm.createContext({
     Event: class { constructor(t, o) { this.type = t; Object.assign(this, o || {}); } },
     console, setTimeout: (f, ms) => { const t = setTimeout(f, ms); t.unref && t.unref(); return t; }, clearTimeout, setInterval: () => 0, URL, URLSearchParams, Date: FDate, Math, JSON, Intl, Promise, fetch, btoa, atob, TextEncoder, TextDecoder, Blob, Response, DecompressionStream, CompressionStream, crypto: globalThis.crypto, Uint8Array, DataView, Map, Set, File, indexedDB,

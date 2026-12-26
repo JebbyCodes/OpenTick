@@ -89,7 +89,7 @@ document.addEventListener('pointerdown', e => {
   TIP.press = { el, x: e.clientX, y: e.clientY };
   TIP.pressT = setTimeout(() => {
     if (!TIP.press) return; TIP.fired = true; tipShow(el, true);
-    try { if (navigator.vibrate) navigator.vibrate(10); } catch (err) { /* no vibration */ }
+    buzz(10);
     TIP.hideT = setTimeout(tipHide, 2600);
   }, 450);
 }, true);

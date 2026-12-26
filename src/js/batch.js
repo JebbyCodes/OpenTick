@@ -67,8 +67,9 @@ function batchApplyChanges(ids, ch) {
     if (ch.addTags && ch.addTags.length) t.tags = [...new Set([...t.tags, ...ch.addTags])];
     if (ch.delTags && ch.delTags.length) t.tags = t.tags.filter(g => !ch.delTags.includes(g));
     if (ch.status === 'done' && t.status === 'open') toggleDone(t);
-    else if (ch.status === 'open' && t.status !== 'open') { t.status = 'open'; delete t.doneAt; }
-    else if (ch.status === 'wontdo') t.status = 'wontdo';
+    else if (ch.status === 'open' && t.status !== 'open') { t.status = 'open'; delete t.doneAt; delete t.expired; }
+    else if (ch.status === 'wontdo') { t.status = 'wontdo'; delete t.expired; }
+    else if (ch.status === 'expired') { t.status = 'wontdo'; t.expired = true; }
   }
   if (ch.reminder != null) ensureNotify();
   save(); return snap;
@@ -103,7 +104,7 @@ function openBatchEdit() {
     + grp('section', 'Board section', common(t => t.section || '', x => x || 'Not sectioned'), `<select data-bk="section"><option value="">— Keep —</option><option value="__none">Not sectioned</option>${secNames.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('')}</select><small class="hint">A task only moves if its list has a section with that name.</small>`)
     + grp('repeat', 'Repeat', common(t => repeatLabel(t.repeat) || 'None', x => x), repSel)
     + grp('note', 'Notes', 'Add a line to each task', `<textarea data-bk="addnote" rows="2" placeholder="Added to the end of every selected task's notes"></textarea>`)
-    + grp('status', 'Status', common(t => t.status, x => ({ open: 'Open', done: 'Completed', wontdo: "Won't do" }[x])), seg('status', [['done', 'Complete'], ['open', 'Reopen'], ['wontdo', "Won't do"]]))
+    + grp('status', 'Status', common(t => t.status === 'wontdo' && t.expired ? 'expired' : t.status, x => ({ open: 'Open', done: 'Completed', wontdo: "Won't do", expired: 'Expired' }[x])), seg('status', [['done', 'Complete'], ['open', 'Reopen'], ['wontdo', "Won't do"], ['expired', 'Expired']]))
     + `</div><div class="mact"><span class="bn" id="b-n">No changes yet</span><span class="sp"></span><button data-m="no">Cancel</button><button class="pri" data-m="ok" id="b-ok" disabled>Apply</button></div>`, m => {
     const dbox = $('[data-dur=b]', m), rbox = $('[data-rem=b]', m);
     const mark = k => { const g = $(`.bg[data-g="${k}"]`, m); if (g) { g.classList.add('chg'); const x = $('.bgx', g); if (x) x.hidden = false; } paint(); };
@@ -175,7 +176,7 @@ const BATCH_ACT = {
     const r = rowOf(e.target); if (!r) return; const t = e.touches[0];
     const src = e.target; // the list is redrawn when selecting starts, which detaches this element: its own touchend still arrives, the document's does not
     h = { x: t.clientX, y: t.clientY, timer: setTimeout(() => {
-      fired = true; h = null; batchStart(r.dataset.id); try { if (navigator.vibrate) navigator.vibrate(20); } catch (_) { /* optional */ }
+      fired = true; h = null; batchStart(r.dataset.id); buzz(20);
       const end = () => { fired = false; U.suppress = Date.now(); src.removeEventListener('touchend', end); src.removeEventListener('touchcancel', end); };
       src.addEventListener('touchend', end); src.addEventListener('touchcancel', end);
     }, 520) };

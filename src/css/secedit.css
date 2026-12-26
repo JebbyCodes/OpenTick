@@ -10,7 +10,7 @@
   #tabbar button{flex:1 0 56px;min-width:56px;max-width:none;justify-content:flex-start;padding:5px 2px;min-height:48px}
   #tabbar button small{max-width:100%;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;text-align:center;line-height:1.1;font-size:10px}
   #app{padding-bottom:var(--tabh,calc(58px + env(safe-area-inset-bottom)))}
-  #toast{bottom:calc(var(--tabh,58px) + 18px)}
+  #toast{bottom:calc(var(--tabv,var(--tabh,58px)) + 18px)}
 }
 
 /* the little key cap on a button (Shift+N on "New note") takes the colour of the button's own text, so it is readable on the accent colour too */

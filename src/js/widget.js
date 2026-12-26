@@ -11,6 +11,7 @@ const WG_KINDS = [['tasks', 'Tasks', 'check-circle', 'Today\'s tasks, with a box
 const WIDGET_KIND = (() => { const m = /[?&]w=([a-z]+)/.exec(typeof location !== 'undefined' ? location.href : ''); return m && WG_KINDS.some(k => k[0] === m[1]) ? m[1] : 'tasks'; })();
 const WG_DATA = 'opentick-widget.json', WG_ACT = 'opentick-widget-actions.json';
 const isAndroidApp = () => !!TAURI() && /Android/i.test(navigator.userAgent || '');
+const isIosApp = () => !!TAURI() && (/iPhone|iPad|iPod/i.test(navigator.userAgent || '') || (/Macintosh/.test(navigator.userAgent || '') && (navigator.maxTouchPoints || 0) > 1)); // (an iPad's web view says Macintosh)
 
 // "#rrggbb" for any CSS colour (the widgets cannot read CSS)
 function cssHex(v, fallback) {

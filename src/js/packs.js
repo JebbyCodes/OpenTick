@@ -243,7 +243,7 @@ function packPreview(pack, warnings, again, entry, opts = {}) { // entry: the li
       if (typeof lacctLinkClick === 'function' && lacctLinkClick(b, entry, { kind: 'pack', id: pack.id, version: pack.version, name: pack.name, format: pack.format, warnings }, () => packPreview(pack, warnings, again, entry, opts))) return;
       if (b.dataset.m === 'ok') { const dec = pkpReadDecisions(m, pack); const go = () => { const r = packInstall(pack, entry ? { kind: 'library', code: entry.code, sha256: entry.sha, size: entry.size } : { kind: 'file' }); pkpApplySlots(pack, dec); pkpApplyDecisions(pack, dec); closeModal(); sfx('add'); if (r.sections[0]) { U.page = r.sections[0].id; U.pinKey = null; } render();
           const bits = [r.sections.length ? plural(r.sections.length, 'section') : '', r.themes ? plural(r.themes, 'theme') : '', ...(r.extra || [])].filter(Boolean);
-          toast(isNew ? `Added ${bits.join(' and ') || pack.name}` : `Updated ${pack.name}${r.sections.length ? ' · ' + plural(r.sections.length, 'new section') : ''}`); if (opts.done) opts.done(r); else if (!r.sections.length && !r.updated.length && again) again(); };
+          toast(isNew ? `Added ${bits.join(' and ') || pack.name}` : `Updated ${pack.name}${r.sections.length ? ' · ' + plural(r.sections.length, 'new section') : ''}`); if (opts.done) opts.done(r); }; // (added or updated: the window is finished, it does not open its caller again)
         if (pksState(pack.id) === 'removed' && !pksSections(pack.id).length) pksConfirmReinstall(pack).then(yes => { if (yes) go(); else if (again) again(); }); else go(); } // (a pack the person removed is added again only when they say so)
       else { closeModal(); if (again) again(); }
     };

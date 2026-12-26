@@ -31,6 +31,14 @@ with sync_playwright() as p:
     pg.evaluate("S.notes.length = 2; save(); flush()"); r = pg.evaluate("integChecks()"); byid = {x['id']: x for x in r}
     assert byid['counts']['level'] == 'warn' and 'notes' in byid['counts']['detail'], byid['counts']
     pg.evaluate("INTEG_FIX.ack()"); r = pg.evaluate("integChecks()"); assert {x['id']: x for x in r}['counts']['level'] == 'ok'
+    # (0.12.0) a restore point taken after that holds far more than there is now: the check reads it (a comment had been swallowing this part of the check)
+    pg.wait_for_timeout(40)
+    pg.evaluate("async () => { S.tasks = S.tasks.slice(0, 4); for (let i = 0; i < 16; i++) S.tasks.push(newTask({ title: 'rp ' + i })); save(); flush(); await snapSave(true, 'test'); }")
+    pg.evaluate("INTEG_FIX.ack()"); pg.wait_for_timeout(40)
+    pg.evaluate("async () => { await snapSave(true, 'test2'); S.tasks = S.tasks.slice(0, 4); save(); flush(); }")
+    r = pg.evaluate("integChecks()"); byid = {x['id']: x for x in r}
+    assert byid['counts']['level'] == 'warn' and ' in the restore point of ' in byid['counts']['detail'] and 'tasks' in byid['counts']['detail'], byid['counts']
+    pg.evaluate("INTEG_FIX.ack()")
     # a missing attachment
     pg.evaluate("S.tasks[0].files = [{id:'nofile1', name:'a.pdf', size:3, type:'application/pdf'}]; save(); flush()"); r = pg.evaluate("integChecks()")
     assert {x['id']: x for x in r}['files']['level'] == 'bad'

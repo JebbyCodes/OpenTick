@@ -1,6 +1,6 @@
 [package]
 name = "opentick"
-version = "0.11.0"
+version = "0.12.0"
 description = "Open-source TickTick-style task manager"
 license = "Unlicense"
 repository = "https://github.com/JebbyCodes/OpenTick"
@@ -22,3 +22,11 @@ tauri-plugin-fs = "2"
 tauri-plugin-http = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-persisted-scope = "2"
+
+# 0.12.0: native haptics on phones and tablets (a real tap under the finger, which the web view's vibrate() cannot give on iPhone and gives only faintly on Android)
+[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
+tauri-plugin-haptics = "2"
+
+# 0.12.0: the operating system's secure store for the credentials of services you connect (Keychain, Credential Manager, Secret Service). Not on Android: its Keystore needs a Kotlin plugin.
+[target.'cfg(any(target_os = "windows", target_os = "macos", target_os = "ios", target_os = "linux"))'.dependencies]
+keyring = { version = "3", default-features = false, features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }

@@ -1,0 +1,37 @@
+/* Settings → Backups: backup servers, the 3-2-1 plan, and the notifier / calendar panels (0.12.0). Text keeps the theme's text colour (contrast is checked per theme); colour only adds to words. */
+.bk-err{border-left:3px solid var(--red);padding:4px 8px;margin:6px 0;color:var(--text)}
+.bk-warn{border-left:3px solid var(--p2);padding:4px 8px}
+.bk-srv .form{margin-top:8px}
+.bk-plan{margin-top:14px}
+.plan-verdict{margin:8px 0;padding:8px 10px;border-radius:8px;border:1px solid var(--line);border-left:4px solid var(--muted);background:var(--card);color:var(--text)}
+.plan-verdict.ok{border-left-color:var(--p1)}.plan-verdict.bad{border-left-color:var(--red)}
+.plan-list{list-style:none;margin:6px 0;padding:0}.plan-list li{margin:4px 0;padding:4px 8px;border-left:3px solid var(--line);color:var(--text);overflow-wrap:anywhere}
+.plan-list .plan-ok{border-left-color:var(--p1)}.plan-list .plan-warn{border-left-color:var(--p2)}.plan-list .plan-bad{border-left-color:var(--red)}
+.plan-row,.plan-add{border:1px solid var(--line);border-radius:10px;padding:10px;margin:8px 0;background:var(--card)}
+.plan-h{display:flex;flex-wrap:wrap;gap:6px;align-items:baseline}.plan-tag{font-size:12px;padding:1px 8px;border:1px solid var(--line);border-radius:99px;color:var(--text)}
+.plan-w,.plan-s{overflow-wrap:anywhere}
+.plan-f{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}.plan-f label{display:flex;flex-direction:column;gap:2px;min-width:0;max-width:100%}.plan-f select{max-width:100%}
+.plan-imm{align-items:flex-start;margin:4px 0}
+.plan-dry{border:1px dashed var(--line);border-radius:10px;padding:8px 10px;margin:8px 0}
+.plan-hist ul{padding-left:1.2em}
+.nf-row,.ic-row{border:1px solid var(--line);border-radius:10px;padding:10px;margin:8px 0;background:var(--card)}
+.nf-row .form,.ic-row .form{margin-top:6px}
+.nf-ev{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:4px 12px;margin:6px 0}
+.nf-ev label{display:flex;gap:6px;align-items:flex-start}
+/* nothing in the Backups panel may be wider than the panel: long option texts wrap or are cut inside the control, never push the page sideways */
+#bkp select,#bkp input:not([type=checkbox]):not([type=radio]){max-width:100%;min-width:0;box-sizing:border-box}
+#bkp label:has(> select),#bkp label:has(> input:not([type=checkbox]):not([type=radio])){min-width:0;max-width:100%}
+#bkp .mrow{flex-wrap:wrap;min-width:0}
+#bkp .hint,#bkp .bk-st,#bkp li{overflow-wrap:anywhere}
+/* the notification and calendar panels: nothing wider than the window, long choices wrap or are cut inside their own box, and rows of controls wrap */
+.spanel[data-panel=notify] select,.spanel[data-panel=notify] input:not([type=checkbox]):not([type=radio]),.spanel[data-panel=calint] select,.spanel[data-panel=calint] input:not([type=checkbox]):not([type=radio]),.spanel[data-panel=calint] textarea{max-width:100%;min-width:0;box-sizing:border-box}
+.spanel[data-panel=notify] label:has(> select),.spanel[data-panel=notify] label:has(> input:not([type=checkbox]):not([type=radio])),.spanel[data-panel=calint] label:has(> select),.spanel[data-panel=calint] label:has(> input:not([type=checkbox]):not([type=radio])){min-width:0;max-width:100%}
+.spanel[data-panel=notify] .mrow,.spanel[data-panel=calint] .mrow{flex-wrap:wrap;min-width:0}
+.spanel[data-panel=notify] .hint,.spanel[data-panel=notify] li,.spanel[data-panel=notify] .bk-err,.spanel[data-panel=calint] .hint,.spanel[data-panel=calint] li,.spanel[data-panel=calint] .bk-err{overflow-wrap:anywhere}
+
+/* the "Permissions apply on" choice: the question on its own line, the two answers beneath it (0.12.0) */
+.pkp-scope [role=radiogroup] { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.pkp-scope [role=radiogroup] > b { flex: 0 0 100
+/* the "Permissions apply on" choice: the question on its own line, the two answers beneath it (0.12.0) */
+.pkp-scope [role=radiogroup] { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.pkp-scope [role=radiogroup] > b { flex: 0 0 100%; }

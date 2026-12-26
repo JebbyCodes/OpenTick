@@ -6,22 +6,10 @@ const OT_LINKS = () => ({ repo: OT_LICENSES.project.repository, issues: OT_LICEN
 const versionCode = v => { const m = /^(\d+)\.(\d+)\.(\d+)/.exec(String(v || '')); return m ? +m[1] * 1000000 + +m[2] * 1000 + +m[3] : null; };
 function runsAs() {
   if (isAndroidApp()) return 'Android app';
+  if (isIosApp()) return 'iOS app';
   if (TAURI()) return /Mac|Win|Linux/i.test(navigator.userAgent || '') ? 'Desktop app' : 'App';
   try { if (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) return 'Installed web app'; } catch (e) { /* no matchMedia */ }
   return 'Web page';
-}
-function diagnostics() { // technical details only: no tasks, notes, names, accounts, URLs or storage contents
-  const n = typeof navigator !== 'undefined' ? navigator : {}, s = (S.settings || {}), bg = (typeof bgNorm === 'function' ? bgNorm(s.bg) : {});
-  const lines = [
-    `OpenTick ${APP_VERSION}${OTMETA.built ? ' (built ' + OTMETA.built + ')' : ''}`,
-    `Runs as: ${runsAs()}${isAndroidApp() ? ` · version code ${versionCode(APP_VERSION)}` : ''}`,
-    `System: ${n.userAgent || 'unknown'}`, `Language: ${n.language || 'unknown'}`,
-    `Screen: ${typeof screen !== 'undefined' ? screen.width + '×' + screen.height : '?'} @${(typeof devicePixelRatio !== 'undefined' ? devicePixelRatio : 1)}x · window ${typeof innerWidth !== 'undefined' ? innerWidth + '×' + innerHeight : '?'}`,
-    `Interface size: ${zPct(s.ui && s.ui.scale)}% · theme: ${s.theme || 'default'} · clock: ${s.clock && s.clock.h24 ? '24-hour' : '12-hour'}`,
-    `Background: ${bg.on ? `${bg.style}/${bg.shape}, ${bg.intensity}%, ${bg.animate ? 'moving' : 'still'}` : 'off'} · reduced motion: ${bgReduced() ? 'yes' : 'no'}`,
-    `Storage: ${typeof indexedDB !== 'undefined' ? 'IndexedDB available' : 'no IndexedDB'} · online: ${n.onLine === false ? 'no' : 'yes'}`,
-  ];
-  return lines.join('\n');
 }
 function aboutHtml() {
   const L = OT_LINKS(), a = (u, t) => `<a href="${esc(u)}" data-ext target="_blank" rel="noopener noreferrer">${t}</a>`;
@@ -30,17 +18,18 @@ function aboutHtml() {
 <table class="about-t"><tbody>${row('Version', `<b>${esc(APP_VERSION)}</b>`)}${OTMETA.built ? row('Built', esc(OTMETA.built)) : ''}${row('Runs as', esc(runsAs()))}${isAndroidApp() ? row('Android version code', esc(String(versionCode(APP_VERSION)))) : ''}${row('Licence', 'Unlicense — public domain')}${row('Maintainer', a('https://github.com/JebbyCodes', 'JebbyCodes on GitHub'))}</tbody></table>
 <h4 class="mh">Recently added</h4><ul class="about-l"><li>Packs with short codes, and a public pack library to browse</li><li>Statistics with a heatmap and filters, shareable as an image (History is opt-in)</li><li>Batch editing and adding many things from text</li><li>Task details and tag lists inside notes, linking by tags, printing</li><li>Tactile feedback; fixes for number keys, held keys, the phone task panel and notes across devices</li></ul><p class="hint">Details are in the <button class="lnk" data-m="ahelp">Help guide</button> and the changelog.</p>
 <h4 class="mh">Links</h4><ul class="about-l"><li>${a(L.repo, 'Source code')}</li><li>${a(L.issues, 'Report a problem or ask for a feature')}</li><li>${a(L.releases, 'Releases and downloads')}</li><li>${a(L.docs, 'Project documentation (README)')}</li><li><button class="lnk" data-m="ahelp">Help &amp; user guide (in the app)</button></li></ul>
-<h4 class="mh">Diagnostics</h4><p class="hint">Copy these technical details into a bug report. They contain no tasks, notes or personal data.</p><pre class="about-d" id="about-diag" tabindex="0">${esc(diagnostics())}</pre>
-<div class="mact" style="justify-content:flex-start"><button data-m="adiag">${ic('copy', 15)} Copy diagnostics</button><button data-m="alic">${ic('book-open', 15)} Open-source licences &amp; credits</button></div>
+<h4 class="mh">Diagnostics</h4><p class="hint">Technical details of this app and this device, for a bug report. Nothing personal is in it unless you turn on “Show identifiers”.</p>${diagPanelHtml()}
+<div class="mact" style="justify-content:flex-start"><button data-m="alic">${ic('book-open', 15)} Open-source licences &amp; credits</button></div>
 <div class="mact"><button data-m="aback">Back to settings</button><button class="pri" data-m="ok">Done</button></div></div>`;
 }
 function openAbout() {
   openModal(aboutHtml(), m => {
+    diagPanelBind(m);
     m.onclick = async e => {
       const b = e.target.closest('[data-m]'); if (!b) { if (e.target.classList.contains('mback')) closeModal(); return; } const k = b.dataset.m;
       if (k === 'ok') closeModal(); else if (k === 'aback') { closeModal(); openSettings(); }
       else if (k === 'ahelp') { closeModal(); openHelp(); } else if (k === 'alic') { closeModal(); openLicences(); }
-      else if (k === 'adiag') { try { await navigator.clipboard.writeText(diagnostics()); toast('Diagnostics copied'); } catch (err) { const d = $('#about-diag', m); if (d) { const r = document.createRange(); r.selectNodeContents(d); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); } toast('Copy is blocked here: the text is selected, press Ctrl+C or long-press → Copy'); } }
+      else if (diagPanelAct(k, m)) { /* copy / save the diagnostics */ }
     };
   });
 }

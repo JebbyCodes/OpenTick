@@ -197,5 +197,33 @@ A.backupSettingsChange({ dataset: { bk: 'freq' }, value: '6h' }, null); assert.e
   assert.equal(typeof A.importData, 'function'); assert.equal(A.importData.length, 1, 'importData takes an already-read file');
   const ok = await A.BK_DEST.folder.reveal(n); assert.equal(ok, true); assert.equal(T.revealed, '/backups/' + n, '“Show in folder” reveals the newest backup in the file manager');
 }
+
+/* ---------- 14. 0.12.0: Inside OpenTick works on EVERY device (a phone, no folder, no Tauri), is checked after writing, and can be test-restored ---------- */
+{
+  const P = makeApp({ store: {}, indexedDB: fakeIndexedDB() }); P.__run("navigator.userAgent = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36'");
+  assert.equal(P.backupSupport().ok, false, 'a phone still has no folder to choose'); assert.equal(P.BK_DEST.app.support().ok, true, 'but it can keep backups inside the app');
+  addTask(P, 'On a phone'); P.backupSettingsChange({ dataset: { bk: 'dest' }, value: 'app' }, null); await idle(P);
+  let st = P.bkLocal(); assert.equal(st.dest, 'app'); assert.equal(st.on, true); assert.ok(st.last > 0 && st.file && st.size > 100, 'the first backup was made at once'); assert.ok(/^[0-9a-f]{64}$/.test(st.hash), 'with its checksum');
+  assert.equal((await P.BK_DEST.app.list()).length, 1);
+  const text = await P.BK_DEST.app.get({ name: st.file }); assert.equal(await P.sha256hex(text), st.hash, 'the stored copy is exactly what was made'); assert.ok(J(JSON.parse(text)).tasks.some(t => t.title === 'On a phone'));
+  // schedule: nothing changed -> skipped; a change after the interval -> a new file; retention keeps the newest N
+  tick(2 * D); let r = await P.backupRun({}); assert.equal(r.skipped, 'unchanged', 'nothing changed: no copy'); for (let i = 0; i < 12; i++) { tick(D); addTask(P, 'more ' + i); r = await P.backupRun({}); assert.equal(r.ok, true); }
+  P.S.settings.backup = P.backupNorm({ keep: 10 }); tick(D); addTask(P, 'last'); await P.backupRun({}); const files = (await P.BK_DEST.app.list()).map(f => f.name).sort(); assert.equal(files.length, 10, 'keeps the newest 10'); assert.equal(files[files.length - 1], P.bkLocal().file);
+  // a restore test passes, and says what is in the backup, and changes nothing
+  const before = JSON.stringify(P.S.tasks); let t = await P.backupRestoreTest({}); assert.equal(t.ok, true, t.msg); assert.ok(/can be restored/.test(t.msg) && /tasks/.test(t.msg)); assert.equal(JSON.stringify(P.S.tasks), before, 'a test restores nothing'); assert.equal(P.bkLocal().testOk, true);
+  // a copy that was damaged afterwards is found by the test (its checksum no longer matches), and the weekly drill finds it too
+  const newest = P.bkLocal().file; await P.__run(`idb('readwrite', s => s.put({ text: ${JSON.stringify(text.slice(0, 40))}, size: 40, at: 1 }, 'bk:' + ${JSON.stringify(newest)}))`);
+  t = await P.backupRestoreTest({}); assert.equal(t.ok, false, 'a damaged copy is reported'); assert.ok(/checksum|not readable/.test(t.msg), t.msg); assert.equal(P.bkLocal().testOk, false);
+  // a write that does not read back as written is removed and never counts (nothing older is deleted)
+  const keep = (await P.BK_DEST.app.list()).length; const realPut = P.BK_DEST.app.put; P.BK_DEST.app.put = async function (name, tx) { await realPut.call(this, name, tx.slice(0, tx.length - 7)); return { size: tx.length }; };
+  tick(D); addTask(P, 'will not verify'); r = await P.backupRun({ manual: true }); assert.equal(r.ok, false); assert.ok(/checksum/.test(r.error), r.error); assert.equal((await P.BK_DEST.app.list()).length, keep, 'the bad copy was removed and the old ones are all still there'); P.BK_DEST.app.put = realPut;
+  // encrypted: sealed with the passphrase, never plain, and the restore drill without the key says so instead of asking
+  const E = makeApp({ store: {}, indexedDB: fakeIndexedDB() }); E.__run("navigator.userAgent = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) AppleWebKit/605.1.15'"); addTask(E, 'Secret thing'); await E.vaultEnable(PASS, { local: false, backup: true, sync: false }, {}); await E.vDrain();
+  E.backupSettingsChange({ dataset: { bk: 'dest' }, value: 'app' }, null); await idle(E); const f = E.bkLocal().file; assert.ok(/-encrypted\.json$/.test(f), f); assert.ok(!(await E.BK_DEST.app.get({ name: f })).includes('Secret thing'), 'the text of a task is not in an encrypted copy');
+  const key = E.Vault.key; E.Vault.key = null; t = await E.backupRestoreTest({ silent: true }); assert.equal(t.ok, true); assert.equal(t.partial, true, 'checksum fine, not opened'); assert.ok(/passphrase/.test(t.msg)); assert.equal(E.bkLocal().testOk, false, 'a partial check is not recorded as a full pass'); E.Vault.key = key;
+  t = await E.backupRestoreTest({ silent: true }); assert.equal(t.ok, true); assert.ok(/can be restored/.test(t.msg), 'with the key in memory the drill opens it too');
+  // where it goes is this device's own, and the panel says what it can and cannot do
+  assert.ok(!JSON.stringify(J(P.snapshot())).includes('"dest":"app"'), 'the destination is not in what sync carries'); const html = P.bkPanelHtml(); assert.ok(/kept <b>inside OpenTick<\/b>/.test(html) && /Save a copy/.test(html) && /Test restore/.test(html), 'the page says where the copies live, and offers the test and a copy outside the app');
+}
 console.log('automatic backup tests passed (names, schedule, overdue on launch, atomic writes, retention, encryption never silently plain, empty guard, unreachable folder, window lock, browser permissions, mobile limits, device-only state)');
 process.exit(0);

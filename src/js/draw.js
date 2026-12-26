@@ -116,6 +116,7 @@ function drCfgNorm(c) {
     eraser: c.eraser === 'pixel' ? 'pixel' : 'stroke', fill: c.fill === true, fillColor: drCol(c.fillColor, ''), snap: c.snap !== false, straighten: c.straighten !== false, barrel: ['eraser', 'select', 'pan', 'none'].includes(c.barrel) ? c.barrel : 'eraser',
     recent: (Array.isArray(c.recent) ? c.recent : []).map(x => drCol(x, '')).filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).slice(0, 12),
     bg: drC().BGS.includes(c.bg) ? c.bg : 'plain', paper: c.paper === '' ? '' : drCol(c.paper, '#ffffff'),
+    view: ['light', 'dark', 'follow'].includes(c.view) ? c.view : 'light', adapt: c.adapt === true, // how a page LOOKS on this device (never saved into a drawing, never exported): see 'light and dark' below
   };
 }
 function drCfg() { return drCfgNorm(typeof S !== 'undefined' && S.settings ? S.settings.draw : null); }
@@ -259,7 +260,69 @@ function drBgD(d) {
 }
 // is the paper dark? (decides the colour of its lines)
 function drDark(hex) { const c = drCol(hex, '#ffffff'), r = parseInt(c.slice(1, 3), 16), g = parseInt(c.slice(3, 5), 16), b = parseInt(c.slice(5, 7), 16); return (0.2126 * r + 0.7152 * g + 0.0722 * b) < 128; }
-const drBgColor = d => (drDark(d.paper || '#ffffff') ? '#ffffff' : '#000000');
+const drBgColor = (d, shown) => (drDark(shown || d.paper || '#ffffff') ? '#ffffff' : '#000000');
+
+/* ---------- light and dark: how a page LOOKS (display only) ----------
+   A drawing is stored exactly as it was drawn: its paper, its ink, its strokes. Light / Dark / Follow the app only changes how the PAPER is SHOWN on this device
+   (a light paper is shown dark, with its lines to match). The ink is never changed: a stroke keeps the colour it was drawn in, in the editor, in a note, in every
+   export and in sync. Near-black ink on a dark page (and near-white ink on a light one) can be hard to see; "Keep every stroke visible" (opt-in) then paints a thin
+   halo of white or black UNDER such a stroke so it can be read, and only on this screen. WCAG 2.1 SC 1.4.11 asks 3:1 for graphics: DR_MIN_CONTRAST. */
+const DR_MIN_CONTRAST = 3, DR_DARK_PAPER = '#1c1c1e';
+function drRgb(hex) { const c = drCol(hex, '#ffffff'); return [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)]; }
+function drHex(a) { return '#' + a.map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join(''); }
+// WCAG relative luminance (0 black .. 1 white) and the contrast ratio of two colours (1 .. 21)
+function drLum(hex) { const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }, c = drRgb(hex); return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); }
+function drContrast(a, b) { const x = drLum(a), y = drLum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
+// '#rgb', '#rrggbb', rgb()/rgba() and color(srgb r g b) as a computed style gives them -> '#rrggbb' ('' when it is none of these or fully transparent)
+function drParseColor(t) {
+  t = String(t == null ? '' : t).trim().toLowerCase(); const h = drCol(t, ''); if (h) return h;
+  let m = t.match(/^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:[\s,/]+([\d.]+%?))?\s*\)$/);
+  if (m) { const al = m[4] == null ? 1 : (m[4].endsWith('%') ? parseFloat(m[4]) / 100 : +m[4]); return al < 0.5 ? '' : drHex([+m[1], +m[2], +m[3]]); }
+  m = t.match(/^color\(\s*srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+%?))?\s*\)$/);
+  if (m) { const al = m[4] == null ? 1 : (m[4].endsWith('%') ? parseFloat(m[4]) / 100 : +m[4]); return al < 0.5 ? '' : drHex([m[1] * 255, m[2] * 255, m[3] * 255]); }
+  return '';
+}
+// a light paper as a dark one of the same hue (the lightness is turned over, the colour softened); a paper that is dark already is left alone
+function drDarkened(hex) {
+  const [r, g, b] = drRgb(hex).map(v => v / 255), mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, dl = mx - mn;
+  let h = 0, s = 0; if (dl > 1e-6) { s = dl / (1 - Math.abs(2 * l - 1)); h = mx === r ? ((g - b) / dl + 6) % 6 : mx === g ? (b - r) / dl + 2 : (r - g) / dl + 4; }
+  const L = 0.11 + (1 - l) * 0.5, S = s * 0.6, C = (1 - Math.abs(2 * L - 1)) * S, X = C * (1 - Math.abs(h % 2 - 1)), m = L - C / 2, k = Math.floor(h) % 6;
+  const t = [[C, X, 0], [X, C, 0], [0, C, X], [0, X, C], [X, 0, C], [C, 0, X]][k];
+  return drHex(t.map(v => (v + m) * 255));
+}
+// the paper a person SEES: view 'light' shows it as saved, 'dark' shows a light paper dark. '' (transparent) stays '' (the backdrop shows through).
+function drShownPaper(paper, view) { if (!paper) return ''; const p = drCol(paper, '#ffffff'); return view === 'dark' && drLum(p) >= 0.18 ? drDarkened(p) : p; }
+// the colour behind the strokes where there is no paper (the chequer in the editor, the note or the app behind a picture in a note)
+function drBackdrop(shown, view, appBg) { return shown || appBg || (view === 'dark' ? '#26262a' : '#f2f2f5'); }
+// the colour an ink is SEEN in on a paper: an opacity below 1 mixes it with the paper, a highlighter multiplies
+function drInkSeen(s, paper) {
+  const c = drRgb(s.c), p = drRgb(paper), o = s.o == null ? 1 : s.o, base = s.k === 'hi' ? c.map((v, i) => v * p[i] / 255) : c;
+  return drHex(base.map((v, i) => v * o + p[i] * (1 - o)));
+}
+const drHardToSee = (s, paper) => drContrast(drInkSeen(s, paper), paper) < DR_MIN_CONTRAST;
+// the halo colour: white or black, whichever sets the ink off more
+const drHaloFor = s => (drContrast(s.c, '#ffffff') >= drContrast(s.c, '#000000') ? '#ffffff' : '#000000');
+// the strokes (of a list) that are hard to see on a paper
+const drHardStrokes = (strokes, paper) => (strokes || []).filter(s => s && s.c && drHardToSee(s, paper));
+// the colours of the editor's own marks (selection, handles, eraser ring, page edge) so each reads at 3:1 or more on the page it sits on
+// (the edge of the page sits between the desk and the paper, so it must read against both: the softest grey that does, else the strongest)
+function drEdgeFor(paper, desk) {
+  if (!desk) return drLum(paper) < 0.18 ? '#a0a6b0' : '#6b7280';
+  let soft = '', softM = 99, best = '#000000', bestM = -1;
+  for (let v = 0; v <= 255; v += 3) { const c = drHex([v, v, v]), m = Math.min(drContrast(c, paper), drContrast(c, desk)); if (m > bestM) { bestM = m; best = c; } if (m >= 3.2 && m < softM) { softM = m; soft = c; } }
+  return soft || best;
+}
+function drChrome(paper, desk) {
+  const dark = drLum(paper) < 0.18, pick = (a, b) => (drContrast(a, paper) >= DR_MIN_CONTRAST ? a : b);
+  return { acc: pick('#4772fa', dark ? '#8fb0ff' : '#1f3fb0'), ring: pick('#7c828d', dark ? '#b4bac4' : '#4b5563'), edge: drEdgeFor(paper, desk), handle: dark ? '#1c1c1e' : '#ffffff' };
+}
+// is the app itself dark? (its own background decides: it is right for every theme, also an imported one)
+function drAppBg() { try { if (typeof document === 'undefined' || typeof getComputedStyle !== 'function') return ''; const cs = getComputedStyle(document.documentElement); return drParseColor(cs.getPropertyValue('--bg')) || drParseColor(cs.getPropertyValue('--side')); } catch (e) { return ''; } }
+function drAppDark() { const bg = drAppBg(); if (bg) return drLum(bg) < 0.18; try { return !!(typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches); } catch (e) { return false; } }
+const drViewOf = (setting, appDark) => (setting === 'dark' ? 'dark' : setting === 'follow' ? (appDark ? 'dark' : 'light') : 'light');
+// how pages look on this device now: { view: 'light' | 'dark', adapt }
+function drLook() { const c = drCfg(); return { view: drViewOf(c.view, c.view === 'follow' && drAppDark()), adapt: c.adapt === true }; }
+const drLookKey = k => (k.view === 'dark' ? 'd' : 'l') + (k.adapt ? 'a' : '');
 
 /* ---------- the SVG of a drawing ---------- */
 const drX = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -286,11 +349,18 @@ function drStrokeSvg(s) {
 function drMetaJson(d) { const o = { app: 'OpenTick', v: 1, drawing: { name: d.name, w: d.w, h: d.h, bg: d.bg, paper: d.paper, strokes: d.strokes, ...(d.img ? { img: d.img } : {}) } }; return JSON.stringify(o).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029'); }
 // the body of the picture (shared by the file and the inline version)
 function drBodySvg(d, o) {
-  let h = '';
-  if (!o.transparent && d.paper) h += `<rect width="${d.w}" height="${d.h}" fill="${d.paper}"/>`;
-  if (!o.transparent) { const g = drBgD(d); if (g) h += `<path d="${g}" fill="none" stroke="${drBgColor(d)}" stroke-opacity="${d.bg === 'dots' ? 0.3 : 0.12}" stroke-width="${d.bg === 'dots' ? 2.4 : 1}" stroke-linecap="round"/>`; }
+  let h = ''; const lk = o.look || null, paper = lk ? drShownPaper(d.paper, lk.view) : d.paper, back = paper || (lk ? drBackdrop('', lk.view, o.appBg) : '');
+  if (!o.transparent && paper) h += `<rect width="${d.w}" height="${d.h}" fill="${paper}"/>`;
+  if (!o.transparent) { const g = drBgD(d); if (g) h += `<path d="${g}" fill="none" stroke="${drBgColor(d, back)}" stroke-opacity="${d.bg === 'dots' ? 0.3 : 0.12}" stroke-width="${d.bg === 'dots' ? 2.4 : 1}" stroke-linecap="round"/>`; }
   if (d.img) h += `<image xlink:href="${d.img}" x="0" y="0" width="${d.w}" height="${d.h}" preserveAspectRatio="xMidYMid meet"/>`;
-  return h + d.strokes.map(drStrokeSvg).join('');
+  return h + d.strokes.map(s => (lk && lk.adapt && back && drHardToSee(s, back) ? drHaloSvg(s) : '') + drStrokeSvg(s)).join('');
+}
+// the halo UNDER a stroke that is hard to see on the page as shown (display only: a file or a sync never has it)
+function drHaloSvg(s) {
+  const hc = drHaloFor(s), h = { ...s, c: hc, o: 1, f: '', k: s.k === 'hi' ? 'pen' : s.k }, ring = `stroke="${hc}" stroke-width="3" stroke-linejoin="round" `;
+  if (s.k === 'text') return drStrokeSvg(h).replace('<text ', '<text ' + ring);
+  if (drFree(h) && h.q) return drStrokeSvg(h).replace('<path ', '<path ' + ring);
+  h.w = s.w + 3; return drStrokeSvg(h);
 }
 // a standalone .svg file. o.size: the longest side in pixels (default: the drawing's own size) · o.transparent: no paper · o.meta === false: leave the editable data out
 function drToSvg(dw, o) {
@@ -300,7 +370,8 @@ function drToSvg(dw, o) {
 // the same picture to put inside a page (no prolog, scales with its box, without the editable data)
 var DR_CACHE = new Map();
 function drSvgInline(dw, o) {
-  o = o || {}; const d = drNormalise(dw), key = d.id + '|' + (d.updated || 0) + '|' + d.strokes.length + '|' + (o.cls || '') + '|' + (o.label === false ? 0 : 1);
+  o = o || {}; const d = drNormalise(dw), lk = o.look === null ? null : (o.look || drLook()), appBg = lk && lk.adapt && !d.paper ? drAppBg() : '';
+  const key = d.id + '|' + (d.updated || 0) + '|' + d.strokes.length + '|' + (o.cls || '') + '|' + (o.label === false ? 0 : 1) + '|' + (lk ? drLookKey(lk) : '-') + appBg; o = { ...o, look: lk, appBg };
   if (DR_CACHE.has(key)) return DR_CACHE.get(key);
   const h = `<svg class="dw-svg${o.cls ? ' ' + drX(o.cls) : ''}" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${d.w} ${d.h}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${drX(d.name || 'Drawing')}"><title>${drX(d.name || 'Drawing')}</title>${drBodySvg(d, o)}</svg>`;
   if (DR_CACHE.size > 60) DR_CACHE.delete(DR_CACHE.keys().next().value); DR_CACHE.set(key, h); return h;

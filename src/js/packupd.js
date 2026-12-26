@@ -128,6 +128,7 @@ function packUpdate(pack, src = {}) {
   const themes = pkuThemes(pack), extra = typeof packExtras === 'function' ? packExtras(pack) : {};
   (S.settings.packsDone = S.settings.packsDone && typeof S.settings.packsDone === 'object' ? S.settings.packsDone : {})[pack.id] = { v: pack.version, at: now };
   pksRecordInstall(pack, made, src); if (typeof icoSync === 'function') icoSync(true); save();
+  if (typeof nfEmit === 'function') nfEmit('pack-updated', { key: pack.id + '@' + (pack.version || '') });
   logI('packs', 'pack updated', { pack: pkLogId(pack, src), version: pack.version, source: src.kind || 'file', added: made.length, updated: updated.length });
   histNote('import', `Pack “${pack.name}” updated${pack.version ? ' to v' + pack.version : ''}: ` + [updated.length && plural(updated.length, 'section') + ' updated', made.length && plural(made.length, 'section') + ' added'].filter(Boolean).join(', '), 'pack');
   if (typeof lacctChanged === 'function') lacctChanged();

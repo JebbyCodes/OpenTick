@@ -213,7 +213,7 @@ function kbDragStart(card, e) {
   const r = card.getBoundingClientRect(), g = card.cloneNode(true);
   g.className += ' knghost'; g.removeAttribute('data-act'); g.style.width = r.width + 'px'; g.style.left = '0'; g.style.top = '0';
   s.dx = s.x - r.left; s.dy = s.y - r.top; document.body.appendChild(g); s.ghost = g; card.classList.add('dragging');
-  s.ind = document.createElement('div'); s.ind.className = 'knind'; if (navigator.vibrate && s.type === 'touch') { try { navigator.vibrate(12); } catch (x) { /* no buzz */ } }
+  s.ind = document.createElement('div'); s.ind.className = 'knind'; if (s.type === 'touch') buzz(12);
   kbDragMove(e);
 }
 function kbDragMove(e) {

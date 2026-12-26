@@ -66,9 +66,10 @@ with sync_playwright() as p:
     assert PKG['version'] in t and pg.evaluate('APP_VERSION') == PKG['version'], 'the version shown is package.json\'s'
     hrefs = pg.evaluate("[...document.querySelectorAll('.about-dlg a')].map(a=>a.href)")
     for want in ('https://github.com/JebbyCodes/OpenTick', 'https://github.com/JebbyCodes/OpenTick/issues', 'https://github.com/JebbyCodes/OpenTick/releases'): assert want in hrefs, hrefs
-    pg.click('[data-m="adiag"]'); pg.wait_for_timeout(200)
+    pg.wait_for_function("document.querySelector('#diag-pre').textContent.startsWith('OpenTick diagnostics')")
+    pg.click('[data-m="diag-copy"]'); pg.wait_for_timeout(200)
     clip = pg.evaluate('navigator.clipboard.readText()')
-    assert clip.startswith('OpenTick ' + PKG['version']) and 'Runs as:' in clip and 'Interface size' in clip
+    assert clip.startswith('OpenTick diagnostics') and 'Version: ' + PKG['version'] in clip and 'Runs as:' in clip and 'Interface size' in clip
     titles = pg.evaluate("S.tasks.map(t=>t.title).concat(S.notes.map(n=>n.title))")
     assert not any(x and x in clip for x in titles), 'diagnostics contain no task or note text'
     assert 'undefined' not in clip and 'NaN' not in clip

@@ -1,4 +1,4 @@
-# Diagnostic log (0.10.1)
+# Diagnostic log and diagnostics report (0.12.0)
 
 An optional log for finding out what went wrong. **Settings → About → Diagnostic log.**
 
@@ -16,6 +16,32 @@ An optional log for finding out what went wrong. **Settings → About → Diagno
 Below the chosen level a log call costs one comparison, so leaving the default on costs nothing measurable. The detail level and size are the only things stored in the browser's `localStorage` (`opentick.log.v1`), which is why the log works before any data has loaded and survives a reset.
 
 Controls: **Export log** (a `.log` file, in every build), **Show log file** (desktop app: opens the folder; where a build cannot, it says so and **Export log** is the way), **Clear log**, the detail level and the size limit (1, 2, 5 or 10 MB).
+
+## The diagnostics report (0.12.0)
+
+For a bug report, **Settings → About** and **Settings → Diagnostic log → Device information for a bug report** give the same report. Copy it as text (**Copy**), **Copy redacted report**, or
+save it as **.txt** or **.json**; the text and the JSON are made from the same rows and carry a schema number (`DIAG_SCHEMA`), so an issue can say which shape it is. It is built when you
+ask, never stored and never sent.
+
+**What is in it by default** (technical facts shared by every device of that kind): OpenTick version and build, platform, OS and WebView or browser version, device model and CPU
+architecture, screen size and density, language tag, UTC offset, display and input features (touch, pen, reduced motion, tactile feedback), storage room and whether it is protected,
+which capabilities this device has and, when it lacks one, why, counts of things (never what they say), the kind of sync and backup in use and how the last run ended, where logins are kept
+(the operating-system store or this device), which integrations are switched on (never their addresses), and the last few problem lines of the log.
+
+**What is never in it:** tasks, notes or any text you wrote; names, e-mail addresses, accounts or user names; passphrases, tokens, keys or codes; server addresses, folder or file paths; device
+serial numbers or other hardware IDs; the advertising or install ID; the exact time zone name or location. **Show identifiers** (off, with a warning) adds the full user-agent text, the time
+zone name, the language list, the host name (never the path or the login) of the sync and backup servers, and the text of the last backup error; even then every free-text value goes through the
+log's scrubber for tokens, e-mail addresses and home folders.
+
+`node test/applog.mjs`, `node test/logprivacy.mjs` and `python3 test/browser/test_diag.py` cover it, including a report made while every integration is set up with secrets that must not appear.
+
+## Android: logcat (0.12.0)
+
+* **Settings → Diagnostic log → Also write the log to Android's system log (logcat)** (Android app only, **off by default**) prints each line that is written to the log, one line each, so a
+  developer can follow the app live: `adb logcat -s RustStdoutStderr:V`. The lines are the already-redacted ones, so nothing more is revealed than the log file holds, but anyone holding the phone
+  with USB debugging on could read them, which is why it is off. An older shell without the command falls back to the browser console (`adb logcat -s chromium:V`).
+* **Save logcat…** saves this app's own recent system log lines (redacted the same way).
+* Not verified on a real phone: the command exists in the Android shell code and the web side is tested with a stand-in; please check one real `adb logcat` session.
 
 ## Where it lives
 

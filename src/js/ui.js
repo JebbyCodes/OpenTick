@@ -11,12 +11,22 @@ const UIC = {
 };
 const narrow = n => (typeof window !== 'undefined' ? window.innerWidth / (typeof Z !== 'undefined' ? Z.z : 1) : 1800) <= n;
 
+// a phone turned sideways whose screen is wider than the phone layout's 820 px (844, 915, 932 px …) but only 320-430 px high: the sidebar would take a third of it, so it becomes the drawer
+// (the menu button, as when it is hidden) and the navigation is the rail at the left (landscape.css). A touch screen only: a short computer window keeps its sidebar.
+function phoneLandscapeWide() {
+  try { return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(min-width:821px) and (max-width:1100px) and (max-height:520px) and (orientation:landscape) and (pointer:coarse)').matches; } catch (e) { return false; }
+}
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  let plw = null;
+  const plwCheck = () => { try { const now = phoneLandscapeWide(); if (plw !== null && now !== plw && typeof S !== 'undefined' && S && S.settings && S.settings.ui && typeof uiApply === 'function') { uiApply(); if (typeof renderSide === 'function') renderSide(); } plw = now; } catch (e) { /* the page is not ready yet */ } };
+  window.addEventListener('resize', plwCheck); window.addEventListener('orientationchange', () => setTimeout(plwCheck, 150)); setTimeout(() => { plw = phoneLandscapeWide(); }, 0);
+}
 function uiApply() {
   const u = S.settings.ui, g = S.settings.gantt, st = document.documentElement.style, b = document.body.classList;
   if (st && st.setProperty) {
     st.setProperty('--sw-u', u.sideW + 'px'); st.setProperty('--dw-u', u.detailW + 'px'); st.setProperty('--trw', u.trayW + 'px'); st.setProperty('--gtw', g.trayW + 'px');
   }
-  b.toggle('shide', !u.side); b.toggle('dhide', !u.detail); b.toggle('compact', u.density === 'compact'); b.toggle('roomy', u.density === 'roomy'); b.toggle('dauto', !!(u.autoDetail && !U.sel));
+  b.toggle('shide', !u.side || phoneLandscapeWide()); b.toggle('dhide', !u.detail); b.toggle('compact', u.density === 'compact'); b.toggle('roomy', u.density === 'roomy'); b.toggle('dauto', !!(u.autoDetail && !U.sel));
   if (typeof plookApply === 'function') plookApply(); // a theme's panel widths only while the person has not resized them
 }
 function uiInit() {

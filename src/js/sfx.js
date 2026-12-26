@@ -52,20 +52,51 @@ function sfxPlay(name) {
 }
 /* ---------- tactile feedback (Settings → Accessibility, off by default) ----------
    A short buzz for what you do: a light tap when you press a button, a firmer pattern when something is finished, deleted or goes wrong. It does not depend
-   on the sound setting (it is for people who turn the sound off, or cannot hear it), and "Vibrate on phones" under Sound is left as it was. Browsers that
-   cannot vibrate (iPhone and iPad, most computers) simply do nothing. Per device, like the other accessibility options. */
-const TACTILE = { tap: [6], tick: [7], add: [9], sched: [10], done: [14, 35, 9], undo: [9], trash: [22], start: [12], chime: [30, 60, 30], streak: [10, 40, 10, 40, 24], error: [40, 40, 40], press: [14] };
+   on the sound setting (it is for people who turn the sound off, or cannot hear it), and "Vibrate on phones" under Sound is left as it was. Per device, like the other
+   accessibility options.
+
+   Two ways to reach the motor (0.12.0 — before it, only the second, and it was too faint to feel on many phones and absent on iPhone and iPad):
+   1. the apps' own haptics (tauri-plugin-haptics): the Taptic Engine on iPhone, the vibrator's effects on Android. Used whenever the app shell has it;
+   2. the web page's navigator.vibrate (Android browsers, web apps, and the Android app if the first is unavailable). Pulses are 15–50 ms at the default strength
+      (a 6–14 ms pulse, what 0.11 sent, is below what most vibration motors can start and stop in), and "Tactile strength" scales them.
+   Computers and iPhones/iPads in a browser cannot vibrate; the setting says so instead of doing nothing quietly. */
+const TACTILE = { tap: [15], tick: [16], add: [20], sched: [22], done: [32, 55, 20], undo: [20], trash: [45], start: [26], chime: [45, 70, 45], streak: [20, 55, 20, 55, 45], error: [55, 55, 55], press: [28] };
+const TAC_LEVEL = { light: 0.6, medium: 1, strong: 1.9 };
+const TAC = { bad: false, last: 0 };
 const tactileOn = () => !!(S && S.settings && S.settings.a11y && S.settings.a11y.tactile);
-const tactileCan = () => typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
-let TACTILE_LAST = 0;
+const tactileLevel = () => { const l = S && S.settings && S.settings.a11y && S.settings.a11y.tacLevel; return TAC_LEVEL[l] ? l : 'medium'; };
+const tactileScale = pat => pat.map((n, i) => i % 2 === 0 ? Math.max(10, Math.round(n * TAC_LEVEL[tactileLevel()])) : n); // pulses grow, the pauses between them do not
+const tactileNative = () => { try { const T = typeof TAURI === 'function' ? TAURI() : null; return !TAC.bad && !!(T && T.core && T.core.invoke) && (isAndroidApp() || isIosApp()); } catch (e) { return false; } };
+const tactileCan = () => tactileNative() || (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function');
+// which feel the app shell is asked for, per kind and strength: [command, argument]
+const TAC_NAT = { tap: 'sel', tick: 'sel', press: 'imp:light', add: 'imp:light', sched: 'imp:light', undo: 'imp:light', start: 'imp:medium', trash: 'imp:heavy', done: 'not:success', error: 'not:error', chime: 'not:warning', streak: 'not:success' };
+const TAC_STEP = ['soft', 'light', 'medium', 'heavy', 'rigid'];
+function tactileNativeCmd(kind) {
+  const base = TAC_NAT[kind] || 'sel', lv = tactileLevel(), [t, v] = base.split(':');
+  if (t === 'not') return ['notification_feedback', { type: v }];
+  if (t === 'sel') return lv === 'light' ? ['selection_feedback', {}] : ['impact_feedback', { style: lv === 'strong' ? 'medium' : 'light' }];
+  const i = TAC_STEP.indexOf(v); return ['impact_feedback', { style: TAC_STEP[Math.max(0, Math.min(TAC_STEP.length - 1, i + (lv === 'strong' ? 1 : lv === 'light' ? -1 : 0)))] }];
+}
 // one buzz of the named kind (a key of TACTILE); true when it was asked of the device
 function tactile(kind = 'tap', force) {
   try {
     if (!(force || tactileOn()) || !tactileCan()) return false;
-    const pat = TACTILE[kind] || TACTILE.tap, t = Date.now();
-    if (!force && kind === 'tap' && t - TACTILE_LAST < 40) return false; TACTILE_LAST = t;
-    navigator.vibrate(pat); return true;
+    const t = Date.now();
+    if (!force && kind === 'tap' && t - TAC.last < 40) return false; TAC.last = t;
+    if (tactileNative()) {
+      const [cmd, args] = tactileNativeCmd(kind);
+      TAURI().core.invoke('plugin:haptics|' + cmd, args).catch(() => { TAC.bad = true; if (typeof navigator !== 'undefined' && navigator.vibrate) { try { navigator.vibrate(tactileScale(TACTILE[kind] || TACTILE.tap)); } catch (e) { /* no motor */ } } }); // (a shell without the plugin: from now on the web page's vibration)
+      return true;
+    }
+    navigator.vibrate(tactileScale(TACTILE[kind] || TACTILE.tap)); return true;
   } catch (e) { return false; /* a buzz is a nicety, never a failure */ }
+}
+// a plain buzz of about so many milliseconds, for the things that always buzz (a long press picking something up): the app's haptics when there are some
+function buzz(ms) {
+  try {
+    if (tactileNative()) { TAURI().core.invoke('plugin:haptics|vibrate', { duration: Math.max(25, ms | 0) }).catch(() => { TAC.bad = true; }); return; }
+    if (typeof navigator !== 'undefined' && navigator.vibrate) navigator.vibrate(Math.max(20, ms | 0));
+  } catch (e) { /* a buzz is a nicety */ }
 }
 // play a named cue; honours the on/off setting, and never throws
 function sfx(name, force) {
