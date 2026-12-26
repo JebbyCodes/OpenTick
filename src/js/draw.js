@@ -394,7 +394,7 @@ function drSvgSize(t) {
 function drSvgSafe(t) {
   return String(t).replace(/<\?[\s\S]*?\?>/g, '').replace(/<!DOCTYPE[\s\S]*?(\[[\s\S]*?\])?\s*>/gi, '').replace(/<!ENTITY[\s\S]*?>/gi, '')
     .replace(/<\s*(script|foreignObject|iframe|object|embed|audio|video|link|meta|animate|set)\b[\s\S]*?(<\s*\/\s*\1\s*>|\/\s*>)/gi, '').replace(/@import[^;}]*[;}]?/gi, '').replace(/url\(\s*["']?(?!#|data:image\/)[^)]*\)/gi, 'none')
-    .replace(/\s+on[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '').replace(/\s+(?:xlink:)?href\s*=\s*("(?!#|data:image\/)[^"]*"|'(?!#|data:image\/)[^']*')/gi, '').replace(/javascript:/gi, '');
+    .replace(/\s+on[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '').replace(/\s+(?:xlink:)?href\s*=\s*("(?!#|data:image\/)[^"]*"|'(?!#|data:image\/)[^']*')/gi, '').replace(/(?:javascript|vbscript|data):/gi, '');
 }
 const drB64 = s => { const b = typeof btoa === 'function' ? btoa(unescape(encodeURIComponent(s))) : Buffer.from(s, 'utf8').toString('base64'); return b; };
 // SVG text -> a drawing record (not stored) or null. A file made by OpenTick comes back whole and editable; any other SVG becomes a locked picture to draw over.
