@@ -453,7 +453,7 @@ function startSync() {
   setInterval(() => { if (Sync.cfg.auto && !document.hidden && Date.now() - (Sync.cfg.last || 0) >= (U.page === 'notes' && U.noteSel ? 45000 : 180000) - 2000) syncNow(); }, 15000);
   window.addEventListener('online', () => syncNow());
   document.addEventListener('visibilitychange', () => { if (!document.hidden && Sync.cfg.auto && Date.now() - Sync.cfg.last > 30000) syncNow(); });
-  if (Sync.on) setTimeout(() => syncNow(), 600);
+  if (Sync.on && Sync.cfg.auto) setTimeout(() => syncNow(), 600);
 }
 
 /* ---------- status badge (sidebar) ---------- */
