@@ -4,7 +4,7 @@ _Generated from [CHANGELOG.md](../CHANGELOG.md) by `scripts/release/timeline.mjs
 
 **18 releases** · latest **0.12.0**
 
-## 0.12.0 · date not recorded
+## 0.12.0 · 2026-12-26
 
 - Expired, next to Won't do
 - Drawings in a light or a dark look
