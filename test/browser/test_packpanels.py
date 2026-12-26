@@ -1,6 +1,7 @@
 """0.11.0 Pack panels: embeds OpenTick draws (the real Focus timer) and panels with the pack's own code in a sandbox: off until turned on, no network, nothing of the app, only the
 allowed calls, writes only after a real press, hostile markup rebuilt from an allow-list, themed, sized, and a phone works."""
 import json
+from urllib.parse import urlparse
 from lib import *
 
 JS = r"""
@@ -95,7 +96,11 @@ with sync_playwright() as p:
       try { const im = new Image(); im.src = 'https://example.com/x.png'; out.img = await new Promise(r => { im.onload = () => r('loaded'); im.onerror = () => r('blocked'); setTimeout(() => r('blocked'), 1200); }); } catch (e) { out.img = 'blocked'; } return out; }""")
     assert (net['fetch'], net['ws'], net['img']) == ('blocked', 'blocked', 'blocked'), net
     # a frame the policy refused still fires load (on an error page): what matters is that nothing from the internet is in it
-    urls = [fr.url for fr in pg.frames]; assert not any('example.com' in u for u in urls), urls
+    urls = [fr.url for fr in pg.frames]
+    def _is_example_host(u):
+        h = urlparse(u).hostname
+        return bool(h) and (h == 'example.com' or h.endswith('.example.com'))
+    assert not any(_is_example_host(u) for u in urls), urls
     # the Worker that runs the pack's code has none of them either
     for k in ('f', 'w', 'i', 'x'): assert f.inner_text('#' + k).endswith('undefined'), (k, f.inner_text('#' + k))
     # hostile markup: nothing that runs, loads or navigates is left
