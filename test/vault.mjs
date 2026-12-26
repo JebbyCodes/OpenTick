@@ -175,7 +175,9 @@ assert.ok(D1.syncBadge === undefined || true);
 {
   const srv = await davServer(), FILE = '/dav/OpenTick/opentick.json';
   const link = a => Object.assign(a.Sync.cfg, { provider: 'webdav', auto: false, webdav: { url: srv.url(), folder: 'OpenTick', user: 'me', pass: 'secret' } });
-  const A = makeDev(); link(A); A.S.tasks.push(A.newTask({ title: SECRET })); A.save(); A.flush();
+  const A = makeDev(); link(A);
+  const startupGets = srv.count('GET'); await wait(700); assert.equal(srv.count('GET'), startupGets, 'disabled auto-sync does not make a startup request');
+  A.S.tasks.push(A.newTask({ title: SECRET })); A.save(); A.flush();
   await A.vaultEnable(PASS, SCOPES, {}); await A.vDrain();
   await A.syncNow(true);
   const body1 = srv.files.get(FILE).body, r1 = JSON.parse(body1);
