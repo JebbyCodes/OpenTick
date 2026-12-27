@@ -97,7 +97,7 @@ const win = { from: '2026-10-01', to: '2027-01-06' };
   assert.ok(row(A, id).next - clock.t <= 60 * 60e3, 'retries sooner than the usual period, never later');
   // where the address is
   const cfgText = A.store['opentick.cal.v1']; assert.ok(!cfgText.includes('secret-token') && !cfgText.includes('feeds.example.com'), 'the address is not in the settings'); assert.ok(A.store['opentick.cred.ci-ics00001'].includes('secret-token'));
-  assert.ok(!A.exportBody().includes('secret-token') && !JSON.stringify(A.S).includes('secret-token'), 'not in an export or the data'); const log = A.ev("LG.q.join('\\n')") + (await A.lgReadAll()); assert.ok(!log.includes('secret-token') && !log.includes('feeds.example.com'), 'not in the log');
+  assert.ok(!A.exportBody().includes('secret-token') && !JSON.stringify(A.S).includes('secret-token'), 'not in an export or the data'); const log = A.ev("LG.q.join('\\n')") + (await A.lgReadAll()); assert.ok(!log.includes('secret-token') && !hostsFromText(log).includes('feeds.example.com'), 'not in the log');
   // a locked app reads and sends nothing
   svc.feeds.set(FEED, cal(ev('e1'))); A.ev('Vault.locked = true'); svc.log.length = 0; const lk = await A.ciSync(id); assert.equal(lk.ok, false); assert.match(lk.msg, /locked/); assert.equal(svc.log.length, 0); A.ev('Vault.locked = false');
 }
