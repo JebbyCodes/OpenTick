@@ -40,7 +40,7 @@ for (const [label] of [...REQUIRED, ...OPTIONAL]) assert.ok(label.length > 3);
 
 /* ---- release notes ---- */
 const notes = buildNotes({ tag: 'v' + V, files: FULL.map(name => ({ name, size: 5e6 })), changelog: rd('CHANGELOG.md') });
-assert.match(notes, new RegExp(`^## What's new in ${V.replace(/\./g, '\\.')}\\n`), 'the description starts with what is new');
+assert.match(notes, new RegExp(`^## What's new in ${V.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\n`), 'the description starts with what is new');
 assert.ok(notes.includes('Docker') && notes.includes('SHA256SUMS.txt') && notes.includes('#### Android') && notes.includes('E-ink'), 'downloads, docker and verification are described');
 assert.ok(notes.includes('#### Docker') && notes.includes(`ghcr.io/jebbycodes/opentick:${V}`) && notes.includes('docker load') && notes.includes('_docker-amd64.tar.gz'), 'the Docker image has its own section: registry command, offline files, compose');
 assert.ok(!/TODO/.test(notes.split('## Downloads')[0]), 'no TODO in the notes');
@@ -297,8 +297,15 @@ assert.ok(
 for (const job of ['tests', 'desktop', 'android', 'ios', 'watch', 'web', 'docker', 'snap'])
   assert.ok(new RegExp(`\\n  ${job}:\\n[\\s\\S]*?\\n      ref: \\$\\{\\{ needs\\.prepare\\.outputs\\.sha \\}\\}`).test(rel), `${job} builds the sync commit, not the commit the tag used to point at`);
 assert.ok(rel.includes('target_commitish: ${{ needs.prepare.outputs.sha }}'), 'the release is made from the sync commit');
-for (const f of readdirSync(join(root, '.github/workflows')).filter(n => /^(build|ci)/.test(n)))
-  assert.ok(/ref: \$\{\{ inputs\.ref \}\}/.test(wf(f)) && /workflow_call:\n    inputs:[\s\S]*?\n      ref:/.test(wf(f)), f + ' can be told which commit to build');
+// Every checkout in a build or CI workflow is followed at once by the step that proves the requested commit is release code and only then moves
+// to it; no workflow hands the requested value to actions/checkout itself (code scanning: cache poisoning). test/codeql.mjs runs that step.
+for (const f of readdirSync(join(root, '.github/workflows')).filter(n => /^(build|ci)/.test(n))) {
+  const text = wf(f), checkouts = text.split(/uses: actions\/checkout@/).slice(1);
+  assert.ok(/workflow_call:\n    inputs:[\s\S]*?\n      ref:/.test(text), f + ' can be told which commit to build');
+  assert.ok(!/ref: \$\{\{ inputs\.ref \}\}/.test(text) && checkouts.length, f + ' does not check out an unverified ref');
+  for (const after of checkouts)
+    assert.match(after, /^v\d+\n\n      - name: Switch to the commit to build\n        uses: \.\/\.github\/actions\/use-build-commit\n        with:\n          commit: \$\{\{ inputs\.ref \}\}\n/, f + ' verifies the commit straight after checking out');
+}
 
 assert.ok(
   rel.includes("'candidate' || 'beta'") &&

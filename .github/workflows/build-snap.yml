@@ -56,8 +56,11 @@ jobs:
     steps:
       - name: Check out the repository
         uses: actions/checkout@v7
+
+      - name: Switch to the commit to build
+        uses: ./.github/actions/use-build-commit
         with:
-          ref: ${{ inputs.ref }}
+          commit: ${{ inputs.ref }}
 
       - name: Download the .deb made by Build / Desktop
         uses: actions/download-artifact@v8

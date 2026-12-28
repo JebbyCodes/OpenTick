@@ -68,8 +68,11 @@ jobs:
     steps:
       - name: Check out the repository
         uses: actions/checkout@v7
+
+      - name: Switch to the commit to build
+        uses: ./.github/actions/use-build-commit
         with:
-          ref: ${{ inputs.ref }}
+          commit: ${{ inputs.ref }}
 
       # The final stage of the Dockerfile only copies files, so nothing has to run on the target CPU. QEMU is installed anyway: it costs
       # a few seconds and keeps this job working if someone ever adds a RUN line to the final stage.

@@ -1,0 +1,55 @@
+name: Switch to the commit to build
+description: >
+  The release workflow builds the commit it made (the tagged commit plus the synced version files), which is not the commit the run started
+  from. Run this straight after actions/checkout, before anything from the repository runs. It moves the checkout to that commit only after
+  proving the commit is this repository's own release code: the tip of the default branch, or the commit a version tag (v*) points at.
+  Anything else stops the job, so a stray value can never run code (or fill the build caches) with the default branch's rights.
+
+inputs:
+  commit:
+    description: Full 40 character commit id to build (empty means stay on the commit this run started from)
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Verify the commit and switch to it
+      shell: bash
+      env:
+        WANTED: ${{ inputs.commit }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      run: |
+        set -euo pipefail
+        here="$(git rev-parse HEAD)"
+        if [ -z "$WANTED" ] || [ "$WANTED" = "$here" ]; then
+          echo "Building the commit this run started from: $here"
+          exit 0
+        fi
+        # (the value is not printed until it is known to be harmless)
+        if ! [[ "$WANTED" =~ ^[0-9a-f]{40}$ ]]; then
+          echo "::error::The commit to build must be a full 40 character commit id."
+          exit 1
+        fi
+        # network calls are tried again: one dropped connection must not fail a build
+        retry() {
+          local n
+          for n in 1 2 3 4 5; do
+            "$@" && return 0
+            [ "$n" = 5 ] && break
+            echo "::warning::git $2 failed (attempt $n of 5); trying again in $((n * 5)) seconds" >&2
+            sleep $((n * 5))
+          done
+          return 1
+        }
+        refs="$(retry git ls-remote origin "refs/heads/$DEFAULT_BRANCH" 'refs/tags/v*')"
+        matches="$(printf '%s\n' "$refs" | awk -v want="$WANTED" '$1 == want { print $2 }')"
+        if [ -z "$matches" ]; then
+          echo "::error::$WANTED is neither the tip of $DEFAULT_BRANCH nor the commit of a version tag, so it will not be built."
+          exit 1
+        fi
+        echo "$WANTED is accepted: it is $(printf '%s' "$matches" | head -n 3 | tr '\n' ' ')"
+        retry git fetch --quiet --no-tags --depth=1 origin "$WANTED"
+        git checkout --quiet --detach "$WANTED"
+        test "$(git rev-parse HEAD)" = "$WANTED"
+        echo "Now building $WANTED"
