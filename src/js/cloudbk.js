@@ -50,8 +50,18 @@ function cloudSave() {
     const body = JSON.stringify(CL.tok), any = Object.keys(CL.tok).length > 0;
     if (!any) { localStorage.removeItem(CLOUD_SEC); return; }
     if (vaultLocalOn()) { clSecBusy = clSecBusy.then(async () => { try { localStorage.setItem(CLOUD_SEC, JSON.stringify(await vSeal(body, 'cred'))); if (typeof secretOs === 'function' && secretOs()) await secretDrop(CL_OS); } catch (e) { /* the previous entry is still right */ } }); }
-    else if (clOsMarked() && typeof secretOs === 'function' && secretOs()) clSecBusy = clSecBusy.then(async () => { if (!(await secretPut(CL_OS, body))) localStorage.setItem(CLOUD_SEC, JSON.stringify({ plain: CL.tok })); }); // (the store did not answer: keep them where they can be read)
-    else { localStorage.setItem(CLOUD_SEC, JSON.stringify({ plain: CL.tok })); if (typeof secretOs === 'function' && secretOs()) clSecBusy = clSecBusy.then(async () => { try { if (!vaultLocalOn() && await secretPut(CL_OS, body)) localStorage.setItem(CLOUD_SEC, '{"os":1}'); } catch (e) { /* stays where it was */ } }); } // 0.12.0: moved to the OS store once it holds them identical
+    else if (typeof secretOs === 'function' && secretOs()) { // this device has a secure store: the tokens go there first
+      const marked = clOsMarked();
+      clSecBusy = clSecBusy.then(async () => {
+        try {
+          if (vaultLocalOn()) return; // the device passphrase was switched on meanwhile: the sealed entry is the one that counts
+          if (await secretPut(CL_OS, body)) localStorage.setItem(CLOUD_SEC, '{"os":1}');
+          // the store did not answer. Tokens it already holds are never copied back out in readable form (the next save tries again);
+          // ones that were never in it stay readable, as before, so that the sign-in is not lost
+          else if (!marked) localStorage.setItem(CLOUD_SEC, JSON.stringify({ plain: JSON.parse(body) }));
+        } catch (e) { /* the previous entry is still right */ }
+      });
+    } else localStorage.setItem(CLOUD_SEC, JSON.stringify({ plain: CL.tok })); // no secure store on this platform (web, Android): this device's storage, as before
   } catch (e) { /* storage full: the next save tries again */ }
 }
 const clWipeAll = () => { CL.tok = {}; CL.cfg = null; if (typeof secretDrop === 'function') secretDrop(CL_OS); try { localStorage.removeItem(CLOUD_KEY); localStorage.removeItem(CLOUD_SEC); localStorage.removeItem(CLOUD_PEND); } catch (e) { /* none */ } };

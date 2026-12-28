@@ -112,7 +112,8 @@ async function bridgeCall(req, ctx = {}) {
       const token = brToken(); cfg.apps[app] = { name: g.name, hash: await brHash(token), perms: g.perms, at: Date.now(), used: 0, origins: ctx.origin ? [ctx.origin] : [] }; save();
       return brOk({ token, permissions: g.perms });
     }
-    const rec = cfg.apps[app]; if (!rec || !req.token || (await brHash(req.token)) !== rec.hash) return brErr('unauthorized', 'Unknown app or wrong token. Pair again.');
+    const rec = Object.keys(cfg.apps).includes(app) ? cfg.apps[app] : null; // (the name comes from outside: only a paired app's own entry, never "constructor")
+    if (!rec || !req.token || (await brHash(req.token)) !== rec.hash) return brErr('unauthorized', 'Unknown app or wrong token. Pair again.');
     if (ctx.origin && !(rec.origins || []).includes(ctx.origin)) return brErr('unauthorized', 'This app is paired for a different origin.');
     if (def.perm && !rec.perms.includes(def.perm)) return brErr('forbidden', `This app was not given “${def.perm}”.`);
     rec.used = Date.now();
