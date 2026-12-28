@@ -915,7 +915,8 @@ const noteById = id => S.notes.find(n => n.id === id);
 const NOTE_MARK = /^(?:#{1,6}\s+|>\s*|[-*+]\s+(?:\[[ xX]\]\s+)?|\d{1,9}[.)]\s+|\[[ xX]\]\s+)+/;
 const noteTitleSrc = n => (n.title && n.title.trim()) || (String(n.body || '').split('\n').map(l => l.trim().replace(NOTE_MARK, '').replace(/\s+#+\s*$/, '').trim()).find(Boolean) || 'Untitled note');
 // The same title as plain text (for menus, history, wiki links): the markup is rendered and then the tags are dropped.
-const mdPlain = s => String(mdInline(String(s || ''), true)).replace(/<[^>]*>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+const mdPlain = s => { let t = String(mdInline(String(s || ''), true)), before; do { before = t; t = t.replace(/<[^>]*>/g, ''); } while (t !== before); // (until no tag is left)
+  return t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&'); };
 const noteTitle = n => mdPlain(noteTitleSrc(n)).trim().slice(0, 80) || 'Untitled note';
 const noteTitleHtml = n => mdInline(noteTitleSrc(n), true) || esc(noteTitle(n));
 function newNote(o = {}) { const now = Date.now(); return { id: uid(), title: '', body: '', tags: [], pinned: false, created: now, updated: now, ...o }; }

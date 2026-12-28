@@ -391,10 +391,54 @@ function drSvgSize(t) {
   const k = Math.min(1, 1600 / Math.max(w, h)); return [Math.round(w * k), Math.round(h * k)];
 }
 // text of a SVG with what could run or load removed (the browser already shows a SVG used as a picture without running it: this is for every other viewer of the exported file)
+// The text is read one token at a time and written out again. Cutting matches out with replacements can be fooled by text that only becomes a tag once
+// something else is gone; here every "<" that reaches the result is the start of a tag this function wrote, or is turned into "&lt;".
+const drXmlText = s => String(s).replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, (m, k) => {
+  if (k[0] !== '#') return k === 'amp' ? '&' : k === 'lt' ? '<' : k === 'gt' ? '>' : k === 'quot' ? '"' : "'";
+  const n = k[1] === 'x' ? parseInt(k.slice(2), 16) : parseInt(k.slice(1), 10); return n <= 0x10ffff ? String.fromCodePoint(n) : '';
+});
+function drSvgAttrs(attrs) {
+  return String(attrs).replace(/(\s+)([^\s<>/="']+)(?:(\s*=\s*)("[^"]*"|'[^']*'|[^\s<>="'`]+))?/g, (whole, gap, name, eq, value) => {
+    const local = name.slice(name.lastIndexOf(':') + 1).toLowerCase();
+    if (local.startsWith('on') || local === 'base') return ''; // event handlers; xml:base would send "#part" addresses somewhere else
+    if (value === undefined) return whole;
+    const plain = drXmlText(/^["']/.test(value) ? value.slice(1, -1) : value);
+    if (local === 'href' || local === 'src') return /^\s*(?:#|data:image\/)/i.test(plain) ? whole : '';
+    if (local !== 'style' && !/url\s*\(|javascript:|vbscript:/i.test(themeUnescape(plain).replace(/[\u0000-\u001f]/g, ''))) return whole;
+    const safe = themeClean(plain); return safe === plain ? whole : gap + name + '="' + drX(safe) + '"';
+  });
+}
 function drSvgSafe(t) {
-  return String(t).replace(/<\?[\s\S]*?\?>/g, '').replace(/<!DOCTYPE[\s\S]*?(\[[\s\S]*?\])?\s*>/gi, '').replace(/<!ENTITY[\s\S]*?>/gi, '')
-    .replace(/<\s*(script|foreignObject|iframe|object|embed|audio|video|link|meta|animate|set)\b[\s\S]*?(<\s*\/\s*\1\s*>|\/\s*>)/gi, '').replace(/@import[^;}]*[;}]?/gi, '').replace(/url\(\s*["']?(?!#|data:image\/)[^)]*\)/gi, 'none')
-    .replace(/\s+on[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '').replace(/\s+(?:xlink:)?href\s*=\s*("(?!#|data:image\/)[^"]*"|'(?!#|data:image\/)[^']*')/gi, '').replace(/(?:javascript|vbscript|data):/gi, '');
+  const s = String(t), banned = /^(?:script|foreignobject|iframe|object|embed|audio|video|link|meta|animate|set|handler|listener)$/i;
+  const tag = /<(\/?)([^\s<>/="'!?]+)((?:\s+[^\s<>/="']+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s<>="'`]+))?)*)(\s*)(\/?)>/y;
+  const dropped = []; // the open elements inside something that is being left out
+  let out = '', css = null, i = 0; // css: inside <style>, what was written there { raw, plain }
+  const chars = (raw, plain) => { if (dropped.length) return; if (css) { css.raw += raw; css.plain += plain; } else out += raw; };
+  const endStyle = () => { if (!css) return; const safe = themeClean(css.plain); out += safe === css.plain ? css.raw : drX(safe); css = null; };
+  while (i < s.length) {
+    let lt = s.indexOf('<', i); if (lt < 0) lt = s.length;
+    if (lt > i) { const text = s.slice(i, lt); chars(text, css ? drXmlText(text) : ''); }
+    if (lt === s.length) break;
+    if (s.startsWith('<!--', lt)) { const end = s.indexOf('-->', lt + 4); if (end < 0) break; i = end + 3; continue; }
+    if (s.startsWith('<![CDATA[', lt)) { const end = s.indexOf(']]>', lt + 9); if (end < 0) break; const inner = s.slice(lt + 9, end); chars(drX(inner), inner); i = end + 3; continue; } // the same characters, without the wrapper
+    if (s.startsWith('<?', lt)) { const end = s.indexOf('?>', lt + 2); if (end < 0) break; i = end + 2; continue; }
+    if (s.startsWith('<!', lt)) { const d = /<![^[>]*(?:\[[^\]]*\])?[^>]*>/y; d.lastIndex = lt; if (!d.test(s)) break; i = d.lastIndex; continue; } // DOCTYPE and its entities
+    tag.lastIndex = lt; const m = tag.exec(s);
+    if (!m) { chars('&lt;', '<'); i = lt + 1; continue; }
+    i = tag.lastIndex;
+    const [whole, close, name, attrs, space, self] = m, local = name.slice(name.lastIndexOf(':') + 1);
+    if (dropped.length) {
+      if (close) { const at = dropped.lastIndexOf(name); if (at >= 0) dropped.length = at; } else if (!self) dropped.push(name);
+      continue;
+    }
+    if (banned.test(local)) { if (!close && !self) dropped.push(name); continue; }
+    if (close) { if (/^style$/i.test(local)) endStyle(); out += whole; continue; }
+    endStyle(); // (an element inside <style> ends the style sheet)
+    out += '<' + name + drSvgAttrs(attrs) + space + self + '>';
+    if (/^style$/i.test(local) && !self) css = { raw: '', plain: '' };
+  }
+  endStyle();
+  return out;
 }
 const drB64 = s => { const b = typeof btoa === 'function' ? btoa(unescape(encodeURIComponent(s))) : Buffer.from(s, 'utf8').toString('base64'); return b; };
 // SVG text -> a drawing record (not stored) or null. A file made by OpenTick comes back whole and editable; any other SVG becomes a locked picture to draw over.

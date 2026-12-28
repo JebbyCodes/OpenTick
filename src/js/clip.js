@@ -61,7 +61,7 @@ function clipList(n, st, depth) {
   return out.join('\n');
 }
 function clipTable(n, st) {
-  const rows = Array.from(n.querySelectorAll('tr')).map(tr => Array.from(tr.children).filter(c => /^t[dh]$/i.test(c.tagName)).map(c => clipOne(clipRun(Array.from(c.childNodes), st)).replace(/\|/g, '\\|')));
+  const rows = Array.from(n.querySelectorAll('tr')).map(tr => Array.from(tr.children).filter(c => /^t[dh]$/i.test(c.tagName)).map(c => clipOne(clipRun(Array.from(c.childNodes), st)).replace(/(\\*)\|/g, (m, slashes) => slashes + slashes + '\\|')));
   if (!rows.length) return ''; const w = Math.max(...rows.map(r => r.length)), pad = r => '| ' + Array.from({ length: w }, (_, i) => r[i] || '').join(' | ') + ' |';
   return [pad(rows[0]), '|' + Array(w).fill('---').join('|') + '|', ...rows.slice(1).map(pad)].join('\n');
 }

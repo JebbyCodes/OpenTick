@@ -112,7 +112,8 @@ const mdCells = r => r.trim().replace(/^\|/, '').replace(/\|$/, '').replace(/\\\
    ![caption](url) on a line of its own becomes a player when the address is a known one: YouTube, Vimeo, Spotify, a direct
    video / audio file, a PDF, or one of your own attachments. ![[Note title]] shows another note in place (two levels deep at most,
    and never a note inside itself). Only these hosts ever get a frame, and a frame is sandboxed; any other address stays a link. */
-const MD_UNESC = s => String(s).replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+// one pass over the text: replacing &amp; first and the rest after it would turn a typed "&lt;" (escaped as "&amp;lt;") into "<"
+const MD_UNESC = s => String(s).replace(/&(amp|lt|gt|quot|#39);/g, (m, k) => (k === 'amp' ? '&' : k === 'lt' ? '<' : k === 'gt' ? '>' : k === 'quot' ? '"' : "'"));
 function mdEmbed(raw, alt) {
   raw = String(raw || '').trim(); if (!/^https?:\/\//i.test(raw)) return null;
   const a = esc(alt || ''), u = esc(raw), SB = 'allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox';

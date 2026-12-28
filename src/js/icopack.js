@@ -15,7 +15,7 @@ function icoAttr(name, v) { // one attribute value, cleaned; '' = drop it
   v = String(v == null ? '' : v).trim(); if (!v || v.length > 4000) return '';
   if (name === 'd') return /^[MmLlHhVvCcSsQqTtAaZz0-9eE.,+\-\s]+$/.test(v) ? v.replace(/\s+/g, ' ') : '';
   if (name === 'points') return v.length <= 2000 && /^[0-9eE.,+\-\s]+$/.test(v) ? v.replace(/\s+/g, ' ') : '';
-  if (name === 'transform') return v.length <= 200 && /^(?:\s*(?:translate|scale|rotate|skewX|skewY|matrix)\(\s*[-0-9.eE+,\s]*\))+\s*$/.test(v) ? v : '';
+  if (name === 'transform') return v.length <= 200 && /^(?:\s*(?:translate|scale|rotate|skewX|skewY|matrix)\([-0-9.eE+,\s]*\))+\s*$/.test(v) ? v : '';
   if (name === 'fill' || name === 'stroke') return v === 'none' || v === 'currentColor' || /^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(v) ? v : '';
   if (name === 'stroke-linecap') return /^(?:butt|round|square)$/.test(v) ? v : '';
   if (name === 'stroke-linejoin') return /^(?:miter|round|bevel)$/.test(v) ? v : '';
@@ -31,7 +31,8 @@ function icoVb(v) { // '0 0 24 24' (also with commas) -> a clean viewBox, or ''
 function icoSvg(src) {
   let s = typeof src === 'string' ? src.trim() : ''; if (!s || s.length > 6000) return null;
   if (/^[Mm][\s\d.,+\-]/.test(s)) { const d = icoAttr('d', s); return d && d.length <= 3000 ? { b: `<path d="${d}"/>`, v: '', cut: false } : null; } // bare path data
-  s = s.replace(/<!--[\s\S]*?-->/g, '').replace(/^<\?xml\s[^>]*\?>\s*/i, '').replace(/^<!DOCTYPE[^>[]*>\s*/i, '');
+  for (let before = ''; before !== s;) { before = s; s = s.replace(/<!--[\s\S]*?-->/g, ''); } // until none is left: taking one out must not join up another
+  s = s.replace(/^<\?xml\s[^>]*\?>\s*/i, '').replace(/^<!DOCTYPE[^>[]*>\s*/i, '');
   if (/<!|<\?|\]\]>/.test(s)) return null; // CDATA, entities, processing instructions: not in an icon
   const tag = /<(\/?)([a-zA-Z][a-zA-Z0-9]*)((?:\s+[a-zA-Z_:][-\w:.]*(?:\s*=\s*(?:"[^"<>]*"|'[^'<>]*'))?)*)\s*(\/?)>/y, atr = /([a-zA-Z_:][-\w:.]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'))?/g;
   const prim = { path: ['d'], circle: ['r'], ellipse: ['rx', 'ry'], rect: ['width', 'height'], line: [], polyline: ['points'], polygon: ['points'], g: [] };

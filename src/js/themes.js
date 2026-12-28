@@ -16,12 +16,23 @@ const customThemes = () => (S.settings && Array.isArray(S.settings.customThemes)
 const customTheme = id => customThemes().find(c => c.id === id) || null;
 
 // remove what must never run or load from imported CSS (everything else is kept as written)
+// Taking one thing out can join the text around it into something an earlier rule would have removed (u</style>rl( ), so the whole cleaning is repeated
+// until nothing changes. CSS still changing after eight rounds was built to get past this, and nothing of it is used.
 function themeClean(css) {
+  let out = String(css);
+  for (let round = 0; round < 8; round++) {
+    let next = themeCleanOnce(out);
+    for (let i = 0; i < 8; i++) { const less = next.replace(/<\/?style[^>]*>/gi, ''); if (less === next) break; next = less; } // (one tag can hide inside another)
+    if (next === out) return out;
+    out = next;
+  }
+  return '';
+}
+function themeCleanOnce(css) {
   return themeDropCalls(themeUnescape(String(css)).replace(/\/\*[\s\S]*?\*\//g, m => (/@(name|base)\b/i.test(m) ? m : '')))
     .replace(/@import\b[^;]*;?/gi, '').replace(/@charset\b[^;]*;?/gi, '').replace(/@namespace\b[^;]*;?/gi, '')
     .replace(/expression\s*\(/gi, 'x(').replace(/javascript\s*:/gi, '').replace(/-moz-binding\s*:[^;}]*/gi, '').replace(/behavior\s*:[^;}]*/gi, '')
-    .replace(/url\(\s*(['"]?)\s*([^)'"]*)\1\s*\)/gi, (m, q, u) => (/^(data:(?:image|font)\/|#)/i.test(u.trim()) ? m : 'none')) // only inline data and #fragments
-    .replace(/<\/?style[^>]*>/gi, '');
+    .replace(/url\(\s*(?:"((?:[^"\\\n]|\\[\s\S])*)"\s*\)|'((?:[^'\\\n]|\\[\s\S])*)'\s*\)|([^)]*)(?:\)|$))/gi, (m, d, s, bare) => (/^(data:(?:image|font)\/|#)/i.test((d ?? s ?? bare).trim()) ? m : 'none')); // only inline data and #fragments; a ")" or a quote inside the address, or a url( never closed, is still one address
 }
 // the other ways to ask for a picture (image-set(), cross-fade(), src(), element(), paint()): the whole call, brackets and all, becomes "none"
 function themeDropCalls(css) {
@@ -134,7 +145,7 @@ function themeOptValue(o, v) {
   if (o.type === 'toggle') return typeof v === 'boolean' ? v : o.def; if (o.type === 'color') return /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(String(v)) ? String(v).toLowerCase() : o.def;
   if (o.type === 'choice') return o.choices.includes(String(v)) ? String(v) : o.def; const n = +v; return Number.isFinite(n) && v !== '' && v !== null ? Math.min(o.max, Math.max(o.min, n)) : o.def;
 }
-const themeVar = (css, v) => { const m = String(css).match(new RegExp('(?:^|[;{\\s])' + v.replace(/-/g, '\\-') + '\\s*:\\s*([^;}]+)')); return m ? m[1].trim() : ''; };
+const themeVar = (css, v) => { const m = String(css).match(new RegExp('(?:^|[;{\\s])' + v.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&') + '\\s*:\\s*([^;}]+)')); return m ? m[1].trim() : ''; };
 // the base theme supplies every variable the file leaves out; "dark" / "light" pick a sensible built-in one
 function themeBaseId(b, css) {
   b = String(b || '').toLowerCase();
