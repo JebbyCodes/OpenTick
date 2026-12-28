@@ -72,6 +72,8 @@ jobs:
       # build-app.mjs reads OPENTICK_WATCH and builds the watch edition; Wear OS watches use 64-bit ARM, and the older ones 32-bit ARM.
       - name: Build the Wear OS APK
         env:
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           OPENTICK_WATCH: '1'
         run: npx tauri android build --apk --target aarch64 armv7
 

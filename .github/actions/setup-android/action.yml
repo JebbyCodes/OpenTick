@@ -2,8 +2,9 @@ name: Set up the Android build
 description: >
   Everything an Android build needs, in the order it is needed: Java, the Android SDK and NDK, the Rust compiler with the four Android targets,
   the generated Tauri Android project (with the OpenTick home-screen widgets and background service added) and release signing taken from
-  repository secrets. After this step, `npx tauri android build ...` produces signed APKs. The signing key lives only on the runner and
-  is never written to the repository.
+  repository secrets. After this step, `npx tauri android build ...` produces signed APKs, when the build step itself is given
+  ANDROID_KEY_PASSWORD and ANDROID_KEY_ALIAS in its env (Gradle reads them there: the password is never written to disk). The signing
+  key lives only on the runner and is never written to the repository.
 
 inputs:
   targets:

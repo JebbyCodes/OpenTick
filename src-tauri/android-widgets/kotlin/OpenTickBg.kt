@@ -333,11 +333,16 @@ object OtBg {
 }
 
 class OpenTickBgReceiver : BroadcastReceiver() {
+    // Acts only on the four system broadcasts the manifest asks for and the two the app sends itself (the alarm and the restart); anything else
+    // is ignored. The receiver is also not exported (manifest-bg.xml), so another app cannot send to it at all.
     override fun onReceive(context: Context, intent: Intent?) {
+        val action = intent?.action ?: return
+        if (action != Intent.ACTION_BOOT_COMPLETED && action != Intent.ACTION_MY_PACKAGE_REPLACED && action != Intent.ACTION_TIME_CHANGED &&
+            action != Intent.ACTION_TIMEZONE_CHANGED && action != OtBg.ACTION_ALARM && action != OtBg.ACTION_RESTART) return
         val pending = goAsync()
         Thread {
             try {
-                if (intent?.action == OtBg.ACTION_ALARM) OtBg.onAlarm(context) else OtBg.apply(context)
+                if (action == OtBg.ACTION_ALARM) OtBg.onAlarm(context) else OtBg.apply(context)
             } catch (e: Throwable) { /* ignore */ } finally { pending.finish() }
         }.start()
     }

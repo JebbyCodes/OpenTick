@@ -1,5 +1,5 @@
         <!-- OpenTick background service (added by scripts/android/android-widgets.mjs) -->
-        <receiver android:name="__PACKAGE__.OpenTickBgReceiver" android:exported="true">
+        <receiver android:name="__PACKAGE__.OpenTickBgReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />

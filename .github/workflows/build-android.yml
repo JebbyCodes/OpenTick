@@ -77,10 +77,16 @@ jobs:
       # compiled by then, so it is quick.
       - name: Build the universal APK and the App Bundle
         if: matrix.edition == ''
+        env:
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: npx tauri android build --apk --aab
 
       - name: Build one APK per CPU (arm64-v8a, armeabi-v7a, x86_64, x86)
         if: matrix.edition == ''
+        env:
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: npx tauri android build --apk --split-per-abi
 
       # ---- E-ink edition ----------------------------------------------------------------------------------------------------------
@@ -88,6 +94,8 @@ jobs:
       - name: Build the e-ink APK
         if: matrix.edition == 'eink'
         env:
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           OPENTICK_EINK: '1'
         run: npx tauri android build --apk --target aarch64 armv7
 

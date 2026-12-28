@@ -156,7 +156,7 @@ Pull requests labelled `skip-changelog`, `duplicate`, `invalid`, `wontfix` or `q
 
 ## Secrets and variables
 
-Add under Settings → Secrets and variables → Actions. Nothing is ever committed; the Android keystore is decoded on the runner only.
+Add under Settings → Secrets and variables → Actions. Nothing is ever committed; the Android keystore is decoded on the runner only. The Android key password is never written to disk: each Gradle build step receives it as an environment variable.
 
 | Name | Needed for | Notes |
 |---|---|---|
