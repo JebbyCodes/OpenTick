@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 export const EXT = /\.(apk|aab|ipa|exe|msi|msix|msixbundle|deb|rpm|AppImage|dmg|snap|zip|nupkg|wgt|tar\.gz|yml)$/i;
 export const IGNORED = new Set(['linuxdeploy-plugin-appimage.AppImage']);
 // [label, test(version)] — what a complete release holds
-const R = (re) => v => new RegExp(re.replace(/\{v\}/g, v.replace(/\./g, '\\.')));
+const R = (re) => v => new RegExp(re.replace(/\{v\}/g, v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
 export const REQUIRED = [
   ['Windows 64-bit installer', R('^OpenTick_{v}_x64-setup\\.exe$')], ['Windows 64-bit MSI', R('^OpenTick_{v}_x64_en-US\\.msi$')],
   ['Windows 64-bit portable', R('^OpenTick_{v}_x64-portable\\.zip$')], ['Windows 64-bit MSIX', R('^OpenTick_{v}_x64\\.msix$')],

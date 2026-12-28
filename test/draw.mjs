@@ -1,7 +1,7 @@
 // Drawings (src/js/draw.js, drawio.js): the validator, the record, SVG out and back in, Markdown with drawings in and out, sync and migration.
 import assert from 'node:assert/strict';
-import { makeApp } from './harness.mjs';
-const J = o => JSON.parse(JSON.stringify(o)), q = JSON.stringify;
+import { makeApp, q } from './harness.mjs';
+const J = o => JSON.parse(JSON.stringify(o));
 const A = makeApp(); A.__run('toast = () => {}; renderMain = () => {};');
 const run = c => J(A.__run(c));
 

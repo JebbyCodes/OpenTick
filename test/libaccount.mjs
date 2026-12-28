@@ -54,7 +54,7 @@ const mk = (prev = {}) => {
 const fx = n => readFileSync(new URL('./fixtures/packs/' + n + '.json', import.meta.url), 'utf8');
 const addPack = (A, n, src = { kind: 'library', code: 'ABCD-EFGH', sha256: 'a'.repeat(64), size: 10 }) => { const r = A.packParse(fx(n)); A.packInstall(r.pack, src); A.flush(); return r.pack; };
 const settle = (ms = 25) => new Promise(r => setTimeout(r, ms));
-const calls = () => svc.log.filter(r => r.url.startsWith(SERVICE));
+const calls = () => svc.log.filter(r => new URL(r.url).origin === SERVICE);
 const link = async (A, name = 'Laptop') => { const c = code(); svc.log.length = 0; const r = await A.__run(`lacctLink({ code: ${q(c)}, site: ${q(SERVICE)}, name: ${q(name)} })`); assert.equal(r.ok, true, r.error); return c; };
 
 /* ---------- 1. nothing is linked: nothing is sent, whatever happens ---------- */

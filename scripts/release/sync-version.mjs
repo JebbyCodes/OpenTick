@@ -35,7 +35,7 @@ const ALLOW = [/^CHANGELOG\.md$/, /^docs\/TIMELINE\.md$/, /^docs\/RELEASE-CHECKS
   /^docs\/fdroid\/metadata/, /^fastlane\/metadata\/android\/[^/]+\/changelogs\//, /^src-tauri\/icons\//];
 export function staleFiles(oldV, newV) {
   if (!oldV || oldV === newV) return [];
-  const out = [], re = new RegExp(`(?<![\\d.])${oldV.replace(/\./g, '\\.')}(?![\\d])`);
+  const out = [], re = new RegExp(`(?<![\\d.])${oldV.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\d])`);
   let files = null;
   try { files = execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 26 }).split('\n').filter(Boolean); } catch { /* not a git checkout */ }
   if (!files) { files = []; const walk = d => { for (const n of readdirSync(P(d || '.'))) { const rel = d ? `${d}/${n}` : n; if (/^(node_modules|dist|\.git|target)$/.test(n)) continue; const st = statSync(P(rel)); st.isDirectory() ? walk(rel) : files.push(rel); } }; walk(''); }

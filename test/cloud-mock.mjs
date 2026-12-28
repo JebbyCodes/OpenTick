@@ -65,7 +65,7 @@ export async function cloudServer() {
         if (p === '/db/2/files/delete_v2') { const e = [...files].find(([, f]) => '/' + f.name.toLowerCase() === (arg.path || '').toLowerCase()); if (e) files.delete(e[0]); return json(res, 200, {}); }
       }
       json(res, 404, { error: 'no route ' + req.method + ' ' + p });
-    } catch (e) { json(res, 500, { error: String(e) }); }
+    } catch (e) { console.error('cloud mock failed:', e); json(res, 500, { error: 'internal error in the cloud mock (see the test output)' }); }
   });
   await new Promise(r => srv.listen(0, '127.0.0.1', r)); const base = `http://127.0.0.1:${srv.address().port}`;
   st.issue = (res, prov, withRefresh) => { const access = 'acc-' + crypto.randomBytes(9).toString('hex'), out = { access_token: access, expires_in: st.expires, token_type: 'Bearer' }; st.access.set(access, { prov, exp: Date.now() + st.expires * 1000 }); if (withRefresh) { out.refresh_token = 'ref-' + crypto.randomBytes(9).toString('hex'); st.refresh.set(out.refresh_token, { prov }); } else { /* the same refresh token stays valid */ } json(res, 200, out); };

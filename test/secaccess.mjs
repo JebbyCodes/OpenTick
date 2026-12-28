@@ -1,12 +1,12 @@
 // Sections for packs (0.10.1): every section is reached the same way (stable targets), reference fields point at records without copying them, a pack
 // declares SLOTS and the person chooses the section, permissions stay granular / deny-by-default / revocable, and nothing widens when sections or packs change.
 import assert from 'node:assert/strict';
-import { makeApp, fakeIndexedDB, clock } from './harness.mjs';
+import { makeApp, fakeIndexedDB, clock, q } from './harness.mjs';
 import { davServer } from './dav-mock.mjs';
 const PASS = 'correct horse battery staple', srv = await davServer();
 const dev = (folder = 'OpenTick') => { const a = makeApp({ store: {}, indexedDB: fakeIndexedDB() }); Object.assign(a.Sync.cfg, { provider: 'webdav', auto: false, webdav: { url: srv.url(), folder, user: 'me', pass: 'secret' } }); return a; };
 const sync = async (...ds) => { for (const d of ds) { await d.syncNow(true); assert.equal(d.Sync.state, 'ok', d.Sync.msg); } };
-const J = o => JSON.parse(JSON.stringify(o)), q = JSON.stringify, wait = ms => { clock.t += ms; };
+const J = o => JSON.parse(JSON.stringify(o)), wait = ms => { clock.t += ms; };
 const run = (d, code) => J(d.__run(code));
 const api = (d, pk, m, ...a) => run(d, `pkApi(${q(pk)}).${m}(...${q(a)})`);
 const grant = (d, pk, key, scope = {}) => d.__run(`pkpGrant(${q(pk)}, ${q(key)}, ${q(scope)}, '1.0.0')`);

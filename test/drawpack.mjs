@@ -1,8 +1,8 @@
 // 0.11.0 (pack format 6): packs and drawings. A pack can bring colours, stencils and papers for the drawing editor (data, checked, goes with the pack), and it can read and write the "Drawings" section
 // like any other section: deny by default, read in scope, write through fields that exist, the picture itself only with "read in full".
 import assert from 'node:assert/strict';
-import { makeApp, fakeIndexedDB } from './harness.mjs';
-const J = o => (o === undefined ? undefined : JSON.parse(JSON.stringify(o))), q = JSON.stringify;
+import { makeApp, fakeIndexedDB, q } from './harness.mjs';
+const J = o => (o === undefined ? undefined : JSON.parse(JSON.stringify(o)));
 const A = makeApp({ store: {}, indexedDB: fakeIndexedDB() });
 const run = code => J(A.__run(code));
 const api = (pk, m, ...a) => run(`pkApi(${q(pk)}).${m}(...${q(a)})`);

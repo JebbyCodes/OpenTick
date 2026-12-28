@@ -5,7 +5,7 @@ import { readFileSync, existsSync } from 'node:fs';
 const root = new URL('..', import.meta.url).pathname, rd = p => readFileSync(root + p, 'utf8');
 const xmlPath = 'src-tauri/android-widgets/res/drawable/ic_stat_opentick.xml';
 assert.ok(existsSync(root + xmlPath), 'the drawable exists where android-widgets.mjs copies resources from');
-const xml = rd(xmlPath).replace(/<!--[\s\S]*?-->/g, ''); // the comment explains the rules, so it is not checked against them
+let xml = rd(xmlPath); for (let before = ''; before !== xml;) { before = xml; xml = xml.replace(/<!--[\s\S]*?-->/g, ''); } // the comment explains the rules, so it is not checked against them
 assert.match(xml, /<vector\b/, 'a vector drawable, not a bitmap or an SVG file'); assert.doesNotMatch(xml, /<svg\b/);
 assert.match(xml, /android:width="24dp"/); assert.match(xml, /android:viewportWidth="24"/);
 const colors = [...xml.matchAll(/(?:fillColor|strokeColor)="([^"]+)"/g)].map(m => m[1].toUpperCase());
@@ -27,18 +27,25 @@ const cap = JSON.parse(rd('src-tauri/capabilities/default.json')).permissions;
 for (const p of ['fs:allow-read-file', 'fs:allow-write-file', 'fs:allow-read-text-file', 'notification:default', 'dialog:default']) assert.ok(cap.includes(p), 'capability ' + p);
 
 /* ---- the home-screen widgets: Kotlin, layouts, manifest and the app's data have to agree (Kotlin cannot be compiled in these tests) ---- */
-import { readdirSync } from 'node:fs';
+import { readdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 const wdir = 'src-tauri/android-widgets/', kt = {}, res = {};
 for (const f of readdirSync(root + wdir + 'kotlin')) kt[f] = rd(wdir + 'kotlin/' + f);
 for (const d of readdirSync(root + wdir + 'res')) for (const f of readdirSync(root + wdir + 'res/' + d)) res[d + '/' + f] = rd(wdir + 'res/' + d + '/' + f);
 const layoutText = Object.entries(res).filter(([k]) => k.startsWith('layout/')).map(([, v]) => v).join('\n');
 const ids = new Set([...layoutText.matchAll(/@\+id\/([\w]+)/g)].map(m => m[1]));
 const allKt = Object.values(kt).join('\n');
-// the generated layouts are current
-execFileSync(process.execPath, [root + 'scripts/android/gen-widget-layouts.mjs'], { stdio: 'pipe' });
-const after = {}; for (const d of readdirSync(root + wdir + 'res')) for (const f of readdirSync(root + wdir + 'res/' + d)) after[d + '/' + f] = rd(wdir + 'res/' + d + '/' + f);
-for (const k of Object.keys(res)) assert.equal(after[k], res[k], 'run scripts/android/gen-widget-layouts.mjs: ' + k + ' is out of date');
+// the generated layouts are current (generated into a temporary folder: a test never rewrites files in the source tree)
+{
+  const out = mkdtempSync(join(tmpdir(), 'ot-widgets-'));
+  execFileSync(process.execPath, [root + 'scripts/android/gen-widget-layouts.mjs', out], { stdio: 'pipe' });
+  let n = 0;
+  for (const d of readdirSync(out)) for (const f of readdirSync(join(out, d))) { n++; assert.equal(res[d + '/' + f], readFileSync(join(out, d, f), 'utf8'), 'run scripts/android/gen-widget-layouts.mjs: ' + d + '/' + f + ' is out of date'); }
+  assert.ok(n > 20, 'the generator wrote the widget resources');
+  rmSync(out, { recursive: true, force: true });
+}
 // every R.id / R.layout / R.drawable / R.xml the Kotlin names exists
 for (const m of allKt.matchAll(/R\.id\.(\w+)/g)) assert.ok(ids.has(m[1]), 'R.id.' + m[1] + ' is in a layout');
 for (const m of allKt.matchAll(/R\.layout\.(\w+)/g)) assert.ok(res['layout/' + m[1] + '.xml'], 'layout ' + m[1]);
@@ -129,6 +136,13 @@ for (const op of ['nav', 'page', 'note', 'newnote', 'focus', 'habit']) assert.ma
   for (const cls of ['OpenTickBgReceiver', 'OpenTickTimetableService']) { assert.match(bg, new RegExp('class ' + cls + '\\b'), cls); assert.match(bm, new RegExp('__PACKAGE__\\.' + cls), cls + ' is in the manifest'); }
   for (const perm of ['POST_NOTIFICATIONS', 'RECEIVE_BOOT_COMPLETED', 'FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_SPECIAL_USE', 'SCHEDULE_EXACT_ALARM', 'USE_EXACT_ALARM', 'VIBRATE']) assert.match(bp, new RegExp('android\\.permission\\.' + perm + '"'), perm);
   assert.match(bm, /BOOT_COMPLETED/); assert.match(bm, /foregroundServiceType="specialUse"/);
+  // no other app can reach the receiver, and before doing anything it checks that the broadcast is one it expects: each one the manifest asks for, and its own two
+  assert.match(bm, /OpenTickBgReceiver" android:exported="false"/);
+  const rx = bg.slice(bg.indexOf('class OpenTickBgReceiver'), bg.indexOf('class OpenTickTimetableService')), guard = rx.slice(0, rx.indexOf('goAsync()'));
+  const sent = [...bm.matchAll(/<action android:name="android\.intent\.action\.(\w+)"/g)].map(m => 'Intent.ACTION_' + (m[1] === 'TIME_SET' ? 'TIME_CHANGED' : m[1]));
+  assert.equal(sent.length, 4);
+  for (const a of [...sent, 'OtBg.ACTION_ALARM', 'OtBg.ACTION_RESTART']) assert.ok(guard.includes('action != ' + a), 'the receiver accepts ' + a);
+  assert.match(guard, /\) return\s/, 'and returns for everything else');
   for (const [, k] of bg.matchAll(/optString\("(\w+)"\)|optLong\("(\w+)"\)/g)) void k;
   const planKeys = bj.slice(bj.indexOf('function bgPlan'), bj.indexOf('/* ---- pushing it'));
   for (const k of ['rem', 'tl', 'cfg']) assert.ok(planKeys.includes(k), 'the plan has ' + k);

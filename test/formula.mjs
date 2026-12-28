@@ -1,8 +1,8 @@
 // The formula language behind calculated fields (src/js/formula.js): a safe tokenizer / parser / evaluator. No eval(), no Function(), bounded in every way.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { makeApp, clock } from './harness.mjs';
-const A = makeApp({ store: {} }), J = o => JSON.parse(JSON.stringify(o)), q = JSON.stringify;
+import { makeApp, clock, q } from './harness.mjs';
+const A = makeApp({ store: {} }), J = o => JSON.parse(JSON.stringify(o));
 const F = [{ id: 'read', name: 'Pages read', type: 'number' }, { id: 'total', name: 'Total pages', type: 'number' }, { id: 'a', name: 'A', type: 'number' }, { id: 'b', name: 'B', type: 'number' }, { id: 'c', name: 'C', type: 'number' },
   { id: 'start', name: 'Started', type: 'date' }, { id: 'end', name: 'Finished', type: 'date' }, { id: 'done', name: 'Done', type: 'check' }, { id: 'stars', name: 'Stars', type: 'rating' }, { id: 'status', name: 'Status', type: 'select', opts: ['x'] }, { id: 'title2', name: 'Title2', type: 'text' }, { id: 'tg', name: 'Tg', type: 'tags' }];
 // evaluate a formula against values → { v } or { err }

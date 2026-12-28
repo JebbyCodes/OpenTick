@@ -1,7 +1,7 @@
 // Advanced fields of custom sections (src/js/xfields.js and its users): validation, defaults, required, shown-when, formatting, groups, multi-select, templates, calculated fields.
 import assert from 'node:assert/strict';
-import { makeApp, clock } from './harness.mjs';
-const A = makeApp({ store: {} }), J = o => JSON.parse(JSON.stringify(o)), q = JSON.stringify, R = code => { const r = A.__run(code); return r === undefined ? undefined : J(r); };
+import { makeApp, clock, q } from './harness.mjs';
+const A = makeApp({ store: {} }), J = o => JSON.parse(JSON.stringify(o)), R = code => { const r = A.__run(code); return r === undefined ? undefined : J(r); };
 const S = A.S, U = A.U, eq = assert.deepEqual;
 const norm = s => R(`xsNormalise(${q(s)})`);
 const state = (s, vals) => R(`(() => { const st = xfdState(${q(s)}, ${q(vals)}); return { vis: { ...st.vis }, eff: { ...st.eff }, calc: { ...st.calc } }; })()`);

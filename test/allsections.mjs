@@ -5,8 +5,8 @@
 // section, personal details of contacts, the permission merge laws with the new scope, and that nothing published before changes its format.
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { makeApp, fakeIndexedDB, clock } from './harness.mjs';
-const J = o => JSON.parse(JSON.stringify(o)), q = JSON.stringify, wait = ms => { clock.t += ms; };
+import { makeApp, fakeIndexedDB, clock, q } from './harness.mjs';
+const J = o => JSON.parse(JSON.stringify(o)), wait = ms => { clock.t += ms; };
 const A = makeApp({ store: {}, indexedDB: fakeIndexedDB() });
 const run = code => J(A.__run(code));
 const api = (pk, m, ...a) => run(`pkApi(${q(pk)}).${m}(...${q(a)})`);

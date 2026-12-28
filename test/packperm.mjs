@@ -200,7 +200,7 @@ assert.deepEqual(J(A.S.pkperms[0].caps['tasks.search_records'].scope), { fields:
 assert.equal(st(A, 'rt', 'tasks.link_records'), 'revoked', 'a permission the new version no longer asks for is switched off');
 // HTML in a pack's text is escaped
 const evil = J(A.packParse(JSON.stringify({ ...PACK, id: 'evil', name: '<img src=x onerror=alert(1)>', permissions: { sections: [{ id: 'tasks', reason: '<script>x</script>', capabilities: [{ id: 'search_records', reason: '"><b>hi</b>' }] }] } })).pack);
-const eh = A.__run(`pkpInstallBlock(${q(evil)})`); assert.ok(!/<script|<b>hi|<img/.test(eh), 'text a pack supplies is never inserted as HTML');
+const eh = A.__run(`pkpInstallBlock(${q(evil)})`); assert.ok(!/<script|<b>hi|<img/i.test(eh), 'text a pack supplies is never inserted as HTML');
 
 /* ---------- 14. exporting sections with actions writes the manifest they need, and it reads back clean ---------- */
 const exp = J(A.__run(`packFromSections(S.csections.filter(s => s.packId === 'rt'), { name: 'My books', id: 'my-books' })`)); assert.equal(exp.format, 2); assert.ok(exp.permissions.sections.some(s => s.id === 'tasks' && s.capabilities.some(c => c.id === 'create_record')));

@@ -4,6 +4,9 @@ import { readFileSync } from 'node:fs';
 import { JS_ORDER, readJs } from '../build-app.mjs';
 const code = JS_ORDER.map(readJs).join('\n');
 
+// A value written into code that __run evaluates. JSON alone is not enough for code: the characters that can end a line or a tag are written as \uXXXX, which reads back as the very same value.
+export const q = v => String(JSON.stringify(v)).replace(/[<>/\u2028\u2029]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+
 export const clock = { t: Date.UTC(2026, 9, 8, 10, 0, 0) };
 class FDate extends Date { static now() { return clock.t; } constructor(...a) { if (a.length) super(...a); else super(clock.t); } }
 

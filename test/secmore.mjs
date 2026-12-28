@@ -1,8 +1,8 @@
 // 0.11.0 (pack format 6): packs can reach the rest of the app too: Focus, Calendar, Statistics, History, Boards, Days off, Files, Tags and a short list of Settings.
 // Every section is deny by default, read in scope, written only through a field that exists, and nothing else about the app has a name a pack could use.
 import assert from 'node:assert/strict';
-import { makeApp, fakeIndexedDB, clock } from './harness.mjs';
-const J = o => (o === undefined ? undefined : JSON.parse(JSON.stringify(o))), q = JSON.stringify;
+import { makeApp, fakeIndexedDB, clock, q } from './harness.mjs';
+const J = o => (o === undefined ? undefined : JSON.parse(JSON.stringify(o)));
 const A = makeApp({ store: {}, indexedDB: fakeIndexedDB() });
 const run = code => J(A.__run(code));
 const api = (pk, m, ...a) => run(`pkApi(${q(pk)}).${m}(...${q(a)})`);

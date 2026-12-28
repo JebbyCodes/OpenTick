@@ -10,7 +10,7 @@ export function s3Server({ access = 'AKIATEST', secret = 'secret-key-123', regio
     const done = (c, h = {}, b = '') => { res.writeHead(c, h); res.end(b); };
     const err = (c, code) => (process.env.S3DBG && console.log('S3 mock refused:', c, code, req.method, req.url), done(c, { 'Content-Type': 'application/xml' }, `<?xml version="1.0"?><Error><Code>${code}</Code><Message>x</Message></Error>`));
     let body = ''; req.on('data', c => body += c); req.on('end', () => {
-      const auth = req.headers.authorization || '', m = /Credential=([^/]+)\/(\d{8})\/([^/]+)\/s3\/aws4_request,\s*SignedHeaders=([^,]+),\s*Signature=([0-9a-f]+)/.exec(auth);
+      const auth = req.headers.authorization || '', m = /^AWS4-HMAC-SHA256 Credential=([^/,=]+)\/(\d{8})\/([^/,=]+)\/s3\/aws4_request,\s*SignedHeaders=([^,]+),\s*Signature=([0-9a-f]+)$/.exec(auth); // anchored, one place to start: no rescanning of a long header
       if (!m || m[1] !== access) return err(403, 'InvalidAccessKeyId');
       const signed = m[4].split(';'), hdrs = signed.map(h => h + ':' + String(req.headers[h] || '').trim().replace(/\s+/g, ' ') + '\n').join('');
       const q = [...u.searchParams].sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v)).join('&');

@@ -3,9 +3,9 @@
 // when a listed pair now passes (so the list only ever shrinks). The colours are the theme's own tokens, read from src/styles.css.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { makeApp } from './harness.mjs';
+import { makeApp, q } from './harness.mjs';
 const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
-const A = makeApp({ store: {} }), run = c => JSON.parse(JSON.stringify(A.__run(c))), q = JSON.stringify;
+const A = makeApp({ store: {} }), run = c => JSON.parse(JSON.stringify(A.__run(c)));
 const themes = {};
 for (const m of css.matchAll(/:root(?:,:root)?\[data-theme=([\w-]+)\]\{([^}]*)\}/g)) { const o = {}; for (const t of m[2].matchAll(/--([\w-]+):\s*(#[0-9a-fA-F]{3,6})\b/g)) o[t[1]] = t[2]; themes[m[1]] = o; }
 assert.ok(Object.keys(themes).length >= 8, 'found the themes: ' + Object.keys(themes));

@@ -14,11 +14,12 @@
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-const res = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src-tauri', 'android-widgets', 'res');
+// (an output folder may be named: the test generates into a temporary one, so checking never rewrites the committed files)
+const res = process.argv[2] || join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src-tauri', 'android-widgets', 'res');
 mkdirSync(join(res, 'raw'), { recursive: true }); mkdirSync(join(res, 'layout'), { recursive: true }); mkdirSync(join(res, 'xml'), { recursive: true }); mkdirSync(join(res, 'drawable'), { recursive: true });
 const URI = 'http://schemas.android.com/apk/res/android';
 const NS = `xmlns:android="${URI}"`;
-const w = (rel, text) => writeFileSync(join(res, rel), text);
+const w = (rel, text) => { const to = join(res, rel); mkdirSync(dirname(to), { recursive: true }); writeFileSync(to, text); };
 const A = o => Object.entries(o).map(([k, v]) => (k.startsWith('xmlns') ? `${k}="${v}"` : `android:${k}="${v}"`)).join(' ');
 const el = (tag, attrs, kids = '') => kids ? `<${tag} ${A(attrs)}>\n${kids}</${tag}>\n` : `<${tag} ${A(attrs)} />\n`;
 const M = 'match_parent', W = 'wrap_content';
@@ -142,6 +143,8 @@ w('drawable/ot_widget_check_on.xml', `<?xml version="1.0" encoding="utf-8"?>\n<v
 w('drawable/ot_widget_ring.xml', `<?xml version="1.0" encoding="utf-8"?>\n<shape ${NS} android:shape="oval">\n    <size android:width="20dp" android:height="20dp" />\n    <stroke android:width="2dp" android:color="#FFFFFFFF" />\n</shape>\n`);
 
 // strings
-const kinds = [['tasks', 'Today', 'Today\\\'s and overdue tasks. Tick one to complete it.'], ['quick', 'Add a task', 'A quick "Add a task" bar.'], ['lists', 'Lists', 'Your lists and what is open in each.'], ['projects', 'Projects', 'Progress of each project.'], ['notes', 'Notes', 'Pinned and recent notes.'], ['calendar', 'Calendar', 'A month with the days that have tasks.'], ['timetable', 'Timetable', 'Classes, slots and timed tasks with end times. Arrows step a day, double arrows a week; tap the title for today.'], ['matrix', 'Matrix', 'The four boxes of the Eisenhower matrix.'], ['habits', 'Habit', 'Check in today\\\'s habits.'], ['countdowns', 'Countdowns', 'Days and hours left to what you count down to.'], ['focus', 'Focus', 'Your focus timer and today\\\'s minutes.']];
-w('values/ot_widget_strings.xml', `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n${kinds.map(([k, n, d]) => `    <string name="ot_widget_${k}_label">OpenTick · ${n.replace(/"/g, '\\"')}</string>\n    <string name="ot_widget_${k}_desc">${d.replace(/"/g, '\\"')}</string>`).join('\n')}\n</resources>\n`);
+const kinds = [['tasks', 'Today', 'Today\'s and overdue tasks. Tick one to complete it.'], ['quick', 'Add a task', 'A quick "Add a task" bar.'], ['lists', 'Lists', 'Your lists and what is open in each.'], ['projects', 'Projects', 'Progress of each project.'], ['notes', 'Notes', 'Pinned and recent notes.'], ['calendar', 'Calendar', 'A month with the days that have tasks.'], ['timetable', 'Timetable', 'Classes, slots and timed tasks with end times. Arrows step a day, double arrows a week; tap the title for today.'], ['matrix', 'Matrix', 'The four boxes of the Eisenhower matrix.'], ['habits', 'Habit', 'Check in today\'s habits.'], ['countdowns', 'Countdowns', 'Days and hours left to what you count down to.'], ['focus', 'Focus', 'Your focus timer and today\'s minutes.']];
+// text inside an Android string resource: quotes and apostrophes need a backslash; a backslash itself goes first, so the added ones are not doubled
+const androidText = s => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/'/g, "\\'");
+w('values/ot_widget_strings.xml', `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n${kinds.map(([k, n, d]) => `    <string name="ot_widget_${k}_label">OpenTick · ${androidText(n)}</string>\n    <string name="ot_widget_${k}_desc">${androidText(d)}</string>`).join('\n')}\n</resources>\n`);
 console.log('widget layouts written to', res);

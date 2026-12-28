@@ -3,8 +3,8 @@
 // only right after the person acted, deletes asked first, a budget), the page the sandbox is built from (the policy first, nothing breaks out of it), and what an embed shows (only what was allowed).
 // The sandbox itself (the iframe, the Worker, the sanitiser) is tested in a real browser: test/browser/test_packpanels.py.
 import assert from 'node:assert/strict';
-import { makeApp, fakeIndexedDB } from './harness.mjs';
-const J = o => (o === undefined ? undefined : JSON.parse(JSON.stringify(o))), q = JSON.stringify;
+import { makeApp, fakeIndexedDB, q } from './harness.mjs';
+const J = o => (o === undefined ? undefined : JSON.parse(JSON.stringify(o)));
 const A = makeApp({ store: {}, indexedDB: fakeIndexedDB() });
 const run = code => J(A.__run(code));
 const grant = (pk, key, scope = {}) => A.__run(`pkpGrant(${q(pk)}, ${q(key)}, ${q(scope)}, '1.0.0')`);

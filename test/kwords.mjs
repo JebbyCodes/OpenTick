@@ -29,7 +29,8 @@ const words = (t, o) => o.spans.map(s => `${s.kind}:${t.slice(s.s, s.e)}`);
 
 /* ---------- 2. the coloured copy of the text lines up character for character ---------- */
 {
-  const strip = h => h.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+  const strip = h => { let t = h, before; do { before = t; t = t.replace(/<[^>]+>/g, ''); } while (t !== before); // tags out until none is left,
+    return t.replace(/&(lt|gt|amp|quot|#39);/g, (m, k) => ({ lt: '<', gt: '>', amp: '&', quot: '"', '#39': "'" })[k]); }; // then entities in one pass: nothing is decoded twice
   for (const t of ['Pay rent tomorrow 5pm !high #bills', 'a <b>bold</b> & "quoted" #x', '  two  spaces  #y  ', 'emoji 😀 #z tomorrow']) {
     assert.equal(strip(kwMirrorHtml(t, P(t).spans)), t, 'the copy shows exactly the text that was typed: ' + t);
   }

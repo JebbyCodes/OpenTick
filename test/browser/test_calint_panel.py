@@ -1,7 +1,7 @@
 """Settings → Widgets & integrations → Calendars in a real browser: nothing is contacted until a calendar is added, saving tasks as an .ics file (a real download), adding an
 iCalendar address and a CalDAV calendar through the page (fake servers answer through Playwright's network layer), the address/password never reaching the saved settings, and
 that nothing is cut off or overflows on a phone in portrait and landscape, with every control reachable by scrolling."""
-import datetime, http.server, json, pathlib, socketserver, threading
+import datetime, http.server, json, pathlib, socketserver, threading, urllib.parse
 from playwright.sync_api import sync_playwright
 from lib import DIST
 
@@ -75,7 +75,7 @@ with sync_playwright() as p:
     pg.fill('[data-cif=name]', 'Club'); pg.fill('[data-cif=url]', FEED); pg.click('[data-ci-a=save]')
     pg.wait_for_function("document.querySelector('.spanel[data-panel=calint]').innerText.includes('Connected.')", timeout=15000)
     assert pg.evaluate("S.tasks.filter(t => t.cal).map(t => t.title).sort().join('|')") == 'Choir, rehearsal|Club day', pg.evaluate("JSON.stringify(S.tasks.filter(t=>t.cal))")
-    assert pg.evaluate("S.lists.some(l => l.name === 'Calendar: Club')"); n = len([s for s in seen if 'feeds.example.com' in s]); assert n >= 2, seen  # (the test, then the first sync)
+    assert pg.evaluate("S.lists.some(l => l.name === 'Calendar: Club')"); n = len([s for s in seen if urllib.parse.urlsplit(s.split(' ', 1)[1]).hostname == 'feeds.example.com']); assert n >= 2, seen  # (the test, then the first sync)
     cfg = pg.evaluate("localStorage.getItem('opentick.cal.v1')"); assert 'secret-token' not in cfg and 'feeds.example.com' not in cfg, cfg
     assert 'secret-token' not in pg.evaluate("JSON.stringify(S)") and 'secret-token' not in pg.evaluate("exportBody()")
     assert pg.input_value('[data-cif=url]') == '' if pg.locator('[data-cif=url]').count() else True
