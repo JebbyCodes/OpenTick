@@ -16,48 +16,88 @@ const customThemes = () => (S.settings && Array.isArray(S.settings.customThemes)
 const customTheme = id => customThemes().find(c => c.id === id) || null;
 
 // remove what must never run or load from imported CSS (everything else is kept as written)
-// Taking one thing out can join the text around it into something an earlier rule would have removed (u</style>rl( ), so the whole cleaning is repeated
-// until nothing changes. CSS still changing after eight rounds was built to get past this, and nothing of it is used.
+// Two steps, repeated until neither changes anything: themeTokens writes the text in a form that can only be read one way, and themeRules takes out what is
+// not allowed. Taking something out can join its neighbours into something new (u</style>rl( ), hence the repeats; CSS that is still changing after eight
+// rounds was built to get past this, and nothing of it is used. The result has no comments left to remove: a caller must not strip any more, which could join words.
 function themeClean(css) {
   let out = String(css);
   for (let round = 0; round < 8; round++) {
-    let next = themeCleanOnce(out);
-    for (let i = 0; i < 8; i++) { const less = next.replace(/<\/?style[^>]*>/gi, ''); if (less === next) break; next = less; } // (one tag can hide inside another)
-    if (next === out) return out;
+    const read = themeTokens(out), next = themeRules(read);
+    if (read === out && next === out) return out;
     out = next;
   }
   return '';
 }
-function themeCleanOnce(css) {
-  return themeDropCalls(themeUnescape(String(css)).replace(/\/\*[\s\S]*?\*\//g, m => (/@(name|base)\b/i.test(m) ? m : '')))
+function themeRules(css) {
+  let out = themeDropCalls(css)
     .replace(/@import\b[^;]*;?/gi, '').replace(/@charset\b[^;]*;?/gi, '').replace(/@namespace\b[^;]*;?/gi, '')
-    .replace(/expression\s*\(/gi, 'x(').replace(/javascript\s*:/gi, '').replace(/-moz-binding\s*:[^;}]*/gi, '').replace(/behavior\s*:[^;}]*/gi, '')
-    .replace(/url\(\s*(?:"((?:[^"\\\n]|\\[\s\S])*)"\s*\)|'((?:[^'\\\n]|\\[\s\S])*)'\s*\)|([^)]*)(?:\)|$))/gi, (m, d, s, bare) => (/^(data:(?:image|font)\/|#)/i.test((d ?? s ?? bare).trim()) ? m : 'none')); // only inline data and #fragments; a ")" or a quote inside the address, or a url( never closed, is still one address
+    .replace(/expression\s*\(/gi, 'x(').replace(/javascript\s*:/gi, '').replace(/-moz-binding\s*:[^;}]*/gi, '').replace(/behavior\s*:[^;}]*/gi, '');
+  for (let i = 0; i < 8; i++) { const less = out.replace(/<\/?style[^<>]*>?/gi, ''); if (less === out) break; out = less; } // (one tag can hide inside another)
+  return out;
 }
 // the other ways to ask for a picture (image-set(), cross-fade(), src(), element(), paint()): the whole call, brackets and all, becomes "none"
 function themeDropCalls(css) {
   const re = /(?:^|[^\w-])((?:-webkit-)?image-set|cross-fade|src|element|paint)\s*\(/gi; let out = '', last = 0, m;
   while ((m = re.exec(css))) {
     const start = m.index + m[0].length - m[1].length - (m[0].match(/\s*\($/)[0].length), open = m.index + m[0].length;
-    let d = 1, j = open, q = ''; for (; j < css.length && d; j++) { const c = css[j]; if (q) { if (c === q) q = ''; } else if (c === '"' || c === "'") q = c; else if (c === '(') d++; else if (c === ')') d--; }
+    let d = 1, j = open, q = ''; for (; j < css.length && d; j++) { const c = css[j]; if (q) { if (c === '\\') j++; else if (c === q) q = ''; } else if (c === '"' || c === "'") q = c; else if (c === '(') d++; else if (c === ')') d--; }
     out += css.slice(last, start) + 'none'; last = j; re.lastIndex = j;
   }
   return out + css.slice(last);
 }
-// A backslash outside a string is how CSS spells a letter another way (u\72l( is url( ), which would slip past every check below. So outside strings an escape is
-// written out as the letter it stands for (and the checks then see what the browser would), and any other escape is dropped. Inside a string, as in content:"\201C",
-// an escape is only text and stays.
-function themeUnescape(css) {
-  let out = '', q = '';
-  for (let i = 0; i < css.length; i++) {
+// Reads CSS the way a browser does (comments, strings, names with their escapes, url( ) as one piece) and writes it back so that there is only one way to read it:
+//  • outside strings an escape (u\72l( is url( ) becomes the letter it stands for, and any other escape is dropped; inside a string, as in content:"\201C", it stays
+//  • every string is closed; one broken by the end of a line, which the browser ignores anyway, becomes empty
+//  • a comment is removed, or left empty (/**/) where removing it would join the words on either side
+//  • url( ) is kept only for inline data and #fragments; any other address, or anything odd between the brackets, becomes "none"
+// So text inside a string is never taken for code, and code cannot hide behind a quote that the browser does not treat as one.
+function themeTokens(text) {
+  const css = String(text).replace(/\r\n?|\f/g, '\n').replace(/\0/g, '\ufffd'), n = css.length; // (to the browser every kind of line break ends a string)
+  const name = /[\w\-\u0080-\uffff]/, gap = /[\s{};,]/;
+  const space = at => { while (css[at] === ' ' || css[at] === '\t' || css[at] === '\n') at++; return at; };
+  const string = at => { // the string that starts at `at`: where it ends, and how it is written back
+    const q = css[at]; let j = at + 1, odd = false;
+    for (; j < n; j++) {
+      const c = css[j];
+      if (c === '\\') { if (j + 1 >= n) odd = true; j++; continue; }
+      if (c === q) return { end: j + 1, out: css.slice(at, j + 1) };
+      if (c === '\n') return { end: j, out: q + q };
+    }
+    return { end: n, out: css.slice(at, odd ? n - 1 : n) + q }; // (left open at the end: closed, so that what is put after it is not swallowed)
+  };
+  let out = '', i = 0;
+  while (i < n) {
     const c = css[i];
-    if (q) { out += c; if (c === '\\' && i + 1 < css.length) out += css[++i]; else if (c === q || c === '\n') q = ''; continue; }
-    if (c === '"' || c === "'") { q = c; out += c; continue; }
-    if (c === '/' && css[i + 1] === '*') { const e = css.indexOf('*/', i + 2), end = e < 0 ? css.length : e + 2; out += css.slice(i, end); i = end - 1; continue; } // (a comment is copied as it is)
-    if (c !== '\\') { out += c; continue; }
-    const m = /^[0-9a-fA-F]{1,6}/.exec(css.slice(i + 1, i + 7));
-    if (m) { const n = parseInt(m[0], 16), ch = n > 0 && n < 0x110000 && !(n >= 0xd800 && n < 0xe000) ? String.fromCodePoint(n) : ''; if (/[\w-]/.test(ch)) out += ch; i += m[0].length; if (/\s/.test(css[i + 1] || '')) i++; }
-    else if (/[\w-]/.test(css[i + 1] || '')) out += css[++i]; else if (i + 1 < css.length) i++; // (\g is g; an escaped symbol is dropped)
+    if (c === '/' && css[i + 1] === '*') {
+      const e = css.indexOf('*/', i + 2); i = e < 0 ? n : e + 2;
+      if (out && i < n && !gap.test(out[out.length - 1]) && !gap.test(css[i])) out += '/**/';
+      continue;
+    }
+    if (c === '"' || c === "'") { const s = string(i); out += s.out; i = s.end; continue; }
+    if (css.startsWith('<!--', i)) { out += '<!--'; i += 4; continue; } // (one piece to the browser, so a name after it starts afresh)
+    if (c !== '\\' && !name.test(c)) { out += c; i++; continue; }
+    let word = '';
+    while (i < n) {
+      if (name.test(css[i])) { word += css[i++]; continue; }
+      if (css[i] !== '\\') break;
+      const hex = /^[0-9a-fA-F]{1,6}/.exec(css.slice(i + 1, i + 7));
+      if (hex) { const v = parseInt(hex[0], 16), ch = v > 0 && v < 0x80 ? String.fromCharCode(v) : ''; if (/[\w-]/.test(ch)) word += ch; i += 1 + hex[0].length; if (css[i] === ' ' || css[i] === '\t' || css[i] === '\n') i++; }
+      else { if (/[\w-]/.test(css[i + 1] || '')) word += css[i + 1]; i += 2; } // (\g is g; an escaped symbol is dropped)
+    }
+    if (css[i] !== '(' || !/^url$/i.test(word)) { out += word; continue; }
+    // url( … ): the address is one quoted string, or everything up to the first ")"
+    const from = space(i + 1); let value = null, end;
+    if (css[from] === '"' || css[from] === "'") {
+      const s = string(from), after = space(s.end);
+      if (after >= n || css[after] === ')') { if (s.out.length > 2) value = s.out.slice(1, -1); end = after + 1; }
+      else { let depth = 1; end = after; while (end < n && depth) { const d = css[end]; if (d === '"' || d === "'") { end = string(end).end; continue; } if (d === '(') depth++; else if (d === ')') depth--; end++; } } // something more than an address: the whole call goes
+      if (value !== null && /^\s*(?:data:(?:image|font)\/|#)/i.test(value)) { out += word + '(' + s.out + ')'; i = end; continue; }
+    } else {
+      end = from; while (end < n && css[end] !== ')') end += css[end] === '\\' ? 2 : 1;
+      value = css.slice(from, end).trim(); end++;
+      if (/^(?:data:(?:image|font)\/|#)[^"'()\\\s]*$/i.test(value) && !value.includes('/*')) { out += word + '(' + value + ')'; i = end; continue; }
+    }
+    out += 'none'; i = end;
   }
   return out;
 }
@@ -108,7 +148,7 @@ function themeNormalise(text, fileName) {
   if (!css.trim()) throw new Error('No CSS found in that file.');
   if (!/--[\w-]+\s*:/.test(css) && !css.includes('{')) throw new Error('No theme variables found. Add colours such as --bg, --text and --acc.');
   const name = String(meta.name || (fileName || '').replace(/\.[^.]+$/, '') || 'My theme').trim().slice(0, 40) || 'My theme';
-  return { name, base: meta.base, css: css.replace(/\/\*[\s\S]*?\*\//g, '').trim(), options, ...(meta.look ? { look: meta.look } : {}) };
+  return { name, base: meta.base, css: css.trim(), options, ...(meta.look ? { look: meta.look } : {}) };
 }
 // Theme options (0.10): a theme can offer controls, which Settings draws and which reach the CSS as variables --opt-<id> (and as the attribute data-opt-<id> on <html>).
 // In a .css file they are written as comments, one per line, so the file stays an ordinary stylesheet:

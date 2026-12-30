@@ -404,14 +404,14 @@ function drSvgAttrs(attrs) {
     if (value === undefined) return whole;
     const plain = drXmlText(/^["']/.test(value) ? value.slice(1, -1) : value);
     if (local === 'href' || local === 'src') return /^\s*(?:#|data:image\/)/i.test(plain) ? whole : '';
-    if (local !== 'style' && !/url\s*\(|javascript:|vbscript:/i.test(themeUnescape(plain).replace(/[\u0000-\u001f]/g, ''))) return whole;
+    if (local !== 'style' && !plain.includes('\\') && !/url\s*\(|javascript:|vbscript:/i.test(plain.replace(/[\u0000-\u001f]/g, ''))) return whole; // (no escape and no address: nothing to check)
     const safe = themeClean(plain); return safe === plain ? whole : gap + name + '="' + drX(safe) + '"';
   });
 }
 function drSvgSafe(t) {
   const s = String(t), banned = /^(?:script|foreignobject|iframe|object|embed|audio|video|link|meta|animate|set|handler|listener)$/i;
   const tag = /<(\/?)([^\s<>/="'!?]+)((?:\s+[^\s<>/="']+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s<>="'`]+))?)*)(\s*)(\/?)>/y;
-  const dropped = []; // the open elements inside something that is being left out
+  const dropped = [], open = new Map(); // the open elements inside something that is being left out, and how many of each name are among them
   let out = '', css = null, i = 0; // css: inside <style>, what was written there { raw, plain }
   const chars = (raw, plain) => { if (dropped.length) return; if (css) { css.raw += raw; css.plain += plain; } else out += raw; };
   const endStyle = () => { if (!css) return; const safe = themeClean(css.plain); out += safe === css.plain ? css.raw : drX(safe); css = null; };
@@ -422,16 +422,18 @@ function drSvgSafe(t) {
     if (s.startsWith('<!--', lt)) { const end = s.indexOf('-->', lt + 4); if (end < 0) break; i = end + 3; continue; }
     if (s.startsWith('<![CDATA[', lt)) { const end = s.indexOf(']]>', lt + 9); if (end < 0) break; const inner = s.slice(lt + 9, end); chars(drX(inner), inner); i = end + 3; continue; } // the same characters, without the wrapper
     if (s.startsWith('<?', lt)) { const end = s.indexOf('?>', lt + 2); if (end < 0) break; i = end + 2; continue; }
-    if (s.startsWith('<!', lt)) { const d = /<![^[>]*(?:\[[^\]]*\])?[^>]*>/y; d.lastIndex = lt; if (!d.test(s)) break; i = d.lastIndex; continue; } // DOCTYPE and its entities
+    if (s.startsWith('<!', lt)) { const d = /<![^[>]*(?:\[(?:[^\]]*\])?[^>]*)?>/y; d.lastIndex = lt; if (!d.test(s)) break; i = d.lastIndex; continue; } // DOCTYPE and its entities
     tag.lastIndex = lt; const m = tag.exec(s);
     if (!m) { chars('&lt;', '<'); i = lt + 1; continue; }
     i = tag.lastIndex;
     const [whole, close, name, attrs, space, self] = m, local = name.slice(name.lastIndexOf(':') + 1);
     if (dropped.length) {
-      if (close) { const at = dropped.lastIndexOf(name); if (at >= 0) dropped.length = at; } else if (!self) dropped.push(name);
+      // (the count first: looking through thousands of unclosed elements for a name that is not there, once for every closing tag, would take minutes)
+      if (close) { if (open.get(name)) while (dropped.length) { const e = dropped.pop(); open.set(e, open.get(e) - 1); if (e === name) break; } }
+      else if (!self) { dropped.push(name); open.set(name, (open.get(name) || 0) + 1); }
       continue;
     }
-    if (banned.test(local)) { if (!close && !self) dropped.push(name); continue; }
+    if (banned.test(local)) { if (!close && !self) { dropped.push(name); open.set(name, (open.get(name) || 0) + 1); } continue; }
     if (close) { if (/^style$/i.test(local)) endStyle(); out += whole; continue; }
     endStyle(); // (an element inside <style> ends the style sheet)
     out += '<' + name + drSvgAttrs(attrs) + space + self + '>';

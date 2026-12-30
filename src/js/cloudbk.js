@@ -39,7 +39,7 @@ async function cloudSecretsLoad() { // after the key is back (vaultAdoptKey), or
   if (raw === '{"os":1}') { await secretInit(); if (!secretOs()) return; try { CL.tok = JSON.parse(await secretGet(CL_OS)) || {}; CL.secOk = true; } catch (e) { /* stays unread: nothing overwrites what the store has */ } return; }
   try { const o = JSON.parse(raw); CL.tok = o.plain && typeof o.plain === 'object' ? o.plain : JSON.parse(await vOpen(o, 'cred')); CL.secOk = true; } catch (e) { /* stays unread: the stored tokens are not overwritten */ }
 }
-let clSecBusy = Promise.resolve();
+let clSecBusy = Promise.resolve(), clSecGen = 0; // the generation says whether a write still waiting in the queue is the latest word
 const cloudDrain = () => clSecBusy; // (a test, or a caller that must know the sealed write has landed)
 // the one writer, called from saveSyncCfg() so every vault change that re-seals the sync logins re-seals these as well
 function cloudSave() {
@@ -47,24 +47,26 @@ function cloudSave() {
   try {
     localStorage.setItem(CLOUD_KEY, JSON.stringify(CL.cfg));
     if (!CL.secOk) return; // sealed tokens not read back yet: never overwrite them
+    clSecGen++;
     const body = JSON.stringify(CL.tok), any = Object.keys(CL.tok).length > 0;
     if (!any) { localStorage.removeItem(CLOUD_SEC); return; }
     if (vaultLocalOn()) { clSecBusy = clSecBusy.then(async () => { try { localStorage.setItem(CLOUD_SEC, JSON.stringify(await vSeal(body, 'cred'))); if (typeof secretOs === 'function' && secretOs()) await secretDrop(CL_OS); } catch (e) { /* the previous entry is still right */ } }); }
-    else if (typeof secretOs === 'function' && secretOs()) { // this device has a secure store: the tokens go there first
-      const marked = clOsMarked();
+    else if (typeof secretOs === 'function' && secretOs()) { // this device has a secure store
+      // Tokens that were never in it are written here first, as before, so that closing the app now does not lose a new sign-in. Once the store holds them
+      // (and reads back identical) the readable copy goes. From then on a store that does not answer never gets them copied back out in readable form:
+      // the previous entry stays, and the next save tries again.
+      if (!clOsMarked()) localStorage.setItem(CLOUD_SEC, JSON.stringify({ plain: CL.tok }));
+      const gen = clSecGen;
       clSecBusy = clSecBusy.then(async () => {
         try {
-          if (vaultLocalOn()) return; // the device passphrase was switched on meanwhile: the sealed entry is the one that counts
-          if (await secretPut(CL_OS, body)) localStorage.setItem(CLOUD_SEC, '{"os":1}');
-          // the store did not answer. Tokens it already holds are never copied back out in readable form (the next save tries again);
-          // ones that were never in it stay readable, as before, so that the sign-in is not lost
-          else if (!marked) localStorage.setItem(CLOUD_SEC, JSON.stringify({ plain: JSON.parse(body) }));
+          if (gen !== clSecGen || vaultLocalOn()) return; // replaced meanwhile by a newer save or a sign-out, or by the device passphrase's sealed entry
+          if (await secretPut(CL_OS, body) && gen === clSecGen) localStorage.setItem(CLOUD_SEC, '{"os":1}');
         } catch (e) { /* the previous entry is still right */ }
       });
     } else localStorage.setItem(CLOUD_SEC, JSON.stringify({ plain: CL.tok })); // no secure store on this platform (web, Android): this device's storage, as before
   } catch (e) { /* storage full: the next save tries again */ }
 }
-const clWipeAll = () => { CL.tok = {}; CL.cfg = null; if (typeof secretDrop === 'function') secretDrop(CL_OS); try { localStorage.removeItem(CLOUD_KEY); localStorage.removeItem(CLOUD_SEC); localStorage.removeItem(CLOUD_PEND); } catch (e) { /* none */ } };
+const clWipeAll = () => { clSecGen++; CL.tok = {}; CL.cfg = null; if (typeof secretDrop === 'function') secretDrop(CL_OS); try { localStorage.removeItem(CLOUD_KEY); localStorage.removeItem(CLOUD_SEC); localStorage.removeItem(CLOUD_PEND); } catch (e) { /* none */ } };
 clCfgLoad(); clSecLoadPlain();
 
 /* ---------- what each platform can do ---------- */

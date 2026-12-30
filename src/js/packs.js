@@ -112,7 +112,7 @@ function packClean(raw) {
     if (!name) { warn.push('A theme without a name was skipped.'); continue; }
     for (const [k, v] of Object.entries(rt.vars && typeof rt.vars === 'object' ? rt.vars : {})) { const kk = String(k).startsWith('--') ? String(k) : '--' + k, val = pkThemeVal(v); if (!allowed.has(kk)) warn.push(`The theme “${name}” has “${kk}”, which is not a theme colour; it was left out.`); else if (!val) warn.push(`The theme “${name}” has a value for “${kk}” that is not a plain colour or shadow; it was left out.`); else vars[kk] = val; }
     if (!vars['--bg'] || !vars['--text'] || !vars['--acc']) { warn.push(`The theme “${name}” needs at least --bg, --text and --acc, so it was skipped.`); continue; }
-    const css = typeof rt.css === 'string' ? themeClean(rt.css).replace(/\/\*[\s\S]*?\*\//g, '').trim() : '', rawCss = typeof rt.css === 'string' ? rt.css.trim() : '';
+    const css = typeof rt.css === 'string' ? themeClean(rt.css).trim() : '', rawCss = typeof rt.css === 'string' ? rt.css.trim() : '';
     if (rawCss && !css) warn.push(`The extra CSS of the theme “${name}” had nothing OpenTick could use, so it was left out.`);
     else if (css.length > 100000) { warn.push(`The extra CSS of the theme “${name}” is larger than 100 KB, so it was left out.`); }
     else if (/url\(\s*['"]?\s*(?!data:(?:image|font)\/|#|\))/i.test(rawCss)) warn.push(`The CSS of the theme “${name}” asked for something from the web (pictures and fonts must be embedded as data); those parts were removed.`);

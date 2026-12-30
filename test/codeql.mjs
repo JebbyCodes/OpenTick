@@ -36,9 +36,29 @@ await step('themes: what one removal joins together is removed too', () => {
   ]) assert.doesNotMatch(clean(hostile), /evil\.example|<\/?style[^>]*>|@import|expression\(/i, hostile + ' -> ' + clean(hostile));
   assert.equal(clean('<sty'.repeat(9) + '<style>' + 'le>'.repeat(9) + 'x'), 'x', 'tags hidden inside tags all go');
   assert.equal(clean('<sty'.repeat(100) + '<style>' + 'le>'.repeat(100) + 'x'), '', 'CSS built to outlast the cleaning is dropped whole');
-  for (const benign of ['a{color:red}', 'a{background:url(data:image/png;base64,AA==)}', 'a{fill:url(#g)}', 'a{background:url("data:image/svg+xml,<svg xmlns=\'http://www.w3.org/2000/svg\'/>")}', '/* @name Mine */ a::after{content:"\\201C"}'])
+  for (const benign of ['a{color:red}', 'a{background:url(data:image/png;base64,AA==)}', 'a{fill:url(#g)}', 'a{background:url("data:image/svg+xml,<svg xmlns=\'http://www.w3.org/2000/svg\'/>")}', 'a::after{content:"\\201C"}'])
     assert.equal(clean(benign), benign);
+  assert.equal(clean('/* @name Mine */a{color:red}'), 'a{color:red}', 'comments go');
   assert.equal(A.ev(`themeVar(${q(':root{--bg.x:#000;--bg:#fff}')}, '--bg')`), '#fff');
+});
+
+await step('themes: a quote, a line break or a comment cannot hide a remote address from the cleaner', () => {
+  const clean = css => A.ev(`themeClean(${q(css)})`), E = 'http://evil.example/x';
+  for (const hostile of [
+    `a{content:"url(#";background:url(${E})}`, `a{content:"url("#;background:url(${E});content:")"}`, `a{x:url("data:image/,\r);background:url(${E});y:")}`,
+    `a{x:url(')}b{background:\\75rl(${E})}`, `a{b:"\r;background:\\75rl(${E})}`, `a{b:"\f;background:\\75rl(${E})}`, `a{x:#url(a"b) " ;}b{background:url(${E})}`,
+    `a{background:url("${E}" x())}`, `a{background:URL( '${E}' )}`,
+  ]) { // text inside a string loads nothing, so strings are emptied before looking (an address written as url("…") is kept and looked at)
+    const code = clean(hostile).replace(/(url\(\s*)?("(?:[^"\\\n]|\\[\s\S])*"|'(?:[^'\\\n]|\\[\s\S])*')/gi, (m, u) => (u ? m : '""'));
+    assert.doesNotMatch(code, /(?:url\(\s*["']?|\\75rl\()http:/i, hostile + ' -> ' + clean(hostile));
+  }
+  // words that a comment kept apart stay apart: the result is stored and shown as it is, so nothing may strip it afterwards
+  for (const split of [`a{background:u/*@name*/rl(${E})}`, `@imp/*@base*/ort "${E}";`, `a{background:u/**/rl(${E})}`]) {
+    const css = A.ev(`themeNormalise(${q(':root{--bg:#000}' + split)}, 't.css').css`);
+    assert.doesNotMatch(css, /url\(\s*["']?http|@import/i, split + ' -> ' + css);
+  }
+  for (const benign of ['.a{content:"url("} b{color:red}', 'div/**/.x:hover{margin:0 1px}', '.s{grid-template-areas:"a b" "c d"}', 'a::after{content:"see http://example.com/x"}'])
+    assert.equal(clean(benign), benign);
 });
 
 await step('drawings: nothing that runs or loads survives in an exported or imported SVG', () => {
@@ -56,7 +76,9 @@ await step('drawings: nothing that runs or loads survives in an exported or impo
   assert.equal(safe(kept), kept, 'a clean picture is not changed at all (embedded images stay embedded)');
   const file = A.ev(`drToSvg({ id: 'd1', name: 'A <b> & "c"', w: 100, h: 80, bg: 'grid', paper: '#ffffff', strokes: [{ k: 'text', c: '#000000', s: 12, o: 1, p: [1, 2], t: 'x < y' }, { k: 'rect', c: '#000000', w: 2, o: 1, p: [1, 1, 9, 9] }] })`);
   assert.equal(safe(file), file.replace(/^<\?xml[^>]*\?>/, ''), 'OpenTick’s own export passes through unchanged');
-  const big = wrap('<a x="'.repeat(20000)); const t0 = Date.now(); safe(big); assert.ok(Date.now() - t0 < 2000, 'malformed input is handled in one pass');
+  for (const big of [wrap('<a x="'.repeat(20000)), '<!DOCTYPE ' + 'x'.repeat(2e5), '<!x [' + ' '.repeat(2e5), '<script>'.repeat(5e4) + '</b>'.repeat(5e4)]) {
+    const t0 = Date.now(); safe(big); assert.ok(Date.now() - t0 < 3000, `hostile input took ${Date.now() - t0} ms: ${big.slice(0, 40)}`); // (tens of seconds if a pattern or a search is quadratic)
+  }
 });
 
 await step('copying a table: a backslash in front of a pipe does not split the cell', () => {
@@ -94,6 +116,15 @@ await step('cloud sign-ins: tokens in the secure store are never copied back out
   assert.match(T.m.get('opentick.cloud.tokens'), /REFRESH-THREE/, 'the next save puts them in');
   const U = fakeOs(); U.failSet = true; const first = await boot(U); await save(first.B, 'REFRESH-NEW');
   assert.match(first.store['opentick.cloud.v1.sec'], /REFRESH-NEW/, 'never in the store: stays where it was, so the sign-in is not lost');
+  const now = (C, refresh) => C.__run(`CL.cfg = CL.cfg || {}; CL.tok.gdrive = { access: 'a', refresh: ${q(refresh)}, exp: 1 }; CL.secOk = true; cloudSave();`); // without waiting for the queue
+  const V = fakeOs(), quit = await boot(V); now(quit.B, 'REFRESH-QUIT');
+  assert.match(quit.store['opentick.cloud.v1.sec'], /REFRESH-QUIT/, 'a new sign-in is on disk at once: closing the app before the store answers does not lose it');
+  await quit.B.cloudDrain(); assert.equal(quit.store['opentick.cloud.v1.sec'], '{"os":1}');
+  const W = fakeOs(); W.failSet = true; const out = await boot(W); now(out.B, 'REFRESH-GONE');
+  out.B.__run(`delete CL.tok.gdrive; cloudSave();`); await out.B.cloudDrain();
+  assert.ok(!JSON.stringify(out.store).includes('REFRESH-'), 'signed out while a write was waiting: nothing brings the tokens back');
+  const X = fakeOs(), two = await boot(X); now(two.B, 'REFRESH-A'); now(two.B, 'REFRESH-B'); await two.B.cloudDrain();
+  assert.match(X.m.get('opentick.cloud.tokens'), /REFRESH-B/); assert.equal(two.store['opentick.cloud.v1.sec'], '{"os":1}', 'two saves in a row: the newest is in the store');
 });
 
 await step('workflows: a build only ever moves to the default branch or a version tag', () => {

@@ -20,7 +20,7 @@ function pkjTxt(v, n) { return String(v == null ? '' : v).replace(/[\u0000-\u000
 // code keeps its line breaks (and tabs): only the control characters that mean nothing are taken out
 function pkjSrc(v, n) { return typeof v === 'string' ? v.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u2028\u2029]/g, '').slice(0, n) : ''; }
 // the CSS of a panel: the same clean-up as a theme's (nothing that loads, runs or binds), and no @font-face from anywhere but data: (themeClean does that)
-function pkjCss(v) { const s = pkjSrc(v, 40000); if (!s.trim()) return ''; return (typeof themeClean === 'function' ? themeClean(s) : s.replace(/@import[^;]*;?|url\(/gi, '')).replace(/\/\*[\s\S]*?\*\//g, '').trim().slice(0, 40000); }
+function pkjCss(v) { const s = pkjSrc(v, 40000); if (!s.trim()) return ''; return (typeof themeClean === 'function' ? themeClean(s) : s.replace(/@import[^;]*;?|url\(/gi, '')).trim().slice(0, 40000); }
 // one panel: raw -> clean or null. secs = the keys of the pack's own sections (null when they are not known: a stored panel was checked when it went in); say(text) collects what was left out.
 function pkjOne(raw, secs, say, n) {
   const L = pkjLimits(); if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;

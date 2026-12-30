@@ -27,7 +27,7 @@ function lookNorm(l) {
   const lh = Number(l.lh), snip = [], used = {}; let total = 0;
   for (const x of (Array.isArray(l.snip) ? l.snip : []).slice(0, 12)) {
     if (!x || typeof x !== 'object' || typeof x.css !== 'string') continue;
-    const css = themeClean(x.css).replace(/\/\*[\s\S]*?\*\//g, '').trim(); if (!css || css.length > 100000 || total + css.length > 240000) continue; total += css.length;
+    const css = themeClean(x.css).trim(); if (!css || css.length > 100000 || total + css.length > 240000) continue; total += css.length;
     let id = String(x.id == null ? '' : x.id).toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 24) || 'snip' + (snip.length + 1); while (used[id]) id = id.slice(0, 21) + '-' + (snip.length + 1); used[id] = 1;
     snip.push({ id, name: String(x.name == null ? '' : x.name).replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40) || 'Snippet', css, on: x.on !== false });
   }
@@ -91,7 +91,7 @@ function lookSettingsHtml() {
 }
 const lookRefresh = () => { const el = typeof $ === 'function' ? $('#looksec') : null; if (el) { const p = el.parentNode; if (p) { const t = document.createElement('div'); t.innerHTML = lookSettingsHtml(); el.replaceWith(t.firstElementChild); } } };
 function lookSnipAdd(name, css) {
-  const L = lookNorm(S.settings.look), clean = themeClean(css).replace(/\/\*[\s\S]*?\*\//g, '').trim();
+  const L = lookNorm(S.settings.look), clean = themeClean(css).trim();
   if (!clean) throw new Error('There is no CSS in that.'); if (clean.length > 100000) throw new Error('That is too large for a snippet (100 KB at most).');
   if (L.snip.length >= 12) throw new Error('Twelve snippets is the limit; remove one first.');
   if (L.snip.reduce((n, x) => n + x.css.length, 0) + clean.length > 240000) throw new Error('The snippets together are too large; remove one first.');
