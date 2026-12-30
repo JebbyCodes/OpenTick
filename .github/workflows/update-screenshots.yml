@@ -135,8 +135,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python -m pip install --disable-pip-version-check playwright Pillow
-          python -m playwright install --with-deps chromium
+          bash scripts/ci/retry.sh python -m pip install --disable-pip-version-check playwright==1.63.0 Pillow==13.0.0
+          bash scripts/ci/retry.sh python -m playwright install --with-deps chromium
 
       - name: Take the pictures
         if: ${{ steps.check.outputs.needed == 'true' }}

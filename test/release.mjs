@@ -349,10 +349,10 @@ const browserTests = readdirSync(join(root, 'test/browser')).filter(f => f.endsW
 const pyReq = rd('test/browser/requirements.txt').split('\n').filter(l => l.trim() && !l.trim().startsWith('#')).join('\n');
 assert.ok(/pip install[^\n]*-r test\/browser\/requirements\.txt/.test(ci), 'ci.yml installs test/browser/requirements.txt');
 const needs = [
-  [/^\s*(from|import) PIL\b/m, /^Pillow$/m.test(pyReq), 'Pillow (the tests import PIL)'],
+  [/^\s*(from|import) PIL\b/m, /^Pillow(==[\w.]+)?$/m.test(pyReq), 'Pillow (the tests import PIL)'],
   [/['"]pdfinfo['"]|['"]pdftotext['"]/, /apt-get install[^\n]*poppler-utils/.test(ci), 'poppler-utils (the tests run pdfinfo / pdftotext)'],
-  [/from playwright\b/, /^playwright$/m.test(pyReq), 'Playwright (the tests import it)'],
-  [/^\s*(from|import) cryptography\b/m, /^cryptography$/m.test(pyReq), 'cryptography (the tests import it)'],
+  [/from playwright\b/, /^playwright(==[\w.]+)?$/m.test(pyReq), 'Playwright (the tests import it)'],
+  [/^\s*(from|import) cryptography\b/m, /^cryptography(==[\w.]+)?$/m.test(pyReq), 'cryptography (the tests import it)'],
 ];
 for (const [used, installed, what] of needs) {
   if (used.test(browserTests)) assert.ok(installed, 'ci installs ' + what);

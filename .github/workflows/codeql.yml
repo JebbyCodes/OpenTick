@@ -21,6 +21,14 @@ concurrency:
   # close together on the same branch.
   cancel-in-progress: false
 
+# Patience with package registries: a slow or failing download is the usual reason a scan fails for no fault of the code.
+env:
+  npm_config_fetch_retries: '5'
+  npm_config_fetch_timeout: '120000'
+  CARGO_NET_RETRY: '10'
+  RUSTUP_MAX_RETRIES: '10'
+  RUST_BACKTRACE: '1'
+
 jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
@@ -56,6 +64,11 @@ jobs:
         if: matrix.language == 'rust'
         uses: dtolnay/rust-toolchain@stable
 
+      # The Rust extractor needs the crates: fetch them first, with retries, instead of in the middle of the analysis.
+      - name: Download the Rust crates for Rust analysis
+        if: matrix.language == 'rust'
+        run: bash scripts/ci/retry.sh cargo fetch --locked --manifest-path src-tauri/Cargo.toml
+
       # Android and Gradle setup is only needed for Kotlin.
       - name: Install Java 17
         if: matrix.language == 'java-kotlin'
@@ -82,10 +95,17 @@ jobs:
         run: |
           set -euo pipefail
 
-          sdkmanager --install \
-            "platforms;android-35" \
-            "build-tools;35.0.0" \
-            "ndk;27.0.12077973"
+          # GitHub's runners often have these already: only what is missing is downloaded.
+          missing=()
+          [ -f "$ANDROID_HOME/platforms/android-35/android.jar" ] || missing+=("platforms;android-35")
+          [ -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" ] || missing+=("build-tools;35.0.0")
+          [ -f "$ANDROID_HOME/ndk/27.0.12077973/source.properties" ] || missing+=("ndk;27.0.12077973")
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "Installing: ${missing[*]}"
+            bash scripts/ci/retry.sh sdkmanager --install "${missing[@]}"
+          else
+            echo "The Android platform, build tools and NDK are already installed."
+          fi
 
           {
             echo "NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973"
@@ -98,17 +118,49 @@ jobs:
         with:
           targets: aarch64-linux-android
 
+      # Compiled Rust dependencies and downloaded Gradle files are kept between runs. Neither changes what CodeQL sees: the Kotlin sources
+      # are compiled from scratch every time (scripts/ci/gradle-settings.sh switches Gradle's build cache off).
+      - name: Cache the Rust build
+        if: matrix.language == 'java-kotlin'
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          key: codeql-android
+
+      - name: Cache Gradle downloads
+        if: matrix.language == 'java-kotlin'
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: codeql-gradle-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock', 'src-tauri/tauri.conf.json') }}
+          restore-keys: codeql-gradle-${{ runner.os }}-
+
+      - name: Configure Gradle for code scanning
+        if: matrix.language == 'java-kotlin'
+        run: bash scripts/ci/gradle-settings.sh codeql
+
       # Generate the Android project that is normally created during
       # OpenTick's Android CI build.
       - name: Generate Android project
         if: matrix.language == 'java-kotlin'
-        run: npx tauri android init --ci --skip-targets-install
+        run: bash scripts/ci/retry.sh npx tauri android init --ci --skip-targets-install
 
       # Copy OpenTick's Kotlin widgets, resources and service into
       # the generated Android project.
       - name: Install OpenTick Android widgets
         if: matrix.language == 'java-kotlin'
         run: node scripts/android/android-widgets.mjs
+
+      - name: Download Gradle (before the build, so a failed download is retried)
+        if: matrix.language == 'java-kotlin'
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x src-tauri/gen/android/gradlew
+          cd src-tauri/gen/android
+          bash "$GITHUB_WORKSPACE/scripts/ci/retry.sh" ./gradlew --no-daemon --version
 
       # Initialise CodeQL before compiling Kotlin.
       - name: Initialise CodeQL
@@ -118,12 +170,23 @@ jobs:
           build-mode: ${{ matrix.build-mode }}
 
       # Build the actual Android application so CodeQL can trace
-      # Kotlin compilation.
+      # Kotlin compilation. The build still downloads things, so it gets one
+      # second attempt; code that does not compile fails both times.
       - name: Build Android application
         if: matrix.language == 'java-kotlin'
-        run: npx tauri android build --debug --target aarch64 --apk
+        run: bash scripts/ci/retry.sh -n 2 -d 30 npx tauri android build --debug --target aarch64 --apk
 
       - name: Perform CodeQL analysis
         uses: github/codeql-action/analyze@v4
         with:
           category: "/language:${{ matrix.language }}"
+
+      # CodeQL's own logs say which files it could not read and why; keep them when something went wrong.
+      - name: Keep the CodeQL logs if something failed
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: codeql-logs-${{ matrix.language }}
+          path: ${{ runner.temp }}/codeql_databases/*/log/
+          if-no-files-found: ignore
+          retention-days: 5

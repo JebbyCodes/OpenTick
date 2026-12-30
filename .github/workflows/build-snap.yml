@@ -85,7 +85,7 @@ jobs:
           cp src-tauri/icons/128x128@2x.png snapbuild/icon.png
 
       - name: Install Snapcraft
-        run: sudo snap install snapcraft --classic
+        run: bash scripts/ci/retry.sh sudo snap install snapcraft --classic
 
       - name: Pack the Snap
         working-directory: snapbuild

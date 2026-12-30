@@ -46,6 +46,20 @@ updates:
     labels:
       - dependencies
 
+  # What the browser tests are run with (pinned, so upgrades arrive as pull requests that CI has checked)
+  - package-ecosystem: pip
+    directory: /test/browser
+    schedule:
+      interval: weekly
+      timezone: Europe/London
+    open-pull-requests-limit: 3
+    groups:
+      browser-test-dependencies:
+        patterns:
+          - "*"
+    labels:
+      - dependencies
+
   # Base images in the Dockerfile (node, nginx)
   - package-ecosystem: docker
     directory: /

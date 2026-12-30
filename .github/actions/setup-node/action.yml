@@ -14,4 +14,7 @@ runs:
 
     - name: Install npm packages (npm ci)
       shell: bash
-      run: npm ci --no-audit --no-fund
+      env:
+        npm_config_fetch_retries: '5'
+        npm_config_fetch_timeout: '120000'
+      run: bash scripts/ci/retry.sh npm ci --no-audit --no-fund

@@ -1,8 +1,10 @@
 # What the browser tests import or run (CI installs this file; it is also the key of CI's pip cache)
+# The versions are fixed so that a new release upstream cannot turn a green run red overnight; Dependabot proposes the upgrades as pull requests,
+# where CI shows whether they are safe.
 #   playwright    drives Chromium (every test)
 #   Pillow        test_background.py and test_print_borders.py measure colours and pixels
 #   cryptography  test_libaccount.py checks the app's signatures with an independent implementation
 # The tests also call the poppler tools `pdfinfo` and `pdftotext` (test_help_about.py): apt install poppler-utils
-playwright
-Pillow
-cryptography
+playwright==1.63.0
+Pillow==13.0.0
+cryptography==50.0.1

@@ -49,7 +49,17 @@ runs:
         NDK: '27.0.12077973'
       run: |
         set -euo pipefail
-        sdkmanager --install "platforms;android-${ANDROID_API}" "build-tools;${BUILD_TOOLS}" "ndk;${NDK}" >/dev/null
+        # GitHub's runners often have these already: only what is missing is downloaded (with retries).
+        missing=()
+        [ -f "$ANDROID_HOME/platforms/android-${ANDROID_API}/android.jar" ] || missing+=("platforms;android-${ANDROID_API}")
+        [ -x "$ANDROID_HOME/build-tools/${BUILD_TOOLS}/apksigner" ] || missing+=("build-tools;${BUILD_TOOLS}")
+        [ -f "$ANDROID_HOME/ndk/${NDK}/source.properties" ] || missing+=("ndk;${NDK}")
+        if [ "${#missing[@]}" -gt 0 ]; then
+          echo "Installing: ${missing[*]}"
+          bash scripts/ci/retry.sh sdkmanager --install "${missing[@]}"
+        else
+          echo "The Android platform, build tools and NDK are already installed."
+        fi
         # later steps (and Tauri) find the NDK and the signing tool through these two variables
         {
           echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK"
@@ -86,9 +96,12 @@ runs:
       run: |
         set -euo pipefail
         test -f src-tauri/icons/icon.png || { echo "::error::Missing src-tauri/icons/icon.png"; exit 1; }
-        [ -d src-tauri/gen/android ] || npx tauri android init
+        bash scripts/ci/gradle-settings.sh
+        [ -d src-tauri/gen/android ] || bash scripts/ci/retry.sh npx tauri android init
         test -f src-tauri/gen/android/app/build.gradle.kts || { echo "::error::app/build.gradle.kts was not generated"; exit 1; }
         chmod +x src-tauri/gen/android/gradlew
+        # download Gradle now, with retries, rather than in the middle of the build
+        (cd src-tauri/gen/android && bash "$GITHUB_WORKSPACE/scripts/ci/retry.sh" ./gradlew --version)
         if [ "$WATCH" = "true" ]; then node scripts/android/android-widgets.mjs --watch; else node scripts/android/android-widgets.mjs; fi
         npx tauri icon src-tauri/icons/icon.png >/dev/null
 

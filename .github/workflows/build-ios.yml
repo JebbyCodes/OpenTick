@@ -121,7 +121,7 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          [ -d src-tauri/gen/apple ] || npx tauri ios init
+          [ -d src-tauri/gen/apple ] || bash scripts/ci/retry.sh npx tauri ios init
           npx tauri ios build --export-method "$EXPORT_METHOD"
           mkdir -p staged
           ipa="$(find src-tauri/gen/apple -name '*.ipa' -print -quit)"
