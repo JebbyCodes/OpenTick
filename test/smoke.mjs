@@ -9,7 +9,8 @@ const els = {};
 const el = () => ({ innerHTML: '', value: '', dataset: {}, style: {}, textContent: '', classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, focus() {}, select() {}, setAttribute() {}, click() {} });
 const store = {};
 const ctx = vm.createContext({
-  console, setTimeout, clearTimeout, setInterval: () => 0, URL, Date, Math, JSON, Intl, Promise,
+  console, setTimeout: (f, ms) => setTimeout(f, ms).unref(), // (the app's start-up timers must not keep the finished test waiting a minute)
+  clearTimeout, setInterval: () => 0, URL, Date, Math, JSON, Intl, Promise,
   localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; } },
   navigator: { language: 'en-GB' }, location: { protocol: 'file:' },
   window: { addEventListener() {} },

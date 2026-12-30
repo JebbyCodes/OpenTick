@@ -1,13 +1,13 @@
 // The 3-2-1 plan (0.12.0): extra places for backups, the check, roles, retention per role, failure isolation and retry, dry run, restore tests, and what stays on this device.
 import assert from 'node:assert/strict';
-import { makeApp, fakeIndexedDB, clock } from './harness.mjs';
+import { makeApp, fakeIndexedDB, clock, quiet, until } from './harness.mjs';
 import { davServer } from './dav-mock.mjs';
 import { s3Server } from './s3-mock.mjs';
 const J = o => JSON.parse(JSON.stringify(o)), PASS = 'correct horse battery staple', D = 86400e3, MIN = 60e3, OURS = /^opentick-backup-\d{4}-\d{2}-\d{2}_\d{6}(-encrypted)?\.json$/;
 const mk = () => { const store = {}, indexedDB = fakeIndexedDB(), A = makeApp({ store, indexedDB }); A.indexedDB = indexedDB; return A; };
 const addTask = (A, title) => { A.S.tasks.push(A.newTask({ title })); A.flush(); };
 const form = (A, kind, o) => { for (const [k, v] of Object.entries(o)) A.bksChange({ dataset: { bks: k, kind }, value: v }); };
-const idle = async A => { for (let i = 0; i < 400 && A.BK.busy; i++) await new Promise(r => setTimeout(r, 5)); await new Promise(r => setTimeout(r, 25)); };
+const idle = A => quiet(() => A.BK.busy, 'the backup to finish');
 const dav = await davServer({ dirs: ['/dav'] }), s3 = await s3Server({ pageSize: 4 });
 const davNames = () => [...dav.files.keys()].filter(p => p.startsWith('/dav/OpenTick backups/')).map(p => p.split('/').pop()).filter(n => OURS.test(n)).sort();
 const s3Names = () => [...s3.objects.keys()].filter(k => k.startsWith('opentick-backups/')).map(k => k.slice(17)).filter(n => OURS.test(n)).sort();
@@ -40,7 +40,7 @@ A.backupSettingsChange({ dataset: { bk: 'dest' }, value: 'app' }, null); await i
   // set up a WebDAV place as an EXTRA, through the same buttons the page has
   A.planChange({ dataset: { plan: 'add' }, value: 'webdav' }); assert.equal(A.BK.adding, 'webdav'); assert.match(A.planHtml(A.bkCfg()), /Setting up: A WebDAV server/);
   form(A, 'webdav', { url: dav.url(), user: 'me', folder: 'OpenTick backups', pass: 'secret' }); A.bksAct('bk-srv-save', {}, null);
-  for (let i = 0; i < 200 && !(A.planExtras()[0] && A.planExtras()[0].last); i++) await new Promise(r => setTimeout(r, 25));
+  await until(() => A.planExtras()[0] && A.planExtras()[0].last, 'the first copy at the extra place');
   assert.equal(A.planExtras().length, 1, 'added'); assert.equal(A.BK.adding, ''); assert.equal(A.bkLocal().dest, 'app', 'the main place is unchanged by setting up an extra');
   assert.deepEqual(davNames(), [main1], 'the newest main backup was copied to the new place straight away'); const ex = A.planExtras()[0]; assert.equal(ex.src, main1); assert.equal(ex.file, main1); assert.ok(ex.hash && ex.last > 0 && !ex.err);
   assert.equal(JSON.parse(dav.files.get('/dav/OpenTick backups/' + main1).body).enc, 1, 'the same sealed bytes: the server cannot read it');
@@ -49,7 +49,7 @@ A.backupSettingsChange({ dataset: { bk: 'dest' }, value: 'app' }, null); await i
 {
   // the second place: S3, with a declared kind of storage
   A.BK.adding = 's3'; form(A, 's3', { endpoint: s3.opts.endpoint, region: 'us-east-1', bucket: 'bk', access: 'AKIATEST', prefix: 'opentick-backups/', pass: 'secret-key-123' }); A.bksAct('bk-srv-save', {}, null);
-  for (let i = 0; i < 200 && !(A.planExtras()[1] && A.planExtras()[1].last); i++) await new Promise(r => setTimeout(r, 25));
+  await until(() => A.planExtras()[1] && A.planExtras()[1].last, 'the first copy at the second extra place');
   assert.equal(A.planExtras().length, 2); assert.deepEqual(s3Names(), [main1]);
 }
 {

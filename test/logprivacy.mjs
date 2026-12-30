@@ -3,7 +3,7 @@
 // while what an engineer needs (what happened, in which area, with which outcome) is. A log that is useful but leaks is worse than none, so this is the test that
 // matters most for the log.
 import assert from 'node:assert/strict';
-import { makeApp, fakeIndexedDB, clock } from './harness.mjs';
+import { makeApp, fakeIndexedDB, clock, quiet } from './harness.mjs';
 import { davServer } from './dav-mock.mjs';
 import { cloudServer } from './cloud-mock.mjs';
 
@@ -12,7 +12,7 @@ const dav = await davServer({ user: 'me', pass: DAVPW }), cloud = await cloudSer
 const store = {}, indexedDB = fakeIndexedDB(), A = makeApp({ store, indexedDB }); cloud.endpoints(A);
 const opened = []; A.__mock('openExternal', u => { opened.push(u); });
 A.ev(`globalThis.location = { protocol: 'https:', origin: 'https://opentick.example', pathname: '/app/', search: '', hash: '', assign(u) { globalThis.__assigned = u; } }; globalThis.history = { replaceState() {} };`);
-const idle = async () => { for (let i = 0; i < 600 && A.BK.busy; i++) await new Promise(r => setTimeout(r, 5)); await new Promise(r => setTimeout(r, 40)); };
+const idle = () => quiet(() => A.BK.busy, 'the backup to finish');
 const must = []; // what has to be written down by the end (the events an engineer needs)
 
 // the most detailed level, and the person's own words in everything

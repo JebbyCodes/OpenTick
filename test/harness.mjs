@@ -8,6 +8,28 @@ const code = JS_ORDER.map(readJs).join('\n');
 export const q = v => String(JSON.stringify(v)).replace(/[<>/\u2028\u2029]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 
 export const clock = { t: Date.UTC(2026, 9, 8, 10, 0, 0) };
+const nap = ms => new Promise(r => setTimeout(r, ms));
+// Tests are self-contained: the app reaches the mock servers on this machine and nothing else, so a real site being slow or down can neither
+// fail a test nor hold it up. (A test that wants an answer from elsewhere passes its own fetch to makeApp.)
+const localFetch = (input, init) => {
+  const u = new URL(String((input && input.url) || input), 'http://relative.invalid');
+  if (['data:', 'blob:'].includes(u.protocol) || ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname)) return fetch(input, init);
+  return Promise.reject(new TypeError(`fetch failed (tests have no network: ${u.hostname})`));
+};
+// Waiting for the app's background work. A test never guesses how long it takes (a busy CI runner is many times slower than a laptop):
+// until() waits for a condition; quiet() waits until `busy()` has stayed false for a moment, so work that is about to start gets to start.
+// A minute is a hang: it is reported as one, instead of letting the next assertion fail in a puzzling way.
+export async function until(done, what = 'the work to finish', limit = 60000) {
+  for (const t0 = performance.now(); !done(); await nap(5)) if (performance.now() - t0 > limit) throw new Error(`gave up after ${limit / 1000} s waiting for ${what}`);
+}
+export async function quiet(busy, what = 'background work', limit = 60000) {
+  const t0 = performance.now();
+  for (let calm = 0, since = t0; calm < 5 || performance.now() - since < 30;) {
+    await nap(5);
+    if (busy()) { calm = 0; since = performance.now(); } else calm++;
+    if (performance.now() - t0 > limit) throw new Error(`gave up after ${limit / 1000} s waiting for ${what}`);
+  }
+}
 class FDate extends Date { static now() { return clock.t; } constructor(...a) { if (a.length) super(...a); else super(clock.t); } }
 
 // a small in-memory IndexedDB (just the get / put / delete / getAllKeys the app uses), so attachments can be tested without a browser
@@ -15,7 +37,7 @@ export function fakeIndexedDB() {
   const kv = new Map(), store = { put: (v, k) => { kv.set(k, v); return { result: k }; }, get: k => ({ result: kv.get(k) }), delete: k => { kv.delete(k); return { result: undefined }; }, getAllKeys: () => ({ result: [...kv.keys()] }) };
   return { kv, open() { const o = {}; setTimeout(() => { o.result = { createObjectStore() {}, transaction() { const tx = { objectStore: () => store }; setTimeout(() => tx.oncomplete && tx.oncomplete(), 0); return tx; } }; o.onsuccess && o.onsuccess(); }, 0); return o; } };
 }
-export function makeApp({ fetch = globalThis.fetch, store = {}, indexedDB, version, patch } = {}) { // patch(code): a changed copy of the app's source (a test can make a device that behaves like an older release) // version: what a built app reports as APP_VERSION (unbuilt code says 'dev')
+export function makeApp({ fetch = localFetch, store = {}, indexedDB, version, patch } = {}) { // patch(code): a changed copy of the app's source (a test can make a device that behaves like an older release) // version: what a built app reports as APP_VERSION (unbuilt code says 'dev')
   const els = {}, LST = {}, win = { addEventListener() {}, innerWidth: 1800, ...(version ? { OT: { version } } : {}) };
   const el = () => ({ innerHTML: '', value: '', dataset: {}, style: {}, textContent: '', classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, focus() {}, select() {}, setAttribute() {}, addEventListener() {}, removeEventListener() {}, click() {}, querySelector: () => el(), querySelectorAll: () => [], setSelectionRange() {}, value: '' });
   const ctx = vm.createContext({

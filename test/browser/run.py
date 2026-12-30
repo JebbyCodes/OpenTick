@@ -8,6 +8,7 @@
 #   --no-cache                                   run everything even if it already passed for exactly these inputs
 #   --list                                       print what would run (and what the cache would skip) and exit
 #   --partition-only                             print the names of the test files this run (or shard) would cover, one per line, and exit (a test uses it to prove the shards cover everything once)
+#   --retries N                                  run a failed test again, up to N times (default: 1 on CI, 0 on your own machine; or OPENTICK_TEST_RETRIES)
 #   --write-timings                              after a run, record how long each test took in test/browser/timings.json (what the shards are balanced by; commit it now and then)
 #
 # Why it is faster than it was, without testing less:
@@ -18,7 +19,12 @@
 #     The cache is one small JSON file (.cache/browser-tests.json, git-ignored; CI keeps it with actions/cache). Delete it, or pass --no-cache, to run everything.
 #   * balanced shards: tests are dealt out by how long they took (test/browser/timings.json, committed, so every machine deals the same way), the slowest first;
 #   * the slowest and most likely to fail run first, so a red run is red within the first minute or two.
-import concurrent.futures as cf, hashlib, json, os, pathlib, re, subprocess, sys, tempfile, threading, time
+#
+# Flaky runs: a real browser on a shared machine can stall (a slow start, a late frame). With retries on, a failed test is run again after all the
+# others, alone, on a quiet machine. A test that only passes then does not fail the run, but it is reported as FLAKY (a warning on the run and a
+# line in the job summary), its first output stays in the log, and its result is not cached. More than MAX_RETRIED failures is not flakiness:
+# nothing is run again (and on CI the run stops there).
+import concurrent.futures as cf, hashlib, json, os, pathlib, re, signal, subprocess, sys, tempfile, threading, time
 
 here = pathlib.Path(__file__).resolve().parent
 ROOT = here.parents[1]
@@ -33,7 +39,7 @@ def opt(name, default=None):
     return default
 
 
-flags_with_value = {'-j', '--shard'}
+flags_with_value = {'-j', '--shard', '--retries'}
 words, skip = [], False
 for i, a in enumerate(args):
     if skip: skip = False; continue
@@ -44,6 +50,9 @@ stop = '--stop' in args or (bool(os.environ.get('CI')) and '--all' not in args)
 use_cache = '--no-cache' not in args and os.environ.get('OPENTICK_TEST_CACHE', '1') != '0'
 jobs = int(opt('-j') or os.environ.get('OPENTICK_TEST_JOBS') or max(1, min(4, os.cpu_count() or 1)))
 shard = opt('--shard')
+actions = bool(os.environ.get('GITHUB_ACTIONS'))
+retries = max(0, int(opt('--retries') or os.environ.get('OPENTICK_TEST_RETRIES') or (1 if os.environ.get('CI') else 0)))
+MAX_RETRIED = 5
 
 # the tests most likely to fail go first (the ones that measure pixels, and what the last release touched), then the rest
 FIRST = ['zoom', 'mobile_overflow', 'allsections', 'tooltips', 'matrix', 'timetable', 'selection_bar', 'ctxmenu_mouse', 'task_panel', 'eink', 'print_borders', 'habits', 'v0110_core']
@@ -54,6 +63,7 @@ DEPENDS = {
     'test_libaccount.py': ['test/fixtures/packs/'], 'test_packlib.py': ['test/fixtures/packs/'], 'test_packstats.py': ['test/fixtures/packs/'],
     'test_screenshots.py': ['scripts/screenshots/', 'build-app.mjs', 'package.json', 'src/'], 'test_help_about.py': ['package.json'],
     'test_update.py': ['package.json'], 'test_eink.py': ['build-app.mjs'], 'test_watch.py': ['build-app.mjs'],
+    'test_landscape_mid.py': ['test/browser/test_landscape.py'], 'test_landscape_wide.py': ['test/browser/test_landscape.py'],  # they import it
 }
 # tests that talk to the network or the machine, or that must never be skipped
 NEVER_CACHE = {'test_sync_live.py'}
@@ -144,22 +154,45 @@ if '--list' in args:
 print(f'{len(all_tests)} browser test file(s)' + (f' (shard {shard})' if shard else '') + f': {len(todo)} to run, {len(skipped)} already passed for these exact inputs (use --no-cache to run them anyway); {jobs} at a time.', flush=True)
 for t in skipped: print(f'  ✓ {t.name} (cached)', flush=True)
 
-lock = threading.Lock(); failed = []; done = 0; stopped = threading.Event(); t0 = time.time()
-TIMEOUT = int(os.environ.get('OPENTICK_TEST_TIMEOUT', '600'))
+lock = threading.Lock(); failed = []; again = []; flaky = []; done = 0; stopped = threading.Event(); t0 = time.time()
+running = {}  # test file name -> when it started, for the "still running" lines
+processes = set()  # the running tests
+# seconds for one test file: about twice what the slowest needs on a busy two-core machine, so only a hang gets there, and a hang plus its retry
+# still fits in the CI job's time limit
+TIMEOUT = int(os.environ.get('OPENTICK_TEST_TIMEOUT', '480'))
 
 
-def run_one(t):
-    global done
-    if stopped.is_set(): return None
+def kill(p):
+    try:
+        if os.name == 'posix': os.killpg(p.pid, signal.SIGKILL)  # the test and Playwright's driver: the browser exits when the driver is gone
+        else: p.kill()
+    except OSError: pass
+
+
+def interrupted(number, _frame):
+    # the tests are in process groups of their own (so that a hang can be killed with everything it started), so Ctrl+C does not reach them by itself
+    for p in list(processes): kill(p)
+    print('\nInterrupted: the running tests were stopped.', flush=True)
+    os._exit(128 + number)
+
+
+for name in ('SIGINT', 'SIGTERM'):
+    if hasattr(signal, name): signal.signal(getattr(signal, name), interrupted)
+
+
+def execute(t, live):
+    """Runs one test file. Returns (exit code, seconds, output lines, timed out)."""
     s = time.time(); buf = []
-    live = jobs == 1
     # every test gets its own temp dir for whatever it writes (downloads, screenshots) so parallel runs cannot touch each other's files
     tmp = tempfile.mkdtemp(prefix='ot-bt-')
     e = dict(os.environ, TMPDIR=tmp, SHOTS=os.environ.get('SHOTS', tmp))
-    if live:
-        with lock: print(f'\n[{t.name}] …', flush=True)
-    p = subprocess.Popen([sys.executable, '-u', str(t)], cwd=here, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=e)
-    timer = threading.Timer(TIMEOUT, p.kill); timer.start()
+    with lock:
+        running[t.name] = s
+        print(f'\n[{t.name}] …' if live else f'  → started {t.name}', flush=True)
+    p = subprocess.Popen([sys.executable, '-u', str(t)], cwd=here, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace', env=e, start_new_session=True)
+    processes.add(p)
+    late = threading.Event()
+    timer = threading.Timer(TIMEOUT, lambda: (late.set(), kill(p))); timer.start()
     try:
         for line in p.stdout:
             buf.append(line)
@@ -168,35 +201,102 @@ def run_one(t):
         code = p.wait()
     finally:
         timer.cancel()
-    dt = time.time() - s
-    killed = code in (-9, 137) and dt >= TIMEOUT - 1
+        if p.poll() is None: kill(p)
+        processes.discard(p)
+        with lock: running.pop(t.name, None)
+    return code, time.time() - s, buf, late.is_set()
+
+
+def report(t, label, code, dt, buf, late, live):
+    """Prints one result (call with the lock held). A passing test's output is folded away on GitHub; a failing one's is always open."""
+    ok = f'{label} ✓ {t.name} ({dt:.0f}s)'
+    bad = f'{label} ✗ FAILED {t.name} (exit {code}{", timed out after %ds" % TIMEOUT if late else ""}, {dt:.0f}s)'
+    if not live:
+        if actions and not code: print(f'::group::{ok}', flush=True)
+        else: print(f'\n[{t.name}] output:', flush=True)
+        for line in buf: print('    ' + line.rstrip(), flush=True)
+        if actions and not code: print('::endgroup::', flush=True)
+    if code or live or not actions: print(bad if code else ok, flush=True)  # (on GitHub the folded group's title already is the line for a pass)
+
+
+def reason(code, late):
+    return f'timed out after {TIMEOUT}s' if late else f'exit code {code}'
+
+
+def passed(t, dt, cacheable=True):
+    store['time'][t.name] = round(dt, 1)
+    if cacheable and use_cache and t.name not in NEVER_CACHE: store['pass'][t.name] = keys[t.name]
+
+
+first_failures = []
+
+
+def run_one(t):
+    global done
+    if stopped.is_set(): return
+    live = jobs == 1
+    code, dt, buf, late = execute(t, live)
     with lock:
         done += 1
-        if not live:
-            print(f'\n[{t.name}] output:', flush=True)
-            for line in buf: print('    ' + line.rstrip(), flush=True)
-        if code:
-            failed.append(t.name)
-            print(f'[{done}/{len(todo)}] ✗ FAILED {t.name} (exit {code}{", timed out after %ds" % TIMEOUT if killed else ""}, {dt:.0f}s)', flush=True)
-            if stop: stopped.set()
+        report(t, f'[{done}/{len(todo)}]', code, dt, buf, late, live)
+        if not code: passed(t, dt)
         else:
-            print(f'[{done}/{len(todo)}] ✓ {t.name} ({dt:.0f}s)', flush=True)
-            store['time'][t.name] = round(dt, 1)
-            if use_cache and t.name not in NEVER_CACHE: store['pass'][t.name] = keys[t.name]
-    return code
+            first_failures.append((t, reason(code, late)))
+            # with retries, one failure is not the verdict yet, so the others carry on; without them, --stop ends the run here
+            if stop and (not retries or len(first_failures) > MAX_RETRIED): stopped.set()
 
 
+def heartbeat(finished):
+    while not finished.wait(60):
+        with lock:
+            now = time.time()
+            if running: print(f'  … {done}/{len(todo)} done after {now - t0:.0f}s; still running: ' + ', '.join(f'{n} ({now - a:.0f}s)' for n, a in sorted(running.items())), flush=True)
+
+
+finished = threading.Event()
+threading.Thread(target=heartbeat, args=(finished,), daemon=True).start()
 with cf.ThreadPoolExecutor(max_workers=jobs) as ex:
     list(ex.map(run_one, todo))
+
+if retries and len(first_failures) > MAX_RETRIED:
+    print(f'\n{len(first_failures)} tests failed: that is not flakiness, so nothing is run again.', flush=True)
+for t, why in first_failures:
+    if not retries or len(first_failures) > MAX_RETRIED:
+        failed.append((t.name, why)); continue
+    for n in range(1, retries + 1):
+        print(f'\nRunning {t.name} again, on its own (retry {n}/{retries})', flush=True)
+        code, dt, buf, late = execute(t, False)
+        with lock: report(t, '[retry]', code, dt, buf, late, False)
+        if not code:
+            flaky.append((t.name, why)); passed(t, dt, cacheable=False); break
+        why = reason(code, late)
+    else:
+        failed.append((t.name, why))
+finished.set()
 
 if use_cache or todo:
     try:
         CACHE.parent.mkdir(parents=True, exist_ok=True)
-        for n in failed: store['pass'].pop(n, None)
+        for n, _ in failed + flaky: store['pass'].pop(n, None)
         CACHE.write_text(json.dumps(store, indent=1, sort_keys=True))
     except OSError as e: print(f'(could not write the result cache: {e})')
-if '--write-timings' in args and not failed:
+if '--write-timings' in args and not failed and not flaky:
     new = dict(timings); new.update(store['time']); TIMINGS.write_text(json.dumps({k: new[k] for k in sorted(new) if (here / k).exists()}, indent=1) + '\n')
-not_run = len([t for t in todo]) - done
-print(f'\n{len(all_tests) - len(failed) - not_run} passed ({len(skipped)} from the cache), {len(failed)} failed' + (f', {not_run} not run after the first failure (use --all to run the rest)' if not_run else '') + f', {time.time() - t0:.0f}s in total' + (': ' + ', '.join(failed) if failed else ''), flush=True)
+not_run = len(todo) - done
+ok = len(all_tests) - len(failed) - not_run
+summary = f'{ok} passed ({len(skipped)} from the cache), {len(failed)} failed' + (f', {not_run} not run after the failures (use --all to run the rest)' if not_run else '') + f', {time.time() - t0:.0f}s in total'
+slowest = ', '.join(f'{n} {d:.0f}s' for n, d in sorted(((t.name, store['time'].get(t.name, 0)) for t in todo), key=lambda x: -x[1])[:5])
+print('\n' + summary + (': ' + ', '.join(n for n, _ in failed) if failed else ''), flush=True)
+if slowest: print('Slowest: ' + slowest)
+for n, why in flaky: print(f'FLAKY: {n} failed once ({why}) and passed when run again')
+for n, why in failed: print(f'FAILED: {n} ({why})    (run it alone: python3 test/browser/{n})')
+if actions:
+    for n, why in failed: print(f'::error file=test/browser/{n}::{n} failed ({why})')
+    for n, why in flaky: print(f'::warning file=test/browser/{n},title=Flaky browser test::{n} failed once ({why}) and passed when run again. Please fix it: its first output is in this log.')
+if os.environ.get('GITHUB_STEP_SUMMARY'):
+    with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as f:
+        f.write(f'### Browser tests{f" (shard {shard})" if shard else ""}: {summary}\n\n')
+        for n, why in failed: f.write(f'- ✗ `{n}`: {why}\n')
+        for n, why in flaky: f.write(f'- ⚠ flaky: `{n}` ({why} the first time)\n')
+        if slowest: f.write(f'\n<details><summary>Slowest</summary>\n\n{slowest}\n\n</details>\n')
 sys.exit(1 if failed else 0)

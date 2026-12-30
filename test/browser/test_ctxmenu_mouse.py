@@ -3,7 +3,7 @@ input is reported as touch ((hover: none) and (pointer: coarse): a touch-screen 
 must still work; a finger's long press must NOT also open the mouse menu twice."""
 import http.server, pathlib, socketserver, threading
 from playwright.sync_api import sync_playwright
-from lib import DIST
+from lib import DIST, chromium
 
 root = pathlib.Path(DIST).parent
 class Q(http.server.SimpleHTTPRequestHandler):
@@ -14,7 +14,7 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 
 def labels(pg): return pg.evaluate("[...document.querySelectorAll('.ctx .ctx-i')].map(x=>x.innerText.trim())")
 with sync_playwright() as p:
-    b = p.chromium.launch()
+    b = chromium(p)
     for name, coarse, width in [('desktop mouse', False, 1280), ('narrow window, mouse', False, 560), ('touch-reported device + mouse', True, 1280), ('touch-reported device + mouse, narrow', True, 560)]:
         ctx = b.new_context(viewport={'width': width, 'height': 800}, has_touch=coarse); pg = ctx.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
         if coarse:

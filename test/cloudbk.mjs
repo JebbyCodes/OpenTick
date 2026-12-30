@@ -3,10 +3,10 @@
 // this test cannot have: the protocol and failure handling are what is proven here.
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { makeApp, fakeIndexedDB, clock } from './harness.mjs';
+import { makeApp, fakeIndexedDB, clock, quiet } from './harness.mjs';
 import { cloudServer } from './cloud-mock.mjs';
 const PASS = 'correct horse battery staple', srv = await cloudServer(), J = o => JSON.parse(JSON.stringify(o)), D = 86400e3;
-const idle = async A => { for (let i = 0; i < 600 && A.BK.busy; i++) await new Promise(r => setTimeout(r, 5)); await new Promise(r => setTimeout(r, 40)); };
+const idle = A => quiet(() => A.BK.busy, 'the backup to finish');
 const opened = [];
 const mk = (prev, o = {}) => {
   const store = prev ? prev.store : {}, indexedDB = prev ? prev.indexedDB : fakeIndexedDB(), A = makeApp({ store, indexedDB }); A.indexedDB = indexedDB; srv.endpoints(A);

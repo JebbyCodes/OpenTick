@@ -1,14 +1,14 @@
 // Backup servers (0.12.0): WebDAV and S3-compatible storage as backup destinations. Parsers, the connection test and its capability flags, verified upload,
 // retention that touches only our files, encryption before upload, where the login is kept (never with the data), and honest failures.
 import assert from 'node:assert/strict';
-import { makeApp, fakeIndexedDB, clock } from './harness.mjs';
+import { makeApp, fakeIndexedDB, clock, quiet } from './harness.mjs';
 import { davServer } from './dav-mock.mjs';
 import { s3Server } from './s3-mock.mjs';
 const J = o => JSON.parse(JSON.stringify(o)), PASS = 'correct horse battery staple', D = 86400e3, OURS = /^opentick-backup-\d{4}-\d{2}-\d{2}_\d{6}(-encrypted)?\.json$/;
 const mk = () => { const store = {}, indexedDB = fakeIndexedDB(), A = makeApp({ store, indexedDB }); A.indexedDB = indexedDB; return A; };
 const addTask = (A, title) => { A.S.tasks.push(A.newTask({ title })); A.flush(); };
 const form = (A, kind, o) => { for (const [k, v] of Object.entries(o)) A.bksChange({ dataset: { bks: k, kind }, value: v }); };
-const idle = async A => { for (let i = 0; i < 400 && A.BK.busy; i++) await new Promise(r => setTimeout(r, 5)); await new Promise(r => setTimeout(r, 25)); };
+const idle = A => quiet(() => A.BK.busy, 'the backup to finish');
 const seed = (put, n, t0 = Date.UTC(2026, 0, 1, 3)) => { for (let i = 0; i < n; i++) put(`opentick-backup-${new Date(t0 + i * D).toISOString().slice(0, 10)}_030000.json`); };
 
 /* ---------- 1. pure parsers and the address rule ---------- */

@@ -92,7 +92,7 @@ def run(mobile):
 
     # ---- a link with ?pack=CODE opens that pack, and the address is tidied ----
     with sync_playwright() as p:
-        b = p.chromium.launch(); ctx = b.new_context(viewport={'width': 1280, 'height': 850}); st = {'urls': [], 'down': False}; serve(ctx, st)
+        b = chromium(p); ctx = b.new_context(viewport={'width': 1280, 'height': 850}); st = {'urls': [], 'down': False}; serve(ctx, st)
         pg = ctx.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
         pg.goto('file://' + DIST + '?pack=' + CODE['calm-themes'].lower()); pg.wait_for_selector('#modal [data-m=ok]:has-text("Add to OpenTick")', timeout=15000)
         assert 'Calm' in pg.inner_text('#modal') or 'calm' in pg.inner_text('#modal').lower(); assert 'pack=' not in pg.url, pg.url

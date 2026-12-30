@@ -3,7 +3,7 @@ own fetch, CORS pre-flight and custom methods PROPFIND / MKCOL / DELETE are exer
 Also checks that nothing is cut off or overflows on a phone in portrait and landscape, and that the panel can be scrolled to every button."""
 import http.server, json, os, pathlib, socketserver, threading, urllib.parse, re
 from playwright.sync_api import sync_playwright
-from lib import DIST
+from lib import DIST, chromium
 
 root = pathlib.Path(DIST).parent
 class Q(http.server.SimpleHTTPRequestHandler):
@@ -52,7 +52,7 @@ def reachable(pg, sel, label):
     assert b and b['y'] >= -1 and b['y'] + b['height'] <= vp['height'] + 1 and b['x'] >= -1 and b['x'] + b['width'] <= vp['width'] + 1, f'{label}: {sel} is cut off ({b}) in {vp}'
 
 with sync_playwright() as p:
-    b = p.chromium.launch(); ctx = b.new_context(viewport={'width': 1280, 'height': 800}); ctx.route('https://dav.test/**', dav)
+    b = chromium(p); ctx = b.new_context(viewport={'width': 1280, 'height': 800}); ctx.route('https://dav.test/**', dav)
     pg = ctx.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' and 'Failed to load resource' not in m.text else None)
     pg.goto(f'http://127.0.0.1:{port}/index.html'); pg.wait_for_selector('#main')

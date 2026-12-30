@@ -3,7 +3,7 @@ picker, which cannot be driven headless), the first backup, the file's name and 
 Serves the built app over http://localhost (a secure context, which the File System Access API and Web Crypto need)."""
 import http.server, json, os, pathlib, socketserver, threading
 from playwright.sync_api import sync_playwright
-from lib import launch, DIST
+from lib import launch, DIST, chromium
 
 root = pathlib.Path(DIST).parent
 class Q(http.server.SimpleHTTPRequestHandler):
@@ -17,7 +17,7 @@ def names(pg): return pg.evaluate("(async()=>{const o=[];for await(const [n,h] o
 def text(pg, n): return pg.evaluate("n=>window.__dir.getFileHandle(n).then(h=>h.getFile()).then(f=>f.text())", n)
 
 with sync_playwright() as p:
-    b = browser = p.chromium.launch(); ctx = b.new_context(viewport={'width': 1280, 'height': 800}); ctx.add_init_script(STUB)
+    b = browser = chromium(p); ctx = b.new_context(viewport={'width': 1280, 'height': 800}); ctx.add_init_script(STUB)
     pg = ctx.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
     pg.goto(f'http://127.0.0.1:{port}/index.html'); pg.wait_for_selector('#main')

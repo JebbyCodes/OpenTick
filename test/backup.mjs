@@ -1,10 +1,10 @@
 // Automatic local backups (0.10.1): names, schedule, atomic writes, retention, encryption, platform limits, and that nothing about WHERE backups go leaves this device.
 import assert from 'node:assert/strict';
-import { makeApp, fakeIndexedDB, clock } from './harness.mjs';
+import { makeApp, fakeIndexedDB, clock, quiet } from './harness.mjs';
 import { davServer } from './dav-mock.mjs';
 const PASS = 'correct horse battery staple', J = o => JSON.parse(JSON.stringify(o)), H = 3600e3, D = 24 * H;
 const tick = ms => { clock.t += ms; };
-const idle = async A => { for (let i = 0; i < 400 && A.BK.busy; i++) await new Promise(r => setTimeout(r, 5)); await new Promise(r => setTimeout(r, 25)); };
+const idle = A => quiet(() => A.BK.busy, 'the backup to finish');
 
 // a folder on a desktop: the Tauri dialog + fs plugin, in memory
 function fakeTauri(dir = '/backups') {

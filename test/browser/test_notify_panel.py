@@ -3,7 +3,7 @@ layer, so the browser's own fetch, CORS pre-flight, JSON body and bearer login a
 secrets staying out of the saved settings. Also checks that nothing is cut off or overflows on a phone in portrait and landscape, and that every control can be scrolled to."""
 import http.server, json, pathlib, socketserver, threading
 from playwright.sync_api import sync_playwright
-from lib import DIST
+from lib import DIST, chromium
 
 root = pathlib.Path(DIST).parent
 class Q(http.server.SimpleHTTPRequestHandler):
@@ -40,7 +40,7 @@ def reachable(pg, sel, label):
     assert b and b['y'] >= -1 and b['y'] + b['height'] <= vp['height'] + 1 and b['x'] >= -1 and b['x'] + b['width'] <= vp['width'] + 1, f'{label}: {sel} is cut off ({b}) in {vp}'
 
 with sync_playwright() as p:
-    b = p.chromium.launch(); ctx = b.new_context(viewport={'width': 1280, 'height': 800}); ctx.route('https://ntfy.test/**', ntfy)
+    b = chromium(p); ctx = b.new_context(viewport={'width': 1280, 'height': 800}); ctx.route('https://ntfy.test/**', ntfy)
     pg = ctx.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' and 'Failed to load resource' not in m.text else None)
     pg.goto(f'http://127.0.0.1:{port}/index.html'); pg.wait_for_selector('#main')

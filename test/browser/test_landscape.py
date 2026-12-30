@@ -5,11 +5,11 @@ safe-area insets, which this test simulates). Every screen, Settings page and co
   * a dialog that fits the screen, with its buttons reachable; no sideways page scroll;
   * the bar with the time and Sync, the + button, the toast and the navigation (bottom bar or side rail) not on top of each other.
 Run alone:  python3 test/browser/test_landscape.py   (also part of  python3 test/browser/run.py)
-The audit takes about 100 seconds a phone size, so it is two files that each fit the runner's time limit: this one does the three smaller sizes, test_landscape_wide.py the three larger ones."""
+The audit takes about 100 seconds a phone size, so it is three files of two sizes each: this one (the two smallest), test_landscape_mid.py and test_landscape_wide.py."""
 from lib import *
 
 SIZES = [(568, 320), (667, 375), (736, 414), (844, 390), (915, 412), (932, 430)]
-SMALL, WIDE = SIZES[:3], SIZES[3:]
+SMALL, MID, WIDE = SIZES[:2], SIZES[2:4], SIZES[4:]  # one test file each, so they run side by side and each stays well inside the runner's time limit
 NOTCH = {'top': 0, 'left': 47, 'bottom': 21, 'right': 47}
 
 FIX = """(()=>{ const d=new Date(), dow=d.getDay(), td=todayStr();
@@ -91,12 +91,17 @@ def swipe_up(cdp, x, y, dist, steps=10):
 CAL_VIEWS = ['Month', 'Week', '3 days', 'Day', 'Agenda', 'Classes', 'Countdowns', 'Time zones']
 SCROLL_PAGES = ['home', 'tasks', 'gantt', 'matrix', 'kanban', 'habits', 'contacts', 'stats', 'history', 'zones', 'templates', 'focus']
 
+# notes whether the main part of the screen is replaced (what render() and renderMain() do)
+WATCH = """() => { window.__redrawn = false; if (window.__watch) window.__watch.disconnect(); const m = document.querySelector('#main');
+  window.__watch = new MutationObserver(() => { window.__redrawn = true; }); window.__watch.observe(m, { childList: true }); window.__watch.observe(m.parentNode, { childList: true }); }"""
+
 def scroll_checks(pg, cdp, w, h, bad, tag='', pages=True):
     """Every scrollable area on the Calendar (all its views) and the other pages answers a finger and can be scrolled to its end; the grids keep a usable size."""
-    def reach(label):
+    def reach_once(label):
         """Swipe on every scrollable area (at a spot where a finger can land on it): it, and every area around it that the swipe carries on into, must end up at its end.
         Each is tried from the top of a freshly reset page, innermost first, so one swipe never moves the spot of the next."""
-        pg.wait_for_timeout(200)
+        found = []
+        pg.evaluate(RESET); pg.wait_for_timeout(200)
         first = pg.evaluate(SCROLLERS); names = {sc['id']: sc['name'] for sc in first}; ok = set()
         for sc0 in reversed([sc for sc in first if sc['max'] >= 8]):
             if sc0['id'] in ok: continue
@@ -105,7 +110,7 @@ def scroll_checks(pg, cdp, w, h, bad, tag='', pages=True):
             if sc is None or sc['chain'] is None:  # (under the floating bar at the top of the page: a person scrolls the page until it is clear, so do that and look again)
                 pg.evaluate("(i) => { const e = window.__screg.byId.get(i); if (e && e.isConnected) e.scrollIntoView({ block: 'center' }); }", sc0['id']); pg.wait_for_timeout(150)
                 sc = next((c for c in pg.evaluate(SCROLLERS) if c['id'] == sc0['id']), None)
-            if sc is None or sc['chain'] is None: bad.append(f'{w}x{h}{tag} {label}: "{sc0["name"]}" scrolls but a finger cannot land on it (something covers all of it)'); continue
+            if sc is None or sc['chain'] is None: found.append(f'{w}x{h}{tag} {label}: "{sc0["name"]}" scrolls but a finger cannot land on it (something covers all of it)'); continue
             for c in sc['chain']: names.setdefault(c, '?')
             x, y = min(sc['x'], w - NOTCH['right'] - 20), min(max(sc['y'], 24), h - 30)
             before = pg.evaluate(STATE, sc['chain'])
@@ -115,22 +120,40 @@ def scroll_checks(pg, cdp, w, h, bad, tag='', pages=True):
             after = pg.evaluate(STATE, sc['chain'])
             for i, b4, st in zip(sc['chain'], before, after):
                 nm = names.get(i, '?')
-                if st is None: bad.append(f'{w}x{h}{tag} {label}: the screen was redrawn while swiping on "{sc0["name"]}"'); continue
+                if st is None: found.append(f'{w}x{h}{tag} {label}: the screen was redrawn while swiping on "{sc0["name"]}"'); continue
                 if st[1] - st[0] <= 3: ok.add(i)
-                elif b4 and st[0] <= b4[0] + 1: bad.append(f'{w}x{h}{tag} {label}: "{nm}" does not scroll when swiped on "{sc0["name"]}" (stays at {round(st[0])} of {round(st[1])})')
-                else: bad.append(f'{w}x{h}{tag} {label}: "{nm}" stops at {round(st[0])} of {round(st[1])} when swiped on "{sc0["name"]}"')
+                elif b4 and st[0] <= b4[0] + 1: found.append(f'{w}x{h}{tag} {label}: "{nm}" does not scroll when swiped on "{sc0["name"]}" (stays at {round(st[0])} of {round(st[1])})')
+                else: found.append(f'{w}x{h}{tag} {label}: "{nm}" stops at {round(st[0])} of {round(st[1])} when swiped on "{sc0["name"]}"')
+        return found
+    def reach(label, reopen):
+        # The app redraws some screens by itself (the timetable once a minute, see main.js). A redraw in the middle of a swipe throws away the boxes being
+        # measured and says nothing about scrolling. Only then is a problem measured again, on the screen opened afresh; a problem on a screen that was
+        # not redrawn is reported at once, and a swipe that itself causes a redraw does so every time.
+        for attempt in (1, 2, 3):
+            pg.evaluate(WATCH)
+            found = reach_once(label)
+            if not found: return
+            if attempt == 3 or not pg.evaluate('window.__redrawn'): break
+            print(f'  {w}x{h}{tag} {label}: the screen was redrawn while it was being measured, measuring it again ({attempt}/2). Found: {found[0]}', flush=True)
+            reopen()
+        bad.extend(found)
+    def open_page(page):
+        pg.evaluate("(p) => { closeModal(); U.page = p; U.sel = null; render(); }", page); pg.wait_for_timeout(180)
+    def open_view(page, v):
+        open_page(page)
+        found = pg.evaluate("(v) => { const b = [...document.querySelectorAll('#main .vtabs button')].find(b => b.textContent.trim() === v); if (b) b.click(); return !!b; }", v)
+        pg.wait_for_timeout(250)
+        return found
     for v in CAL_VIEWS:
         for page in ('calendar',):  # (the timetable page is the same screen with the grid views selected)
-            pg.evaluate("(p) => { closeModal(); U.page = p; U.sel = null; render(); }", page); pg.wait_for_timeout(180)
-            if not pg.evaluate("(v) => { const b = [...document.querySelectorAll('#main .vtabs button')].find(b => b.textContent.trim() === v); if (b) b.click(); return !!b; }", v): continue
-            pg.wait_for_timeout(250)
-            reach(f'{page} {v}')
+            if not open_view(page, v): continue
+            reach(f'{page} {v}', lambda: open_view(page, v))
             u = pg.evaluate("""() => { const q = s => document.querySelector(s), r = e => e && e.getBoundingClientRect(); const d = q('.day'), body = q('.tt-body'), sc = q('.tt-scroll'), top = q('.tt-top');
               return { day: d ? r(d).height : null, grid: sc && top ? r(sc).height - r(top).height : null }; }""")
             if u['day'] is not None and u['day'] < 54: bad.append(f'{w}x{h}{tag} {page} {v}: month cells are only {round(u["day"])} px high (room for the date and two entries needs 54)')
             if u['grid'] is not None and u['grid'] < min(170, h * 0.5): bad.append(f'{w}x{h}{tag} {page} {v}: the hour grid shows only {round(u["grid"])} px (the headers take the rest)')
     for page in (SCROLL_PAGES if pages else []):
-        pg.evaluate("(p) => { closeModal(); U.page = p; U.sel = null; render(); }", page); reach(page)
+        open_page(page); reach(page, lambda: open_page(page))
 
 SETTING_TABS = ['general', 'appearance', 'input', 'notes', 'notifications', 'sound', 'access', 'keys', 'sections', 'data', 'backups', 'integrity', 'widgets', 'about']
 PAGES = ['home', 'tasks', 'notes', 'calendar', 'timetable', 'gantt', 'matrix', 'habits', 'focus', 'templates', 'contacts', 'stats', 'history', 'countdowns', 'zones', 'kanban']
@@ -172,7 +195,8 @@ if __name__ == '__main__':
     import sys
     sizes = [tuple(map(int, a.split('x'))) for a in sys.argv[1:]] or SMALL
     allbad = []
-    for w, h in sizes: allbad += run(w, h)
+    for w, h in sizes:
+        print(f'auditing {w}x{h} …', flush=True); allbad += run(w, h)
     if allbad:
         print('\n'.join(allbad)); raise SystemExit(f'{len(allbad)} landscape layout problems')
     print(f'landscape audit passed ({len(sizes)} phone sizes with a notch; {len(PAGES)} pages, task panel, menu, note, {len(SETTING_TABS)} Settings pages, {len(DIALOGS)} dialogs, help, drawing editor; touch scrolling of every Calendar view and {len(SCROLL_PAGES)} pages, also zoomed to 125%)')

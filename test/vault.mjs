@@ -1,7 +1,7 @@
 // Encryption: the key hierarchy, the sealed stores (data, backups, automatic backups, attachments, sync logins, the cloud file), locking,
 // the two-device sync flow, and the attacks the design is meant to stop (tampering, swapping the cloud file for a readable one).
 import assert from 'node:assert/strict';
-import { makeApp, fakeIndexedDB } from './harness.mjs';
+import { makeApp, fakeIndexedDB, until } from './harness.mjs';
 import { davServer } from './dav-mock.mjs';
 const PASS = 'correct horse battery staple', PASS2 = 'a different passphrase entirely';
 const SECRET = 'TOP-SECRET-TITLE-9f3a', SECRET2 = 'SECOND-SECRET-NOTE-77b1', PLAINTEXT_LOGIN = 'hunter2-webdav-login';
@@ -73,10 +73,10 @@ assert.ok(D1.syncBadge === undefined || true);
   const D3 = makeDev(D2); await wait(); await D3.vaultUnlockWith('p', PASS);
   assert.ok(D3.S.tasks.some(t => t.title === 'added after unlock') && D3.S.tasks.some(t => t.title === SECRET));
   // the recovery key opens it as well (it then offers a new passphrase; that prompt is not answered here)
-  const D4 = makeDev(D2); await wait(); D4.vaultUnlockWith('r', rec); await wait(300);
+  const D4 = makeDev(D2); await wait(); D4.vaultUnlockWith('r', rec); await until(() => !D4.Vault.locked, 'the recovery key to unlock'); await wait(100); await D4.vDrain();
   assert.equal(D4.Vault.locked, false, 'the recovery key unlocks'); assert.ok(D4.S.tasks.some(t => t.title === SECRET));
   // "Lock now": the key and the data leave memory
-  await D3.vaultLockNow();
+  await D3.vaultLockNow(); await D3.vDrain(); await D4.vDrain(); // (they share one storage: nothing of theirs is still being written)
   assert.equal(D3.Vault.locked, true); assert.equal(D3.Vault.key, null); assert.equal(D3.S.tasks.length, 0);
   const sealed = D3.store[ENC]; D3.S.tasks.push(D3.newTask({ title: 'after lock' })); D3.flush(); await wait(100); assert.equal(D3.store[ENC], sealed);
   await D3.syncNow(true); // a locked app does not sync, and does not throw

@@ -3,7 +3,7 @@ from lib import *
 
 with sync_playwright() as p:
     for loc, h24 in (('en-US', False), ('en-GB', False), ('en-US', True), ('en-GB', True)):
-        b = p.chromium.launch(); ctx = b.new_context(viewport={'width': 1400, 'height': 800}, locale=loc); pg = ctx.new_page(); errs = []
+        b = chromium(p); ctx = b.new_context(viewport={'width': 1400, 'height': 800}, locale=loc); pg = ctx.new_page(); errs = []
         pg.on('pageerror', lambda e: errs.append(str(e))); pg.goto('file://' + DIST); pg.wait_for_selector('#main')
         pg.evaluate(f"S.settings.clock.h24 = {'true' if h24 else 'false'}; save()")
         pg.evaluate("const t=newTask({title:'Timed', due: todayStr(), time:'15:30'}); S.tasks.push(t); U.page='tasks'; U.sel=t.id; render()")

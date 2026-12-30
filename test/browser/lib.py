@@ -6,8 +6,18 @@ from playwright.sync_api import sync_playwright
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 DIST = os.environ.get('DIST', str(ROOT / 'dist' / 'index.html'))
 
+# The tests must not depend on the internet: a site that is slow, down, or has published something new since yesterday would change the result. Two locks:
+# no name outside this machine resolves, and everything else is sent to a proxy port where nothing listens. The second is needed because the headless
+# browser takes a proxy from the environment (HTTPS_PROXY) even when told to use none, and a proxy resolves names itself. This machine is reached
+# directly, and a request that a test answers itself with route() never gets as far as either.
+OFFLINE = ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1', '--proxy-server=http://127.0.0.1:9', '--proxy-bypass-list=localhost;127.0.0.1']
+
+def chromium(p):
+    """The browser every test uses: Chromium, cut off from the internet."""
+    return p.chromium.launch(args=OFFLINE)
+
 def launch(p, mobile=False, w=None, h=None, init=None, ready='#main', dist=None, **kw):
-    b = p.chromium.launch()
+    b = chromium(p)
     if mobile:
         ctx = b.new_context(viewport={'width': w or 390, 'height': h or 780}, has_touch=True, is_mobile=True, device_scale_factor=2, **kw)
     else:

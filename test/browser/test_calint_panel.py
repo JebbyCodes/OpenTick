@@ -3,7 +3,7 @@ iCalendar address and a CalDAV calendar through the page (fake servers answer th
 that nothing is cut off or overflows on a phone in portrait and landscape, with every control reachable by scrolling."""
 import datetime, http.server, json, pathlib, socketserver, threading, urllib.parse
 from playwright.sync_api import sync_playwright
-from lib import DIST
+from lib import DIST, chromium
 
 root = pathlib.Path(DIST).parent
 class Q(http.server.SimpleHTTPRequestHandler):
@@ -50,7 +50,7 @@ SEED = """ciPut(x => { x.cals.push({ id: 'icsrow01', kind: 'ics', name: 'A very 
   x.cals.push({ id: 'google', kind: 'google', name: 'Google Calendar', enabled: true, read: true, write: true, every: 60, src: 'google', grant: { read: true, write: false }, last: Date.now(), lastOk: true, nIn: 12, nOut: 3 }); }); 0"""
 
 with sync_playwright() as p:
-    b = p.chromium.launch(); ctx = b.new_context(viewport={'width': 1280, 'height': 800}, accept_downloads=True)
+    b = chromium(p); ctx = b.new_context(viewport={'width': 1280, 'height': 800}, accept_downloads=True)
     ctx.add_init_script("delete window.showSaveFilePicker"); ctx.route('https://feeds.example.com/**', feed); ctx.route('https://cal.example.com/**', dav)
     pg = ctx.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' and 'Failed to load resource' not in m.text else None)
