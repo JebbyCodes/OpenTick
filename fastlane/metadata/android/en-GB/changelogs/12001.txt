@@ -1,0 +1,1 @@
+• Saved logins are no longer stored as readable text. Sync, backup-server, notification, calendar and cloud logins are now encrypted on your device, and ones saved by earlier versions are sealed the next time OpenTick starts, so you stay signed in. Exception: a page opened over plain http from another machine cannot encrypt them, and says so.

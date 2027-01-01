@@ -1,5 +1,5 @@
 """Pasting rich text into a note turns its HTML into Markdown. The HTML comes from whatever page it was copied from, so reading it must run nothing and
-load nothing: clipFromHtml() parses it with DOMParser, which makes a document that has no window (code scanning reports this line as possible XSS)."""
+load nothing. Two locks: clipScrub() rebuilds the markup from an allow list first, and DOMParser then makes a document that has no window."""
 from playwright.sync_api import sync_playwright
 from lib import launch
 
@@ -28,6 +28,10 @@ with sync_playwright() as p:
     assert pg.evaluate('window.__ran === undefined'), ('pasted HTML ran code', pg.evaluate('window.__ran'))
     assert not asked, ('pasted HTML asked the network for something', asked)
     assert pg.url == url, 'the page did not navigate'
+    # and what the browser gets to parse holds nothing that could run or load, even if it were put into a live page
+    left = pg.evaluate("""html => [...new DOMParser().parseFromString(clipScrub(html), 'text/html').querySelectorAll('*')].flatMap(e =>
+        [/^(script|iframe|svg|video|source|link|style|meta|object|embed)$/.test(e.localName) ? e.localName : '', ...[...e.attributes].map(a => a.name).filter(n => n.startsWith('on'))]).filter(Boolean)""", HOSTILE)
+    assert left == [], ('the clean-up left something behind', left)
     assert not pg.errs, pg.errs
     b.close()
 print('paste safety browser test passed')

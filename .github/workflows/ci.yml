@@ -145,7 +145,7 @@ jobs:
           cache: pip
           cache-dependency-path: test/browser/requirements.txt
 
-      # What the browser tests import or run: see test/browser/requirements.txt (Playwright, Pillow, cryptography)
+      # What the browser tests import or run: see test/browser/requirements.txt (Playwright, cryptography)
       - name: Install the Python packages the browser tests use
         run: bash scripts/ci/retry.sh python -m pip install --disable-pip-version-check -r test/browser/requirements.txt
 
@@ -174,7 +174,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python -c "import PIL, playwright, cryptography; print('Pillow', PIL.__version__, '+ Playwright + cryptography', cryptography.__version__, 'import OK')"
+          python -c "import playwright, cryptography; print('Playwright + cryptography', cryptography.__version__, 'import OK')"
           pdfinfo -v
           pdftotext -v
 

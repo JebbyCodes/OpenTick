@@ -22,48 +22,71 @@ function loadSyncCfg() {
   } catch (e) { /* fall through */ }
   return syncDefaults();
 }
-/* The logins (WebDAV password, Git token, S3 secret) are the one secret in here. With device encryption on they are sealed into their own
-   entry and blanked in the readable one; they come back at unlock. */
+/* The logins (WebDAV password, Git token, S3 secret) are the one secret in here. They are not written into the settings entry: they go into their own entry, protected by the
+   rule in secret.js (the device passphrase, else the OS store, else this device's key), and are read back at start and at unlock. Only where nothing on the device can protect
+   them (a page opened over plain http from another machine) do they stay in the settings entry as before, or syncing could not start by itself. */
 const syncSecrets = c => ({ webdav: { pass: c.webdav.pass }, git: { token: c.git.token }, s3: { secret: c.s3.secret } });
-let secBusy = Promise.resolve();
-const syncSecretsDrain = () => secBusy;
-function syncSecretsStore() {
-  const body = syncSecrets(Sync.cfg), any = body.webdav.pass || body.git.token || body.s3.secret;
-  secBusy = secBusy.then(async () => { try { if (any) localStorage.setItem(SYNC_SEC, JSON.stringify(await vSeal(JSON.stringify(body), 'cred'))); else localStorage.removeItem(SYNC_SEC); } catch (e) { /* the readable entry is still right */ } });
-}
-async function syncSecretsLoad() {
-  let raw = null; try { raw = localStorage.getItem(SYNC_SEC); } catch (e) { /* none */ }
-  if (!raw) { SYNC_SEC_OK = true; return; }
-  try { const b = JSON.parse(await vOpen(JSON.parse(raw), 'cred')), c = Sync.cfg; c.webdav.pass = (b.webdav || {}).pass || ''; c.git.token = (b.git || {}).token || ''; c.s3.secret = (b.s3 || {}).secret || ''; SYNC_SEC_OK = true; } catch (e) { /* stays locked: the logins are kept as they are */ }
-}
-function syncSecretsWipe() { const c = Sync.cfg; if (c && vaultOn()) { c.webdav.pass = ''; c.git.token = ''; c.s3.secret = ''; SYNC_SEC_OK = false; } }
+const syncAny = c => !!(c.webdav.pass || c.git.token || c.s3.secret);
 const SYNC_OS = 'opentick.sync.logins', syncOsMarked = () => { try { return localStorage.getItem(SYNC_SEC) === '{"os":1}'; } catch (e) { return false; } };
 const syncBlank = c => ({ ...c, webdav: { ...c.webdav, pass: '' }, git: { ...c.git, token: '' }, s3: { ...c.s3, secret: '' } });
-// 0.12.0: where the OS has a secure store the logins live there (secret.js). They are moved only after the store returned them identical; until then (and when it does not answer) they stay as they were.
-function syncSecretsToOs() {
-  if (typeof secretOs !== 'function' || !secretOs() || vaultLocalOn() || !SYNC_SEC_OK) return;
+// the settings entry with its logins taken out. Done only once their protected copy is written: until then, what an earlier version left there stays.
+function syncStrip() { try { const o = JSON.parse(localStorage.getItem(SYNC_KEY)); if (o && typeof o === 'object') localStorage.setItem(SYNC_KEY, JSON.stringify(syncBlank(o))); } catch (e) { /* the next save tries again */ } }
+const SYNC_LOGINS = [['webdav', 'pass'], ['git', 'token'], ['s3', 'secret']]; // where the three logins sit in the settings
+// The settings with blank logins, except any the stored entry already holds readable: those stay where they are until a sealed copy exists, so a failed or interrupted seal loses nothing.
+function syncStillReadable() {
+  const out = syncBlank(Sync.cfg);
+  try { const o = JSON.parse(localStorage.getItem(SYNC_KEY)); for (const [box, field] of SYNC_LOGINS) out[box][field] = (o[box] || {})[field] || ''; } catch (e) { /* none */ }
+  return out;
+}
+let secBusy = Promise.resolve(), secGen = 0, secKnown = null; // the logins as last read from, written to, or reported as missing from protected storage
+const syncSecretsDrain = () => secBusy;
+const syncVaultSealed = () => { try { return !!JSON.parse(localStorage.getItem(SYNC_SEC)).vid; } catch (e) { return false; } };
+function syncSecretsStore() {
+  const text = JSON.stringify(syncSecrets(Sync.cfg)), any = syncAny(Sync.cfg), gen = ++secGen, stale = () => gen !== secGen; // stale: newer logins are queued behind these
   secBusy = secBusy.then(async () => {
     try {
-      if (vaultLocalOn()) return; // the device passphrase was switched on meanwhile: the sealed entry is the one that counts
-      const body = syncSecrets(Sync.cfg), any = body.webdav.pass || body.git.token || body.s3.secret;
-      if (!any) { if (syncOsMarked()) { await secretDrop(SYNC_OS); localStorage.removeItem(SYNC_SEC); } return; }
-      if (!(await secretPut(SYNC_OS, JSON.stringify(body)))) return;
-      localStorage.setItem(SYNC_KEY, JSON.stringify(syncBlank(Sync.cfg))); localStorage.setItem(SYNC_SEC, '{"os":1}');
-    } catch (e) { /* the readable entry is still right */ }
+      if (stale()) return;
+      if (!any) { if (syncOsMarked()) await secretDrop(SYNC_OS); if (stale()) return; localStorage.removeItem(SYNC_SEC); syncStrip(); return; }
+      const sealed = await loginSeal(SYNC_OS, text, 'login:sync');
+      if (stale()) return;
+      // It could not be protected just now: what is stored stays. (Except while encryption is being turned off: the entry sealed with the passphrase is about to become
+      // unreadable, so it is written back readable, as turning encryption off says, and sealed at the next save.)
+      if (sealed === null && !syncVaultSealed()) { if (text !== secKnown) { secKnown = text; toast('The sync login could not be stored safely just now, so it is kept only until OpenTick is closed.'); } return; }
+      if (!sealed) { localStorage.removeItem(SYNC_SEC); localStorage.setItem(SYNC_KEY, JSON.stringify(Sync.cfg)); return; }
+      localStorage.setItem(SYNC_SEC, sealed); secKnown = text; syncStrip(); if (sealed !== '{"os":1}') await secretDrop(SYNC_OS);
+    } catch (e) { /* what is stored is still right */ }
   });
 }
-async function syncOsLoad() {
-  if (!syncOsMarked()) return; await secretInit(); if (!secretOs()) return;
-  try { const b = JSON.parse(await secretGet(SYNC_OS)), c = Sync.cfg; c.webdav.pass = (b.webdav || {}).pass || ''; c.git.token = (b.git || {}).token || ''; c.s3.secret = (b.s3 || {}).secret || ''; SYNC_SEC_OK = true; } catch (e) { /* stays unread: nothing overwrites what the store has */ }
+async function syncSecretsLoad() {
+  await secBusy; if (SYNC_SEC_OK) return; // nothing is waiting to be read: what is in memory may be newer
+  let raw = null; try { raw = localStorage.getItem(SYNC_SEC); } catch (e) { /* none */ }
+  if (!raw) { SYNC_SEC_OK = true; return; }
+  try {
+    const text = await loginOpen(SYNC_OS, JSON.parse(raw), 'login:sync'), c = Sync.cfg;
+    if (SYNC_SEC_OK) return; // another caller read it while this one waited
+    if (text != null) { secKnown = text; const b = JSON.parse(text); c.webdav.pass = (b.webdav || {}).pass || ''; c.git.token = (b.git || {}).token || ''; c.s3.secret = (b.s3 || {}).secret || ''; }
+    SYNC_SEC_OK = true; // (null: the key it was sealed with is gone, so nothing can ever read it and a new login may take its place)
+  } catch (e) { /* stays locked: the logins are kept as they are */ }
+}
+const syncReady = async () => { if (!SYNC_SEC_OK) await syncSecretsLoad(); };
+function syncSecretsWipe() { const c = Sync.cfg; if (c && vaultOn()) { c.webdav.pass = ''; c.git.token = ''; c.s3.secret = ''; SYNC_SEC_OK = false; } }
+function syncStore() {
+  if (Vault.locked) return;
+  try {
+    if (!loginSealable() && !secretOs()) { if (SYNC_SEC_OK) { secGen++; localStorage.setItem(SYNC_KEY, JSON.stringify(Sync.cfg)); localStorage.removeItem(SYNC_SEC); } return; }
+    localStorage.setItem(SYNC_KEY, JSON.stringify(syncStillReadable()));
+    if (SYNC_SEC_OK) syncSecretsStore();
+  } catch (e) { /* ignore */ }
 }
 function saveSyncCfg() {
   if (Vault.locked) return;
-  const c = Sync.cfg;
-  try {
-    if (vaultLocalOn()) { localStorage.setItem(SYNC_KEY, JSON.stringify(syncBlank(c))); if (SYNC_SEC_OK) { syncSecretsStore(); if (typeof secretOs === 'function' && secretOs()) secBusy = secBusy.then(() => secretDrop(SYNC_OS)); } } // (a login the OS store held before is removed there: it is sealed with the passphrase now)
-    else if (SYNC_SEC_OK) { if (syncOsMarked() && typeof secretOs === 'function' && secretOs()) localStorage.setItem(SYNC_KEY, JSON.stringify(syncBlank(c))); else { localStorage.setItem(SYNC_KEY, JSON.stringify(c)); localStorage.removeItem(SYNC_SEC); } syncSecretsToOs(); }
-  } catch (e) { /* ignore */ }
-  if (typeof cloudSave === 'function') cloudSave(); // the cloud-backup sign-ins (cloudbk.js) are stored the same way, so they follow every change of the encryption setting
+  syncStore();
+  if (typeof cloudSave === 'function') cloudSave(); // the cloud-backup sign-ins (cloudbk.js) are kept by their own writer, which follows every change of the encryption setting too
+}
+// at start: the logins are read from where they are kept, and one that an earlier version left readable is sealed (or moved into the OS store)
+async function syncSecretsBoot() {
+  await syncSecretsLoad();
+  if (SYNC_SEC_OK && (syncAny(Sync.cfg) || syncOsMarked())) { syncStore(); await secBusy; }
 }
 
 /* ---------- transport: Tauri's HTTP plugin (no CORS) on desktop/mobile, plain fetch on the web ---------- */
@@ -394,6 +417,7 @@ async function syncNow(manual) {
   logD('sync', 'sync started', { provider: c.provider, manual: !!manual, encrypted: !!vaultScope('sync') });
   try {
     // sealed sync needs the key before anything is read or written; nothing is ever uploaded readable by mistake
+    await syncReady(); // the login is read from where it is kept before anything is sent
     if (vaultScope('sync') && !Vault.key && !(await vaultEnsureKey(!!manual))) throw syncErr('Locked: enter your passphrase to sync');
     for (let n = 0; ; n++) {
       if (n >= 4) { if (typeof nfEmit === 'function') nfEmit('sync-conflict', { key: 'cas' }); throw syncErr('The server keeps changing underneath us — will try again shortly'); }
@@ -483,6 +507,9 @@ function paintSync() {
 async function connectSync(d) {
   const c = Sync.cfg;
   if (!d.provider) return disconnectSync();
+  // A dialog opened before the logins had been read shows them blank. Blank when it opened and blank now means "leave it as it is", never "forget it".
+  await syncReady();
+  if (SYNC_SEC_OK) for (const [box, field] of SYNC_LOGINS) if (!d[box][field] && !((d.was || {})[box] || {})[field]) d[box][field] = c[box][field];
   if (d.provider === 'webdav') {
     d.webdav.url = d.webdav.url.trim();
     if (!/^https?:\/\/\S+$/i.test(d.webdav.url)) { toast('Enter the full server address, starting with https://'); return false; }
@@ -499,12 +526,15 @@ async function connectSync(d) {
     if (!d.s3.bucket.trim() || !d.s3.access.trim() || !d.s3.secret.trim()) { toast('Bucket, access key and secret key are all needed'); return false; }
     if (!d.s3.key.trim()) d.s3.key = 'opentick.json';
   }
+  // still unreadable (a locked keychain, a database that does not answer): writing what was typed would drop the logins of the other providers with it
+  if (!SYNC_SEC_OK && syncAny(d)) { toast('Your saved sync logins can’t be read just now, so nothing was changed. Try again, or press Disconnect to start afresh.'); return false; }
   Object.assign(c, { provider: d.provider, auto: d.auto, webdav: d.webdav, file: d.file, git: d.git, s3: d.s3, rev: null, fp: null, encSeen: false, downgrade: false, seal: '' });
   saveSyncCfg(); setSync('busy'); renderSide();
   await syncNow(true);
   return true;
 }
 function disconnectSync() {
+  SYNC_SEC_OK = true; // forgetting the logins needs no reading of them first
   const c = Sync.cfg; c.provider = ''; c.rev = c.fp = null; c.encSeen = c.downgrade = false; c.seal = ''; c.webdav.pass = ''; c.git.token = ''; c.s3.secret = '';
   saveSyncCfg(); clearTimeout(Sync.timer); setSync('off'); renderSide();
   return true;
@@ -533,23 +563,25 @@ async function undoMerge() {
 }
 
 /* ---------- dialog ---------- */
+const SYNC_LOGIN_NAMES = { webdav: 'The password', git: 'The token', s3: 'The secret key' };
 const syncFormGit = fld => fld('Repository (owner/name)', 'git.repo', 'text', 'me/opentick-data') + fld('Access token', 'git.token', 'password', 'ghp_… or a Gitea token') + fld('File in the repository', 'git.path', 'text', 'opentick.json') + fld('Branch (blank = default)', 'git.branch', 'text', 'main') + fld('API address', 'git.base', 'url', 'https://api.github.com')
-  + '<p class="hint">Use a private repository made for this. GitHub: a fine-grained token with “Contents: read and write” on that repository. Gitea / Forgejo / Codeberg: set the API address to https://your-host/api/v1. The token stays on this device; each sync that changes something is one commit.</p>';
+  + '<p class="hint">Use a private repository made for this. GitHub: a fine-grained token with “Contents: read and write” on that repository. Gitea / Forgejo / Codeberg: set the API address to https://your-host/api/v1. Each sync that changes something is one commit.</p>';
 const syncFormS3 = fld => fld('Endpoint', 's3.endpoint', 'url', 'https://s3.us-east-1.amazonaws.com') + fld('Region', 's3.region', 'text', 'us-east-1 (auto for R2)') + fld('Bucket', 's3.bucket') + fld('Object name', 's3.key', 'text', 'opentick.json') + fld('Access key ID', 's3.access') + fld('Secret access key', 's3.secret', 'password')
-  + `<p class="hint">Works with AWS S3, Cloudflare R2 (endpoint https://ACCOUNT.r2.cloudflarestorage.com, region auto), Backblaze B2, Wasabi and MinIO. Use a key limited to this bucket. The secret stays on this device.${TAURI() && TAURI().http ? '' : ' In a browser the bucket needs a CORS rule (allow GET and PUT, expose ETag); the desktop and mobile apps do not.'}</p>`;
+  + `<p class="hint">Works with AWS S3, Cloudflare R2 (endpoint https://ACCOUNT.r2.cloudflarestorage.com, region auto), Backblaze B2, Wasabi and MinIO. Use a key limited to this bucket.${TAURI() && TAURI().http ? '' : ' In a browser the bucket needs a CORS rule (allow GET and PUT, expose ETag); the desktop and mobile apps do not.'}</p>`;
 function openSync() {
-  const c = Sync.cfg, d = { provider: c.provider, auto: c.auto, webdav: { ...c.webdav }, file: { ...c.file }, git: { ...c.git }, s3: { ...c.s3 }, preset: '' };
+  const c = Sync.cfg, d = { provider: c.provider, auto: c.auto, webdav: { ...c.webdav }, file: { ...c.file }, git: { ...c.git }, s3: { ...c.s3 }, preset: '', was: syncSecrets(c) };
   const fld = (label, key, type = 'text', ph = '') => `<label>${label}<input type="${type}" data-sy="${key}" value="${esc(key.split('.').reduce((o, k) => o[k], d))}" placeholder="${esc(ph)}" autocomplete="${type === 'password' ? 'new-password' : 'off'}" spellcheck="false" autocapitalize="off"></label>`;
   const draw = () => {
     const web = !(TAURI() && TAURI().http);
     const body = d.provider === 'git' ? syncFormGit(fld) : d.provider === 's3' ? syncFormS3(fld) : d.provider === 'webdav'
       ? `<label>Service<select data-sy="preset">${DAV_PRESETS.map(([k, n]) => `<option value="${k}"${d.preset === k ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></label>` + fld('Server address', 'webdav.url', 'url', 'https://cloud.example.com/remote.php/dav/files/me/') + fld('Folder', 'webdav.folder', 'text', 'OpenTick') + fld('Username', 'webdav.user') + fld('Password (use an app password)', 'webdav.pass', 'password')
-        + `<p class="hint">Works with Nextcloud, ownCloud, Synology, Apache/nginx WebDAV and more. The password is stored on this device only.${web ? ' In a browser the server must allow CORS (see the README); the desktop and mobile apps don’t need that.' : ''}</p>`
+        + `<p class="hint">Works with Nextcloud, ownCloud, Synology, Apache/nginx WebDAV and more.${web ? ' In a browser the server must allow CORS (see the README); the desktop and mobile apps don’t need that.' : ''}</p>`
       : d.provider === 'file'
         ? `<label>File<div class="filerow"><span>${esc(d.file.path || d.file.name || 'None chosen')}</span><button data-m="pickfile">Choose…</button></div></label><p class="hint">Pick a file inside a folder that Syncthing, Dropbox, OneDrive, iCloud Drive or a Nextcloud client already keeps in sync.</p>`
         : '<p class="hint">Sync keeps your tasks, lists, tag colours, timetable, habits and focus history identical on all your devices. Changes made on different devices are merged; the most recent edit to a task wins.</p>';
     openModal(`<h3>Sync</h3><div class="form one"><label>Provider<select data-sy="provider">${opts([['', 'Off'], ['webdav', 'WebDAV (Nextcloud, Box, pCloud…)'], ['git', 'Git repository (GitHub, Gitea…)'], ['s3', 'S3 storage (AWS, R2, B2, MinIO…)'], ...(fileSupported() ? [['file', 'File or synced folder']] : [])], d.provider)}</select></label>${body}
 ${d.provider ? `<label class="inl"><input type="checkbox" data-sy="auto"${d.auto ? ' checked' : ''}> Sync automatically</label>` : ''}</div>
+${SYNC_LOGIN_NAMES[d.provider] ? `<p class="hint">${SYNC_LOGIN_NAMES[d.provider]} is kept in ${esc(secretWhere())}. It is never part of the sync file.</p>` : ''}
 <p class="hint" id="sy-status">${syncStatusText()}</p>
 <div class="mrow"><button class="pri" data-m="save">${d.provider ? 'Save &amp; sync' : 'Save'}</button>${Sync.on ? '<button data-m="now">Sync now</button><button data-m="undo">Undo last merge</button><button class="danger" data-m="off">Disconnect</button>' : ''}</div>
 <div class="mact"><button data-m="close">Close</button></div>`, m => {

@@ -53,7 +53,7 @@ It cannot run twice at once (a second start waits and then finds nothing new), a
 
 ## Run it on your own machine
 
-You need Python 3 with `pip install playwright Pillow` and `python -m playwright install chromium`.
+You need Python 3 with `pip install playwright` and `python -m playwright install chromium`.
 
 From the **latest stable release** (the same first steps the workflow takes; the attestation check needs the `gh` command):
 

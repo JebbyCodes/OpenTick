@@ -130,12 +130,12 @@ jobs:
           python3 -I scripts/screenshots/publish.py "${args[@]}" | tee .build/shots/check.txt
           { echo "### Screenshots"; echo; sed 's/^/- /' .build/shots/check.txt; } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Install Playwright, Pillow and Chromium
+      - name: Install Playwright and Chromium
         if: ${{ steps.check.outputs.needed == 'true' }}
         shell: bash
         run: |
           set -euo pipefail
-          bash scripts/ci/retry.sh python -m pip install --disable-pip-version-check playwright==1.63.0 Pillow==13.0.0
+          bash scripts/ci/retry.sh python -m pip install --disable-pip-version-check playwright==1.63.0
           bash scripts/ci/retry.sh python -m playwright install --with-deps chromium
 
       - name: Take the pictures

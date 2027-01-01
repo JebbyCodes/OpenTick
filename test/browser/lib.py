@@ -1,9 +1,11 @@
 """Shared helpers for the real-browser tests (Chromium via Playwright). Run them all with:  python3 test/browser/run.py
 They need `pip install playwright && playwright install chromium` and a built app (`npm run build`). They are not part of
 `npm test`, which stays dependency-free."""
-import os, pathlib, re
+import os, pathlib, re, sys
 from playwright.sync_api import sync_playwright
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.append(str(ROOT / 'scripts' / 'screenshots'))
+import pngio  # reads the pixels of a screenshot (the tests that measure colours use it)
 DIST = os.environ.get('DIST', str(ROOT / 'dist' / 'index.html'))
 
 # The tests must not depend on the internet: a site that is slow, down, or has published something new since yesterday would change the result. Two locks:

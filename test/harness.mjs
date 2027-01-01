@@ -34,7 +34,7 @@ class FDate extends Date { static now() { return clock.t; } constructor(...a) { 
 
 // a small in-memory IndexedDB (just the get / put / delete / getAllKeys the app uses), so attachments can be tested without a browser
 export function fakeIndexedDB() {
-  const kv = new Map(), store = { put: (v, k) => { kv.set(k, v); return { result: k }; }, get: k => ({ result: kv.get(k) }), delete: k => { kv.delete(k); return { result: undefined }; }, getAllKeys: () => ({ result: [...kv.keys()] }) };
+  const kv = new Map(), store = { put: (v, k) => { kv.set(k, v); return { result: k }; }, add: (v, k) => { if (kv.has(k)) throw new Error('ConstraintError'); kv.set(k, v); return { result: k }; }, get: k => ({ result: kv.get(k) }), delete: k => { kv.delete(k); return { result: undefined }; }, getAllKeys: () => ({ result: [...kv.keys()] }) };
   return { kv, open() { const o = {}; setTimeout(() => { o.result = { createObjectStore() {}, transaction() { const tx = { objectStore: () => store }; setTimeout(() => tx.oncomplete && tx.oncomplete(), 0); return tx; } }; o.onsuccess && o.onsuccess(); }, 0); return o; } };
 }
 export function makeApp({ fetch = localFetch, store = {}, indexedDB, version, patch } = {}) { // patch(code): a changed copy of the app's source (a test can make a device that behaves like an older release) // version: what a built app reports as APP_VERSION (unbuilt code says 'dev')
@@ -43,7 +43,7 @@ export function makeApp({ fetch = localFetch, store = {}, indexedDB, version, pa
   const ctx = vm.createContext({
     Event: class { constructor(t, o) { this.type = t; Object.assign(this, o || {}); } },
     console, setTimeout: (f, ms) => { const t = setTimeout(f, ms); t.unref && t.unref(); return t; }, clearTimeout, setInterval: () => 0, URL, URLSearchParams, Date: FDate, Math, JSON, Intl, Promise, fetch, btoa, atob, TextEncoder, TextDecoder, Blob, Response, DecompressionStream, CompressionStream, crypto: globalThis.crypto, Uint8Array, DataView, Map, Set, File, indexedDB,
-    localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; } },
+    localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; }, get length() { return Object.keys(store).length; }, key: i => Object.keys(store)[i] ?? null },
     navigator: { language: 'en-GB', onLine: true, userAgent: '' }, location: { protocol: 'file:' },
     window: win,
     document: { querySelector: s => (els[s] ??= el()), querySelectorAll: () => [], addEventListener: (t, f) => (LST[t] ||= []).push(f), activeElement: null, hidden: false, title: '', documentElement: { dataset: {} }, body: { classList: { toggle() {}, add() {}, remove() {} } }, createElement: el },

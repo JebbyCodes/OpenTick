@@ -1,6 +1,6 @@
 # OpenTick Privacy Policy
 
-**Last updated:** 26 December 2026
+**Last updated:** 31 December 2026
 
 ## 1. Introduction
 
@@ -32,7 +32,7 @@ Your preferences (theme, quiet hours, accessibility options, clock format, keybo
 
 Sync is off by default. If you turn it on, OpenTick copies your data to a location **you** choose and control (for example a WebDAV server, a Git repository, an S3-compatible bucket, or a file in a folder). The developer does not operate this service and cannot see your data. The provider you pick has its own privacy policy, and whoever runs that server can read what is stored there unless you turn on encryption.
 
-Sync credentials (such as a password or token) are kept on your device only and are not included in the synced data. In the desktop apps they are kept in the operating system's own secure store (Windows Credential Manager, macOS Keychain or the Linux Secret Service) when it is available, and otherwise in OpenTick's own storage on the device (sealed with your device passphrase if you turned that on). The same applies to the logins described below for backup places, notifications and calendars. They are never part of your data, a backup, an export, a sync file, the log or a diagnostics report.
+Sync credentials (such as a password or token) are kept on your device only and are not included in the synced data. In the desktop apps they are kept in the operating system's own secure store (Windows Credential Manager, macOS Keychain or the Linux Secret Service) when it is available, and otherwise in OpenTick's own storage on the device. The same applies to the logins described below for backup places, notifications and calendars, and to sign-ins to Google Drive, OneDrive, Dropbox, Google Calendar and Microsoft calendars. A login or sign-in that stays in OpenTick's own storage is sealed with your device passphrase if you turned that on, and otherwise with a key made on your device. The key made on the device guards against the stored entry being copied on its own, not against somebody who has your whole device or browser profile. One exception: if you open OpenTick over plain http from another computer (for example a server of your own without https), the browser offers no encryption, so a login you save there (other than a cloud sign-in) is kept as readable text in that browser, and the app says so. Logins are never part of your data, a backup, an export, a sync file, the log or a diagnostics report.
 
 **Automatic backups (optional, off by default).** Settings → Backups & restore can save a copy of your data on a schedule. The places are a folder on your device, a place inside OpenTick on your device, Google Drive, OneDrive, Dropbox, a WebDAV server or S3-compatible storage that **you** choose, and you can add several (a "3-2-1" plan). Nothing is saved anywhere until you choose a place. With encryption on, a backup is encrypted on your device before it leaves; if it is off, OpenTick will not upload a backup to a cloud or server place unless you confirm. The service you choose has its own privacy policy and can see the file's name, size and time. The developer cannot see any of it. Where the places are and their schedule are this device's own and are not part of your data.
 

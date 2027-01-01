@@ -122,7 +122,8 @@ assert.ok(D1.syncBadge === undefined || true);
   await D.snapSave(true);
   assert.ok(idbText(D).includes('bytes added') || idbText(D).includes('"blob"'), 'before: stored as it is');
   D.Sync.cfg.webdav.pass = PLAINTEXT_LOGIN; D.saveSyncCfg(); D.premergeSave();
-  assert.ok(dump(D.store).includes(PLAINTEXT_LOGIN) && dump(D.store).includes(SECRET));
+  await D.syncSecretsDrain(); assert.ok(dump(D.store).includes(SECRET));
+  assert.ok(!dump(D.store).includes(PLAINTEXT_LOGIN), 'even without encryption the sync password is not readable');
   await D.vaultEnable(PASS, SCOPES, {}); await D.vDrain(); await wait(100);
   // everything that was there is sealed now
   const raw = D.indexedDB.kv.get('file:' + plainFile.id); assert.equal(raw.enc, 1); assert.equal(raw.blob, undefined); assert.equal(raw.name, undefined, 'even the name is sealed');
@@ -145,10 +146,11 @@ assert.ok(D1.syncBadge === undefined || true);
   const E = makeDev(D); await wait(); assert.equal(E.Sync.cfg.webdav.pass, '', 'locked: the login is not loaded'); await E.vaultUnlockWith('p', PASS); await wait(50);
   assert.equal(E.Sync.cfg.webdav.pass, PLAINTEXT_LOGIN, 'unlocked: the login is back');
   assert.ok((await E.premergeLoad() || '').includes(SECRET), 'the safety copy opens');
-  // and turning encryption off writes all of it back readable
+  // and turning encryption off writes all of it back readable (the login excepted: this device’s own key takes over from the passphrase)
   await D.vaultDisable(); await D.vDrain(); await wait(50);
   assert.equal(D.indexedDB.kv.get('file:' + nf.id).enc, undefined); assert.equal(await (await D.fileGet(nf.id)).text(), 'a new secret file');
-  assert.ok(dump(D.store).includes(PLAINTEXT_LOGIN) && D.store[D.SYNC_SEC] === undefined);
+  await D.syncSecretsDrain(); assert.ok(!dump(D.store).includes(PLAINTEXT_LOGIN)); assert.equal(JSON.parse(D.store[D.SYNC_SEC]).dev, 1); assert.ok(dump(D.store).includes(SECRET));
+  const G = makeDev(D); await G.syncSecretsLoad(); assert.equal(G.Sync.cfg.webdav.pass, PLAINTEXT_LOGIN, 'and the next start reads it');
   assert.equal(D.indexedDB.kv.get(key).enc, undefined); assert.equal(typeof D.indexedDB.kv.get(key).data, 'string'); assert.ok(JSON.parse(D.indexedDB.kv.get(key).data).tasks.length > 0, 'the automatic backup is readable again');
 }
 

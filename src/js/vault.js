@@ -248,7 +248,8 @@ async function vaultReseal(progress) {
   const say = t => { if (typeof progress === 'function') progress(t); };
   say('Main data'); await vaultApplyLocal();
   say('Safety copy'); if (typeof premergeReseal === 'function') await premergeReseal();
-  say('Sync login'); if (typeof saveSyncCfg === 'function') saveSyncCfg();
+  say('Sync login'); if (typeof saveSyncCfg === 'function') { saveSyncCfg(); await syncSecretsDrain(); }
+  say('Saved logins'); if (typeof credReseal === 'function') await credReseal(); // backup servers, the notifier, calendars
   let keys = []; try { keys = (await idb('readonly', s => s.getAllKeys())) || []; } catch (e) { keys = []; }
   const snaps = keys.filter(k => /^snap:/.test(k)), files = keys.filter(k => /^(file|sound):/.test(k)); // attachments, and the reminder sound the person chose
   let n = 0; for (const k of snaps) { say(`Automatic backups ${++n}/${snaps.length}`); try { await snapReseal(k); } catch (e) { /* one unreadable copy must not stop the rest */ } }

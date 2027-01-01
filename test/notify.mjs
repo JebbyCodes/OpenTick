@@ -128,7 +128,7 @@ const queued = A => J(A.nfQueue());
   A.nfEmit('backup-failed', { key: 'secret-check', detail: TOPIC }); assert.ok(await wait(() => srvA.reqs.length === 1)); await settle(A);
   const cfgText = A.store['opentick.notify.v1']; assert.ok(cfgText && !cfgText.includes(TOPIC) && !cfgText.includes(TOKEN), 'the settings hold neither the topic nor the token'); assert.ok(cfgText.includes(srvA.url), 'the server address is a plain, device-local setting');
   assert.ok(A.nfCfg().channels[0].store === '' || ['os', 'local'].includes(A.nfCfg().channels[0].store));
-  const credKey = 'opentick.cred.nf-' + c.id; assert.ok(A.store[credKey] && A.store[credKey].includes(TOPIC), 'the secret is in the credential store (this device’s, as a browser has no OS store)');
+  const credKey = 'opentick.cred.nf-' + c.id; assert.ok(A.store[credKey] && !A.store[credKey].includes(TOPIC) && !A.store[credKey].includes(TOKEN), 'the credential entry is not readable'); assert.equal((await A.credGet('nf-' + c.id)).topic, TOPIC, 'and the app opens it');
   const others = Object.entries(A.store).filter(([k]) => k !== credKey); for (const [k, v] of others) assert.ok(!String(v).includes(TOPIC) && !String(v).includes(TOKEN), `not in ${k}`);
   assert.ok(!A.exportBody().includes(TOPIC) && !A.exportBody().includes(TOKEN), 'not in an export'); assert.ok(!JSON.stringify(A.S).includes(TOPIC) && !JSON.stringify(A.S).includes(TOKEN), 'not in the data that is synced and backed up');
   const log = A.ev("LG.q.join('\\n')") + (await A.lgReadAll()); assert.ok(!log.includes(TOPIC) && !log.includes(TOKEN), 'not in the log'); assert.ok(!log.includes(srvA.url), 'nor the server address');

@@ -7,8 +7,7 @@
 It cannot test GitHub itself (the real Releases API, `gh attestation verify`, the pull request): docs/SCREENSHOTS.md says so."""
 import atexit, hashlib, http.server, importlib.util, io, json, os, re, shutil, stat, subprocess, sys, tempfile, threading, time, zipfile
 from pathlib import Path
-from PIL import Image, ImageChops
-from lib import ROOT
+from lib import ROOT, pngio
 
 SHOTS = ROOT / 'scripts' / 'screenshots'
 TMP = Path(tempfile.mkdtemp(prefix='ot-shots-')); atexit.register(lambda: shutil.rmtree(TMP, ignore_errors=True))
@@ -164,7 +163,7 @@ def mk_shots(d, version=VERSION, tweak=(), size_of=None):
     d = Path(d); d.mkdir(parents=True); images = {}
     for n in pub.EXPECTED:
         w, h = pub.SIZES[n.split('-')[0]]; seed = int(sha((n + ('x' if n in tweak else '')).encode())[:6], 16)
-        im = Image.new('RGB', (w, h), (seed >> 16 & 255, seed >> 8 & 255, seed & 255)); im.putpixel((3, 3), (1, 2, 3)); im.save(d / n)
+        (d / n).write_bytes(pngio.plain(w, h, (seed >> 16 & 255, seed >> 8 & 255, seed & 255), [(3, 3, (1, 2, 3))]))
         images[n] = {'sha256': sha((d / n).read_bytes()), 'size': [w, h]}
     (d / 'manifest.json').write_text(json.dumps({'appVersion': version, 'frozenAt': '2026-11-18T10:24:00', 'viewports': {'desktop': {'width': 1440, 'height': 900, 'scale': 1}, 'mobile': {'width': 390, 'height': 844, 'scale': 2}}, 'images': images}))
     return d
@@ -236,7 +235,7 @@ refuses('missing-in-manifest', 'expected set', lambda rp, sh, rj: (rj, (manifest
 refuses('extra-picture', 'not exactly the expected set', lambda rp, sh, rj: (rj, ((sh / 'extra.png').write_bytes((sh / 'mobile-notes.png').read_bytes()), sh)[1]))
 refuses('tampered', 'differs from manifest.json', lambda rp, sh, rj: (rj, ((sh / 'desktop-tasks.png').write_bytes((sh / 'desktop-tasks.png').read_bytes() + b'x'), sh)[1]))
 def small(rp, sh, rj):
-    Image.new('RGB', (100, 100), (9, 9, 9)).save(sh / 'desktop-tasks.png'); manifest_edit(sh, lambda m: m['images']['desktop-tasks.png'].update(sha256=sha((sh / 'desktop-tasks.png').read_bytes()))); return rj, sh
+    (sh / 'desktop-tasks.png').write_bytes(pngio.plain(100, 100, (9, 9, 9))); manifest_edit(sh, lambda m: m['images']['desktop-tasks.png'].update(sha256=sha((sh / 'desktop-tasks.png').read_bytes()))); return rj, sh
 refuses('wrong-size', '100×100 pixels, not 1440×900', small)
 def not_png(rp, sh, rj):
     (sh / 'desktop-tasks.png').write_bytes(b'not a picture at all, just text'); manifest_edit(sh, lambda m: m['images']['desktop-tasks.png'].update(sha256=sha((sh / 'desktop-tasks.png').read_bytes()))); return rj, sh
@@ -265,7 +264,7 @@ man = json.loads((out / 'images' / 'manifest.json').read_text())
 assert man['appVersion'] == VERSION and sorted(man['images']) == sorted(pub.EXPECTED) and man['frozenAt'] == '2026-11-18T10:24:00', man
 assert len({v['sha256'] for v in man['images'].values()}) == len(pub.EXPECTED), 'no two pictures are the same (nothing redundant, nothing that failed to navigate)'
 for n, v in man['images'].items():
-    im = Image.open(out / 'images' / n); assert list(im.size) == v['size'] == list(pub.SIZES[n.split('-')[0]]), n
+    assert list(pngio.size((out / 'images' / n).read_bytes())) == v['size'] == list(pub.SIZES[n.split('-')[0]]), n
 # the pictures go into a copy of the REAL README and docs page (their markers are exercised), then a second identical run changes nothing
 # The starting state is BUILT HERE, never read from the repository: once the first screenshot pull request is merged the repository no longer has the hand-made pictures and does
 # have docs/images/screenshots/, so a test that copied the real tree would fail from then on. What is read from the repository is only its generated-block MARKERS (both states have them).
@@ -287,9 +286,12 @@ r, o = publish('check', real, rr); assert o['needed'] == 'false'
 # the same pixels on a second capture (and a clean profile for each picture, so nothing carries over)
 again = TMP / 'again'; r = py('capture.py', '--site', out / 'site', '--out', again, '--only', 'dashboard,tasks,habits,boards'); assert r.returncode == 0, r.stderr[-600:]
 for n in ['desktop-dashboard.png', 'desktop-tasks.png', 'desktop-habits.png', 'desktop-boards.png', 'mobile-dashboard.png', 'mobile-tasks.png', 'mobile-habits.png', 'mobile-boards.png']:
-    a, b = Image.open(again / n).convert('RGB'), Image.open(out / 'images' / n).convert('RGB'); assert a.size == b.size, n
-    diff = ImageChops.difference(a, b).convert('L').point(lambda v: 255 if v > 24 else 0)   # a pixel counts only if it differs clearly (not a faint anti-aliasing shade)
-    share = diff.histogram()[255] / (a.size[0] * a.size[1])
+    one, two = (again / n).read_bytes(), (out / 'images' / n).read_bytes(); assert pngio.size(one) == pngio.size(two), n
+    share = 0.0
+    if one != two:
+        (w, h, a), (_, _, b) = pngio.rgb(one), pngio.rgb(two)
+        # a pixel counts only if it differs clearly (not a faint anti-aliasing shade): the brightness of the difference, weighted as the eye does
+        share = sum(x != y and (19595 * abs(x[0] - y[0]) + 38470 * abs(x[1] - y[1]) + 7471 * abs(x[2] - y[2]) + 32768) >> 16 > 24 for x, y in zip(a, b)) / (w * h)
     assert share <= 0.002, f'the same page drawn twice differs on {share:.2%} of its pixels (more than anti-aliasing): ' + n
 r = py('capture.py', '--site', out / 'site', '--out', TMP / 'bad-name', '--only', 'nope'); assert r.returncode == 1 and 'no picture called' in r.stderr
 r = py('capture.py', '--site', TMP / 'empty', '--out', TMP / 'bad-site'); assert r.returncode == 1 and 'does not exist' in r.stderr

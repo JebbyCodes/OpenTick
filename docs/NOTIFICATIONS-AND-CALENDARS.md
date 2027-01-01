@@ -19,7 +19,7 @@ The default is **failures only**. There are **quiet hours** (held messages are s
 growing pauses (and given up on after a few tries) without ever blocking a backup or a sync. There is no licence or trial in OpenTick, so there is no event for one.
 **Send a test notification** sends one message now so you can see it arrive.
 
-**Where the secrets are:** an access token or key goes to the operating-system store where the device has one (otherwise this device's storage, sealed when device encryption is on). It is never
+**Where the secrets are:** an access token or key goes to the operating-system store where the device has one (otherwise this device's storage, sealed with your device passphrase or with a key kept on the device; readable only on a page opened over plain http from another machine, where the browser offers no encryption). It is never
 in your data, an export, a sync file, a backup, the log or a diagnostics report; the log and the report say which services are *on*, not their addresses. Notifier settings are this device's own:
 a new device sends nothing until you set it up there.
 

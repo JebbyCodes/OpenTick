@@ -4,10 +4,9 @@
     npm run build:app && python3 scripts/assets/readme-screenshots.py
 
 This is the ONE README picture the automated screenshots cannot make: they photograph the released web app (see docs/SCREENSHOTS.md), and the watch layout
-is a separate edition of it. Needs Playwright with Chromium and Pillow (the browser tests use both). Nothing in the demo data is real."""
-import pathlib, sys
+is a separate edition of it. Needs Playwright with Chromium (the browser tests use it too). Nothing in the demo data is real."""
+import base64, pathlib, sys
 from datetime import datetime
-from PIL import Image, ImageDraw
 from playwright.sync_api import sync_playwright
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -66,24 +65,29 @@ def page(b, w, h, dsf):
     pg.evaluate(DEMO); pg.errs = errs
     return ctx, pg
 
+# three round watch faces side by side, each in a dark bezel, on a transparent sheet (drawn in the browser, which smooths the edges of the circles)
+SHEET = """async ([faces, size, gap, ring]) => {
+  const c = document.createElement('canvas'), h = size + 2 * ring; c.width = faces.length * h + (faces.length - 1) * gap; c.height = h;
+  const g = c.getContext('2d'); g.imageSmoothingQuality = 'high';
+  const disc = (x, r, colour) => { g.beginPath(); g.arc(x + h / 2, h / 2, r, 0, 2 * Math.PI); if (colour) { g.fillStyle = colour; g.fill(); } };
+  for (const [i, data] of faces.entries()) {
+    const x = i * (h + gap), img = new Image(); img.src = 'data:image/png;base64,' + data; await img.decode();
+    disc(x, h / 2, 'rgb(34,34,38)'); disc(x, h / 2 - 6, 'rgb(12,12,14)');
+    g.save(); disc(x, size / 2); g.clip(); g.drawImage(img, x + ring, ring, size, size); g.restore();
+  }
+  return c.toDataURL('image/png').split(',')[1];
+}"""
+
 def watch(b):
-    shots = []
+    faces = []
     for name in ('now', 'tasks', 'next'):
         ctx, pg = page(b, 396, 396, 2)
         pg.evaluate("S.settings.watch.mode = 'on'; S.settings.watch.shape = 'round'; watchApply()"); pg.wait_for_timeout(300)
         if name != 'now': pg.evaluate(f"watchGo('{name}')"); pg.wait_for_timeout(300)
-        p = OUT / f'_watch-{name}.png'; pg.screenshot(path=str(p)); shots.append(p); ctx.close()
+        faces.append(base64.b64encode(pg.screenshot()).decode()); ctx.close()
     size, gap, ring = 792, 56, 28   # 396 CSS px at 2x
-    W = len(shots) * (size + 2 * ring) + (len(shots) - 1) * gap; H = size + 2 * ring
-    sheet = Image.new('RGBA', (W, H), (0, 0, 0, 0))
-    for i, p in enumerate(shots):
-        x = i * (size + 2 * ring + gap)
-        bezel = Image.new('RGBA', (H, H), (0, 0, 0, 0)); dr = ImageDraw.Draw(bezel)
-        dr.ellipse((0, 0, H - 1, H - 1), fill=(34, 34, 38, 255)); dr.ellipse((6, 6, H - 7, H - 7), fill=(12, 12, 14, 255))
-        face = Image.open(p).convert('RGBA').resize((size, size), Image.LANCZOS)
-        mask = Image.new('L', (size * 4, size * 4), 0); ImageDraw.Draw(mask).ellipse((0, 0, size * 4 - 1, size * 4 - 1), fill=255); mask = mask.resize((size, size), Image.LANCZOS)
-        bezel.paste(face, (ring, ring), mask); sheet.alpha_composite(bezel, (x, 0)); p.unlink()
-    sheet.save(OUT / 'watch.png', optimize=True)
+    pg = b.new_page(); sheet = pg.evaluate(SHEET, [faces, size, gap, ring]); pg.close()
+    (OUT / 'watch.png').write_bytes(base64.b64decode(sheet))
 
 if __name__ == '__main__':
     if not DIST.exists(): sys.exit('Build the app first: npm run build:app')

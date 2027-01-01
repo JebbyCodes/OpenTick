@@ -115,8 +115,11 @@ for (const [id, app] of [['gdrive', false], ['onedrive', true], ['dropbox', true
 
 /* ---------- 7. where the tokens live ---------- */
 {
-  const A = mk(null, { app: true }); addTask(A, 'Buy milk'); await connect(A, 'dropbox'); A.cloudSave(); const tok = A.CL.tok.dropbox, SEC = 'opentick.cloud.v1.sec';
-  assert.ok(A.store[SEC].includes(tok.access), 'without device encryption the tokens are stored as the sync logins are: readable on this device'); assert.ok(!A.store['opentick.cloud.v1'].includes(tok.access) && !A.store['opentick.cloud.v1'].includes(tok.refresh), 'the names entry holds no token');
+  const A = mk(null, { app: true }); addTask(A, 'Buy milk'); await connect(A, 'dropbox'); A.cloudSave(); await A.cloudDrain(); const tok = A.CL.tok.dropbox, SEC = 'opentick.cloud.v1.sec';
+  assert.ok(!A.store[SEC].includes(tok.access) && !A.store[SEC].includes(tok.refresh), 'even without device encryption no token is stored as readable text'); assert.equal(JSON.parse(A.store[SEC]).dev, 1, 'sealed with the key of this device');
+  assert.equal(A.indexedDB.kv.get('device-login-key').extractable, false, 'and nothing can read that key out');
+  const R = mk(A, { app: true }); await R.clReady(); assert.equal(R.CL.tok.dropbox.refresh, tok.refresh, 'after a restart the sign-in is still there'); assert.ok((await R.BK_DEST.dropbox.list()).length >= 0, 'and works');
+  assert.ok(!A.store['opentick.cloud.v1'].includes(tok.access) && !A.store['opentick.cloud.v1'].includes(tok.refresh), 'the names entry holds no token');
   for (const [what, text] of [['the data', JSON.stringify(A.S)], ['an export', A.exportBody()], ['what sync uploads', JSON.stringify(A.snapshot())], ['the backup state', JSON.stringify(A.bkLocal())]]) assert.ok(!text.includes(tok.access) && !text.includes(tok.refresh), 'no token in ' + what);
   assert.ok(!JSON.stringify(A.saTargets()).match(/cloud|dropbox|token/i), 'a pack cannot even discover it: it is not a section, a field or a permission target'); assert.equal(A.pkpTarget ? A.pkpTarget('cloud') : null, null);
   // turn device encryption on: the tokens are sealed in place
@@ -124,6 +127,29 @@ for (const [id, app] of [['gdrive', false], ['onedrive', true], ['dropbox', true
   // a restart: locked, so the tokens are not read, not overwritten, and nothing is sent
   const E = mk(A, { app: true }); await new Promise(r => setTimeout(r, 40)); assert.equal(E.Vault.locked, true); assert.equal(E.CL.secOk, false); assert.equal(E.BK_DEST.dropbox.connected(), true, 'still shown as connected'); await assert.rejects(E.BK_DEST.dropbox.ready(), /Unlock encryption/); E.cloudSave(); E.saveSyncCfg(); assert.equal(E.store[SEC], sealed, 'the sealed tokens are untouched while locked'); const calls = srv.calls.length; await E.backupTick(); assert.equal(srv.calls.length, calls, 'no request while locked');
   await E.vaultUnlockWith('p', PASS); await new Promise(r => setTimeout(r, 60)); assert.equal(E.CL.tok.dropbox.access, tok.access, 'unlocked: the tokens are back'); assert.ok((await E.BK_DEST.dropbox.list()).length >= 0);
+}
+
+/* ---------- 7b. upgrades and losses ---------- */
+{
+  const SEC = 'opentick.cloud.v1.sec', T = { access: 'OLD-ACCESS-TOKEN', refresh: 'OLD-REFRESH-TOKEN', exp: clock.t + D };
+  // what 0.12.0 and earlier left on the web and on Android: a readable entry. It is read, and sealed at the first start
+  const store = { [SEC]: JSON.stringify({ plain: { dropbox: T } }) }, indexedDB = fakeIndexedDB(), U = mk({ store, indexedDB }, { app: true }); await U.clReady(); await U.cloudDrain();
+  assert.equal(U.CL.tok.dropbox.refresh, T.refresh, 'still signed in after the upgrade'); assert.ok(!store[SEC].includes('OLD-'), 'and the readable copy is gone'); assert.equal(JSON.parse(store[SEC]).dev, 1);
+  const again = mk(U, { app: true }); await again.clReady(); assert.equal(again.CL.tok.dropbox.access, T.access);
+  // the key is gone (site data partly cleared, or the entry was copied to another profile): signed out, and signing in again works
+  indexedDB.kv.delete('device-login-key'); const lost = mk(U, { app: true }); await lost.clReady(); assert.equal(lost.CL.secOk, true); assert.equal(lost.BK_DEST.dropbox.connected(), false, 'an entry nothing can read is not "connected"');
+  await connect(lost, 'dropbox'); await lost.cloudDrain(); const back = mk(U, { app: true }); await back.clReady(); assert.ok(back.CL.tok.dropbox.access, 'connected again, and kept');
+  // the key store cannot be read just now: nothing is overwritten, and it is read the next time it can be
+  const sealed = store[SEC], broken = { open() { const o = {}; setTimeout(() => o.onerror && o.onerror(), 0); return o; } }, off = mk({ store, indexedDB: broken }, { app: true }); await off.clReady(); off.cloudSave(); await off.cloudDrain();
+  assert.equal(off.CL.secOk, false); assert.equal(store[SEC], sealed, 'the stored entry is untouched');
+  // signing in to another service at such a moment writes nothing over the others; once they can be read, the new sign-in joins them
+  const flip = { down: true, open() { if (!flip.down) return indexedDB.open(); const o = {}; setTimeout(() => o.onerror && o.onerror(), 0); return o; } };
+  const half = mk({ store, indexedDB: flip }, { app: true }); await half.clReady(); await connect(half, 'onedrive'); await half.cloudDrain(); assert.equal(store[SEC], sealed, 'not overwritten'); assert.ok(half.CL.tok.onedrive);
+  flip.down = false; await half.clReady(); await half.cloudDrain();
+  const merged = mk(U, { app: true }); await merged.clReady(); assert.deepEqual(Object.keys(merged.CL.tok).sort(), ['dropbox', 'onedrive'], 'both are kept');
+  // no way to keep a key at all: the new sign-in stays in memory, nothing readable is written
+  const none = mk({ store: {}, indexedDB: broken }, { app: true }); await connect(none, 'dropbox'); await none.cloudDrain();
+  assert.ok(none.CL.tok.dropbox.access); assert.equal(none.store[SEC], undefined); assert.ok(!JSON.stringify(none.store).includes(none.CL.tok.dropbox.refresh));
 }
 
 /* ---------- 8. coming back: the app's link and the page's address ---------- */

@@ -1359,8 +1359,8 @@ function appStart() {
     // keep the timetable's "now" line moving (not while typing, in a dialog, or mid-drag)
     setInterval(() => { if (!Vault.locked && U.page === 'timetable' && !U.drag && !$('#modal.on') && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) renderMain(); }, 60000);
     if (S.settings.pomo.faceDown) { try { if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission !== 'function') fdEnable(); else if (typeof DeviceOrientationEvent !== 'undefined') { window.addEventListener('deviceorientation', fdHandler); FD.on = true; } } catch (e) { /* no sensor */ } }
-    // 0.12.0: where the OS has a secure store, the sync and cloud logins come from it BEFORE the first sync; logins still in OpenTick's own storage are moved into it
-    if (!WIDGET && typeof secretInit === 'function') secretInit().then(async () => { if (!secretOs()) return; if (syncOsMarked()) await syncOsLoad(); if (typeof cloudSecretsLoad === 'function') await cloudSecretsLoad(); saveSyncCfg(); }).catch(() => { /* the logins stay where they were */ }).then(() => startSync());
+    // the logins are read from where they are kept BEFORE the first sync; ones an earlier version left readable are sealed (or moved into the OS store)
+    if (!WIDGET && typeof secretInit === 'function') secretInit().then(async () => { await syncSecretsBoot(); if (!secretOs()) return; if (typeof cloudSecretsLoad === 'function') await cloudSecretsLoad(); saveSyncCfg(); }).catch(() => { /* the logins stay where they were */ }).then(() => { startSync(); credReseal().catch(() => { /* tried again at the next start */ }); });
     else startSync();
     if (!WIDGET) setTimeout(() => { try { tzWatch(); } catch (e) { /* later */ } }, 600); // did the device change zone while OpenTick was closed?
     if (!WIDGET) updStart(); // does nothing unless the person turned the update check on

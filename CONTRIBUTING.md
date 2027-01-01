@@ -46,7 +46,6 @@ The recommended development environment uses the following tools:
 | npm | Bundled with Node.js | Dependency installation and project scripts. |
 | Python | 3.13 | Workflow linting and browser testing. |
 | Playwright | Python package | Automated browser testing using Chromium. |
-| Pillow | Python package | Image and pixel-based browser tests. |
 | cryptography | Python package | Cryptographic verification in browser tests. |
 | Rust | Stable | Native Tauri application compilation. |
 | Cargo | Bundled with Rust | Rust dependency management and compilation. |

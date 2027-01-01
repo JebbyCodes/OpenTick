@@ -9,14 +9,15 @@
      call even with PKCE, which it says is not confidential: if you use Google you paste yours; none is shipped.
    • Permission is the narrowest each service has: Google "drive.file" (only files OpenTick made), OneDrive "approot" (one app folder), Dropbox "app folder".
      OpenTick cannot see the rest of your cloud storage. Disconnect revokes the access where the service allows it, and deletes the tokens here.
-   • Tokens live outside your data: localStorage 'opentick.cloud.v1' (names only) and 'opentick.cloud.v1.sec' (tokens, sealed with the device passphrase when device
-     encryption is on, like the sync logins). They are not in S, not in an export, not in the sync file, and nothing a pack can call reaches them.
+   • Tokens live outside your data: localStorage 'opentick.cloud.v1' (names only) and 'opentick.cloud.v1.sec'. The tokens are never written there as readable text:
+     the entry is sealed with the device passphrase when device encryption is on; where the OS has a secure store the tokens go into it and the entry is only a marker;
+     otherwise it is sealed with a key made on this device (secret.js). They are not in S, not in an export, not in the sync file, and nothing a pack can call reaches them.
    • Interruption-safe: every service makes an uploaded file appear only when the whole file arrived (single upload / upload session), a refresh is single-flight,
      a half-finished sign-in expires after 10 minutes, and a lost connection is reported with a Reconnect button, never retried forever.
    Not verified here: a live sign-in with each service (that needs a registered client ID). The protocol, the requests and the failure handling are tested against
    local mock servers (test/cloudbk.mjs). docs/CLOUD-BACKUPS.md says how to register the client IDs. */
 const CLOUD_KEY = 'opentick.cloud.v1', CLOUD_SEC = CLOUD_KEY + '.sec', CLOUD_PEND = 'opentick.cloud.pending';
-const CL = { cfg: null, tok: {}, secOk: true, refreshing: {}, busy: {} };
+const CL = { cfg: null, tok: {}, secOk: true, refreshing: {}, busy: {}, fresh: {} }; // fresh: sign-ins made while the stored ones could not be read
 const CL_P = {
   gdrive: { label: 'Google Drive', service: 'Google', auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', revoke: 'https://oauth2.googleapis.com/revoke', scope: 'https://www.googleapis.com/auth/drive.file', authExtra: { access_type: 'offline', prompt: 'consent' }, secret: true, scheme: false, api: 'https://www.googleapis.com', where: 'a folder named “OpenTick backups” in your Drive (OpenTick can only see files it made)' },
   onedrive: { label: 'OneDrive', service: 'Microsoft', auth: 'https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize', token: 'https://login.microsoftonline.com/consumers/oauth2/v2.0/token', scope: 'Files.ReadWrite.AppFolder offline_access', authExtra: {}, secret: false, scheme: true, api: 'https://graph.microsoft.com/v1.0', where: 'the app folder “Apps/OpenTick” in your OneDrive (OpenTick can only see that folder)' },
@@ -33,11 +34,26 @@ function clCfgLoad() { try { const o = JSON.parse(localStorage.getItem(CLOUD_KEY
 const clCfg = id => (CL.cfg || clCfgLoad())[id] || {};
 function clSecLoadPlain() { try { const raw = localStorage.getItem(CLOUD_SEC); if (!raw) { CL.secOk = true; return; } const o = JSON.parse(raw); if (o && o.plain && typeof o.plain === 'object') { CL.tok = o.plain; CL.secOk = true; } else CL.secOk = false; /* sealed: wait for the key */ } catch (e) { CL.secOk = true; } }
 const CL_OS = 'opentick.cloud.tokens', clOsMarked = () => { try { return localStorage.getItem(CLOUD_SEC) === '{"os":1}'; } catch (e) { return false; } };
-async function cloudSecretsLoad() { // after the key is back (vaultAdoptKey), or after the OS store answered
+const clEntry = () => { try { return JSON.parse(localStorage.getItem(CLOUD_SEC) || 'null') || {}; } catch (e) { return {}; } };
+async function cloudSecretsLoad() { // at startup, after the key is back (vaultAdoptKey), or after the OS store answered
+  await clSecRead();
+  if (CL.secOk && Object.keys(CL.fresh).length) { Object.assign(CL.tok, CL.fresh); CL.fresh = {}; cloudSave(); } // they join the others, and are stored with them
+}
+async function clSecRead() {
+  await clSecBusy; // a write still on its way is newer than what is in storage now
   let raw = null; try { raw = localStorage.getItem(CLOUD_SEC); } catch (e) { /* none */ }
   if (!raw) { CL.secOk = true; return; }
   if (raw === '{"os":1}') { await secretInit(); if (!secretOs()) return; try { CL.tok = JSON.parse(await secretGet(CL_OS)) || {}; CL.secOk = true; } catch (e) { /* stays unread: nothing overwrites what the store has */ } return; }
-  try { const o = JSON.parse(raw); CL.tok = o.plain && typeof o.plain === 'object' ? o.plain : JSON.parse(await vOpen(o, 'cred')); CL.secOk = true; } catch (e) { /* stays unread: the stored tokens are not overwritten */ }
+  try {
+    const o = JSON.parse(raw);
+    if (o.plain && typeof o.plain === 'object') CL.tok = o.plain;
+    else if (o.dev) {
+      const body = await devOpen(o, 'cloud');
+      if (body === null) logW('cloud', 'the saved sign-ins cannot be read with the key of this device: connect again');
+      CL.tok = body === null ? {} : JSON.parse(body) || {};
+    } else CL.tok = JSON.parse(await vOpen(o, 'cred'));
+    CL.secOk = true;
+  } catch (e) { /* stays unread: the stored tokens are not overwritten */ }
 }
 let clSecBusy = Promise.resolve(), clSecGen = 0; // the generation says whether a write still waiting in the queue is the latest word
 const cloudDrain = () => clSecBusy; // (a test, or a caller that must know the sealed write has landed)
@@ -47,27 +63,35 @@ function cloudSave() {
   try {
     localStorage.setItem(CLOUD_KEY, JSON.stringify(CL.cfg));
     if (!CL.secOk) return; // sealed tokens not read back yet: never overwrite them
-    clSecGen++;
+    const gen = ++clSecGen;
     const body = JSON.stringify(CL.tok), any = Object.keys(CL.tok).length > 0;
     if (!any) { localStorage.removeItem(CLOUD_SEC); return; }
-    if (vaultLocalOn()) { clSecBusy = clSecBusy.then(async () => { try { localStorage.setItem(CLOUD_SEC, JSON.stringify(await vSeal(body, 'cred'))); if (typeof secretOs === 'function' && secretOs()) await secretDrop(CL_OS); } catch (e) { /* the previous entry is still right */ } }); }
-    else if (typeof secretOs === 'function' && secretOs()) { // this device has a secure store
-      // Tokens that were never in it are written here first, as before, so that closing the app now does not lose a new sign-in. Once the store holds them
-      // (and reads back identical) the readable copy goes. From then on a store that does not answer never gets them copied back out in readable form:
-      // the previous entry stays, and the next save tries again.
-      if (!clOsMarked()) localStorage.setItem(CLOUD_SEC, JSON.stringify({ plain: CL.tok }));
-      const gen = clSecGen;
-      clSecBusy = clSecBusy.then(async () => {
-        try {
-          if (gen !== clSecGen || vaultLocalOn()) return; // replaced meanwhile by a newer save or a sign-out, or by the device passphrase's sealed entry
-          if (await secretPut(CL_OS, body) && gen === clSecGen) localStorage.setItem(CLOUD_SEC, '{"os":1}');
-        } catch (e) { /* the previous entry is still right */ }
-      });
-    } else localStorage.setItem(CLOUD_SEC, JSON.stringify({ plain: CL.tok })); // no secure store on this platform (web, Android): this device's storage, as before
+    clSecBusy = clSecBusy.then(() => clSecWrite(body, gen)).catch(() => { /* the previous entry is still right */ });
   } catch (e) { /* storage full: the next save tries again */ }
 }
-const clWipeAll = () => { clSecGen++; CL.tok = {}; CL.cfg = null; if (typeof secretDrop === 'function') secretDrop(CL_OS); try { localStorage.removeItem(CLOUD_KEY); localStorage.removeItem(CLOUD_SEC); localStorage.removeItem(CLOUD_PEND); } catch (e) { /* none */ } };
+// Never as readable text: sealed with the passphrase where device encryption is on; in the OS store where there is one; otherwise sealed with the key of this device.
+// A newer save or a sign-out made while this one was waiting has the last word (stale()).
+let clWarned = false;
+async function clSecWrite(body, gen) {
+  const stale = () => gen !== clSecGen, store = v => localStorage.setItem(CLOUD_SEC, typeof v === 'string' ? v : JSON.stringify(v));
+  if (stale()) return;
+  const os = typeof secretOs === 'function' && secretOs();
+  if (vaultLocalOn()) { const env = await vSeal(body, 'cred'); if (stale()) return; store(env); if (os) await secretDrop(CL_OS); return; }
+  // Tokens that were never in the OS store are written here first (sealed), so that a store that does not answer does not lose a new sign-in. Once the store
+  // holds them (and reads back identical) the entry becomes a marker, and from then on a store that does not answer leaves the previous entry as it is.
+  let kept = false;
+  if (!os || !clOsMarked()) {
+    try { const env = await devSeal(body, 'cloud'); if (stale() || vaultLocalOn()) return; store(env); kept = true; } catch (e) { logW('cloud', 'this device could not seal the sign-in for storage', { err: e }); }
+  }
+  if (os) { if (!stale() && await secretPut(CL_OS, body) && !stale()) store('{"os":1}'); return; }
+  if (!kept && !stale() && !clWarned) { clWarned = true; if (typeof toast === 'function') toast('This device cannot store the sign-in safely, so it is only remembered until OpenTick is closed.'); }
+}
+const clWipeAll = () => { clSecGen++; CL.tok = {}; CL.fresh = {}; CL.cfg = null; if (typeof secretDrop === 'function') secretDrop(CL_OS); try { localStorage.removeItem(CLOUD_KEY); localStorage.removeItem(CLOUD_SEC); localStorage.removeItem(CLOUD_PEND); } catch (e) { /* none */ } };
 clCfgLoad(); clSecLoadPlain();
+// At startup: read an entry sealed with the key of this device, and seal the readable one that 0.12.0 and earlier left on the web and on Android.
+const clBoot = (async () => { if (clEntry().dev) await cloudSecretsLoad(); else if (clEntry().plain) cloudSave(); })().catch(() => { /* stays as it is; tried again when needed */ });
+// whoever needs the tokens waits here: for the read made at startup, and once more if that one failed
+async function clReady() { await clBoot; if (!CL.secOk && clEntry().dev) await cloudSecretsLoad(); }
 
 /* ---------- what each platform can do ---------- */
 const clClientId = id => (clCfg(id).cid || ((typeof OTMETA !== 'undefined' && OTMETA.oauth) || {})[id] || (CL_P[id] && CL_P[id].shareWith ? clClientId(CL_P[id].shareWith) : ''));
@@ -118,13 +142,14 @@ async function oaFinish(params) {
   if (params.error) { logW('cloud', 'sign-in failed: the service returned an error', { provider: p.id, reason: params.error === 'access_denied' ? 'access_denied' : clCode(params.error) }); return { ok: false, id: p.id, error: params.error === 'access_denied' ? 'You did not allow access.' : String(params.error_description || params.error).slice(0, 200) }; }
   if (!params.code) { logW('cloud', 'sign-in failed: no code came back', { provider: p.id }); return { ok: false, id: p.id, error: 'The service did not send a code.' }; }
   const P = CL_P[p.id]; if (!P) return { ok: false, ignored: true };
+  await clReady(); // an entry nothing can ever read is already treated as empty; one that cannot be read just now is never overwritten
   const body = { grant_type: 'authorization_code', code: params.code, redirect_uri: p.redirect, client_id: clClientId(p.id), code_verifier: p.verifier };
   if (P.secret && clSecret(p.id)) body.client_secret = clSecret(p.id);
   try {
     const j = await clForm(P.token, body); if (!j.access_token) throw clErr('auth', 'No access token came back.');
     const old = CL.tok[p.id] || {};
     CL.tok[p.id] = { access: String(j.access_token), refresh: String(j.refresh_token || ''), exp: Date.now() + Math.max(60, +j.expires_in || 3600) * 1000, ...(old.secret ? { secret: old.secret } : {}), ...(p.scope ? { scope: p.scope } : {}) };
-    CL.cfg[p.id] = { ...clCfg(p.id), on: true, acct: '', folder: '' }; cloudSave();
+    CL.cfg[p.id] = { ...clCfg(p.id), on: true, acct: '', folder: '' }; if (!CL.secOk) CL.fresh[p.id] = CL.tok[p.id]; cloudSave();
     logI('cloud', 'signed in', { provider: p.id });
     return { ok: true, id: p.id, extra: !!p.extra, cal: p.cal };
   } catch (e) { logW('cloud', 'sign-in failed: the token call was refused', { provider: p.id, kind: (e && e.bk) || 'error', reason: clCode(e && e.oauth) }); return { ok: false, id: p.id, error: String((e && e.message) || e).slice(0, 220) }; }
@@ -155,6 +180,7 @@ async function oaDone(pr) {
 }
 // the access token, refreshed when it is about to run out (one refresh at a time)
 async function clToken(id) {
+  await clReady();
   const P = CL_P[id], t = CL.tok[id]; if (!t || !t.access) throw clErr('auth', `Not connected to ${P.label}. Press Connect.`);
   if (t.exp - Date.now() > 60000) return t.access;
   if (!t.refresh) throw clErr('auth', `The ${P.label} sign-in ran out. Press Reconnect.`);
@@ -257,16 +283,17 @@ function clProvider(id) {
       const s = clSupport(id); if (!s.ok) throw clErr('cfg', s.why);
       const { url } = await oaStart(id, o), T = TAURI();
       if (T && T.core && T.core.invoke && typeof desktopApp === 'function' && desktopApp()) { try { await T.core.invoke('link_scheme', { on: true }); } catch (e) { /* an older shell: the link may not come back */ } }
-      if (!T && typeof location !== 'undefined') { location.assign(url); return 'pending'; } // the page leaves and comes back; oaResumeWeb finishes
+      if (!T && typeof location !== 'undefined') { await cloudDrain(); location.assign(url); return 'pending'; } // the page leaves (once a client secret just typed is stored) and comes back; oaResumeWeb finishes
       openExternal(url); return 'pending';
     },
-    async ready() { if (!CL.secOk) throw clErr('locked', 'The sign-in for this account is stored encrypted. Unlock encryption to back up.'); if (!this.connected()) throw clErr('nodir', `Not connected to ${P.label}. Press Connect.`); return true; },
+    async ready() { await clReady(); if (!CL.secOk) throw clErr('locked', 'The sign-in for this account is stored encrypted. Unlock encryption to back up.'); if (!this.connected()) throw clErr('nodir', `Not connected to ${P.label}. Press Connect.`); return true; },
     async put(name, text) { await this.ready(); return (await CL_API[id]()).put(name, text); },
     async list() { await this.ready(); return (await CL_API[id]()).list(); },
     async get(it) { await this.ready(); return (await CL_API[id]()).get(it); },
     async del(it) { await this.ready(); return (await CL_API[id]()).del(it); },
     async forget() { // Disconnect: revoke where the service allows it, always delete the tokens here
-      const t = CL.tok[id]; delete CL.tok[id]; CL.cfg[id] = { ...clCfg(id), on: false, acct: '', folder: '' }; cloudSave();
+      await clReady();
+      const t = CL.tok[id]; delete CL.tok[id]; delete CL.fresh[id]; CL.cfg[id] = { ...clCfg(id), on: false, acct: '', folder: '' }; cloudSave();
       if (t && P.revoke) { try { await (id === 'gdrive' ? httpx('POST', `${P.revoke}?token=${clQ(t.refresh || t.access)}`, { 'Content-Type': 'application/x-www-form-urlencoded' }, '') : httpx('POST', P.revoke, { Authorization: 'Bearer ' + t.access }, undefined)); } catch (e) { logW('cloud', 'could not tell the service to revoke the sign-in (offline?); it was deleted here', { provider: id }); /* the tokens are gone here; they can be revoked in the account's security page */ } }
       logI('cloud', 'disconnected', { provider: id });
       if (typeof bridgeNative === 'function') bridgeNative();

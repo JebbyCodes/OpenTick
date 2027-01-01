@@ -40,7 +40,7 @@ const dav = await davServer({ dirs: ['/dav'] }), ours = () => [...dav.files.keys
   form(A, 'webdav', { url: dav.url(), pass: 'secret' }); assert.equal(await A.bksSave('webdav'), true, A.BKS.note); assert.equal(A.BK_DEST.webdav.connected(), true);
   const c = A.bksCfg().webdav; assert.deepEqual(JSON.parse(JSON.stringify(c.caps)), { put: true, get: true, list: true, del: true }); assert.equal(c.user, 'me'); assert.match(A.BKS.note, /Connected/); assert.ok(!ours().includes('opentick-connection-test.txt') && ![...dav.files.keys()].some(p => /connection-test/.test(p)), 'the test file is removed again');
   // where the login is, and where it is not
-  assert.equal(JSON.parse(A.store['opentick.cred.bk-webdav']).plain.pass, 'secret', 'this device’s credential store (no OS store in a browser)'); assert.equal(c.store, 'local');
+  assert.ok(!A.store['opentick.cred.bk-webdav'].includes('secret') && !A.store['opentick.cred.bk-webdav'].includes('plain'), 'not readable where it is kept'); assert.equal((await A.credGet('bk-webdav')).pass, 'secret', 'and read back (no OS store in a browser: this device’s key)'); assert.equal(c.store, 'local');
   const where = A.store['opentick.bkserver.v1']; assert.ok(where && !where.includes('secret') && where.includes(dav.url()), 'the address is device-local, the password is not with it');
   assert.ok(!A.exportBody().includes('secret') && !A.exportBody().includes(dav.url()), 'not in an export'); assert.ok(!JSON.stringify(A.S).includes(dav.url()), 'not in the data'); assert.ok(!JSON.stringify(A.S.settings).includes('"secret"'));
   // unencrypted backups are refused until the person says so; nothing is written meanwhile
@@ -86,7 +86,7 @@ const s3 = await s3Server({ pageSize: 5 }), keys = () => [...s3.objects.keys()].
   assert.equal(await A.bksSave('s3'), false); assert.match(A.BKS.note, /rejected the login \(403\)/); assert.ok(!A.BKS.note.includes('wrong-secret'));
   form(A, 's3', { pass: 'secret-key-123' }); s3.noList = true; assert.equal(await A.bksSave('s3'), false); assert.match(A.BKS.note, /could not be listed/); s3.noList = false;
   assert.equal(await A.bksSave('s3'), true, A.BKS.note); assert.deepEqual(JSON.parse(JSON.stringify(A.bksCfg().s3.caps)), { put: true, get: true, list: true, del: true }); assert.ok(![...s3.objects.keys()].some(k => /connection-test/.test(k)), 'test object removed');
-  assert.equal(JSON.parse(A.store['opentick.cred.bk-s3']).plain.secret, 'secret-key-123'); assert.ok(!A.store['opentick.bkserver.v1'].includes('secret-key-123'), 'the secret key is not with the address'); assert.ok(!A.exportBody().includes('secret-key-123') && !A.exportBody().includes('AKIATEST'));
+  assert.ok(!A.store['opentick.cred.bk-s3'].includes('secret-key-123'), 'not readable where it is kept'); assert.equal((await A.credGet('bk-s3')).secret, 'secret-key-123'); assert.ok(!A.store['opentick.bkserver.v1'].includes('secret-key-123'), 'the secret key is not with the address'); assert.ok(!A.exportBody().includes('secret-key-123') && !A.exportBody().includes('AKIATEST'));
   A.backupSettingsChange({ dataset: { bk: 'dest' }, value: 's3' }, null); await idle(A); A.bksChange({ dataset: { bks: 'plainok', kind: 's3' }, checked: true });
   let r = await A.backupRun({ manual: true }); assert.equal(r.ok, true, r.error); assert.equal(keys().length, 1); const name = keys()[0]; assert.match(name, OURS); assert.ok(A.bkLocal().hash);
   assert.ok(JSON.parse(s3.objects.get('opentick-backups/' + name)).tasks.some(t => t.title === 'Buy milk'));

@@ -188,7 +188,7 @@ const bksCapsLine = caps => (!caps ? '' : `Checked: ${[['put', 'write'], ['get',
 function bksFormHtml(kind, c) {
   const dav = kind === 'webdav', cur = bksCfg()[kind], dr = BKS.draft[kind] || {}, v = k => esc(dr[k] != null ? dr[k] : cur[k] || ''), conn = BK_DEST[kind].connected(), sealed = vaultScope('backup'), sup = BK_DEST[kind].support();
   const fld = (label, k, type, ph, extra = '') => `<label>${label}<input type="${type}" data-bks="${k}" data-kind="${kind}" value="${type === 'password' ? '' : v(k)}" placeholder="${esc(ph)}" autocomplete="${type === 'password' ? 'new-password' : 'off'}" spellcheck="false" autocapitalize="off"${extra}></label>`;
-  const stored = cur.store === 'os' ? 'the operating system’s secure store' : cur.store === 'local' ? 'this device’s storage' + (typeof vaultLocalOn === 'function' && vaultLocalOn() ? ', sealed with your device passphrase' : '') : '';
+  const stored = !cur.store ? '' : typeof vaultLocalOn === 'function' && vaultLocalOn() ? 'this device’s storage, sealed with your device passphrase' : cur.store === 'os' ? 'the operating system’s secure store' : 'this device’s storage' + (loginSealable() ? ', encrypted' : '');
   const presets = dav ? DAV_PRESETS : BKS_S3;
   return `<div class="bk-srv"><div class="mrow tight"><span class="hint">${conn ? `Connected to <b>${esc(BK_DEST[kind].where())}</b>` : dav ? 'Not set up yet.' : 'Not set up yet.'}</span>${conn ? '<button class="btn sm" data-m="bk-srv-forget">Disconnect</button>' : ''}</div>`
     + (sup.ok ? '' : `<p class="hint">${esc(sup.why)}</p>`)

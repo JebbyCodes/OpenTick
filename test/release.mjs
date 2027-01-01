@@ -341,7 +341,7 @@ assert.ok(
 );
 
 /* ---- CI installs everything the browser tests use ---- */
-// The browser job once crashed because test_background.py imports Pillow and test_help_about.py runs pdfinfo, and neither is on a GitHub runner.
+// The browser job once crashed because a test imported a Python package and test_help_about.py ran pdfinfo, and neither was on a GitHub runner.
 // Read the tests themselves, so a new dependency that CI does not install is caught here and not as a red run.
 const ci = wf('ci.yml');
 const browserTests = readdirSync(join(root, 'test/browser')).filter(f => f.endsWith('.py')).map(f => rd('test/browser/' + f)).join('\n');

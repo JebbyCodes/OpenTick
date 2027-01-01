@@ -11,7 +11,6 @@ list's title, the tick boxes, a table's grid) are still there, and runs the same
 actually see the old bug (so the test cannot pass by measuring nothing)."""
 import glob, os, subprocess, tempfile
 from lib import *
-from PIL import Image
 
 SETUP = """(() => {
   S.lists.push({ id: 'lp', name: 'Print list', color: '#4772fa', sections: ['Design', 'Launch'] });
@@ -40,13 +39,18 @@ FRAME_PX = 4      # how deep into each edge we look: inside the margin, outside 
 MAX_DARK = 0.01   # at most 1 % of the frame may be dark (anti-aliasing, a stray hairline)
 
 def rasterise(pdf):
-    d = tempfile.mkdtemp(); subprocess.run(['pdftoppm', '-r', str(DPI), '-png', pdf, os.path.join(d, 'p')], check=True)
+    d = tempfile.mkdtemp(); subprocess.run(['pdftoppm', '-r', str(DPI), '-gray', '-png', pdf, os.path.join(d, 'p')], check=True)
     return sorted(glob.glob(os.path.join(d, 'p*.png')))
 
+def grey(png):
+    """(width, height, pixel(x, y)) of a page rasterised in grey."""
+    w, h, channels, px = pngio.read(pathlib.Path(png).read_bytes())   # one channel, or three equal ones, depending on the poppler build
+    return w, h, lambda x, y: px[(y * w + x) * channels]
+
 def frame_dark(png):
-    im = Image.open(png).convert('L'); w, h = im.size; px = im.load(); m = FRAME_PX
+    w, h, px = grey(png); m = FRAME_PX
     cells = [(x, y) for y in range(h) for x in list(range(m)) + list(range(w - m, w))] + [(x, y) for x in range(m, w - m) for y in list(range(m)) + list(range(h - m, h))]
-    return sum(px[x, y] < 100 for x, y in cells) / len(cells)
+    return sum(px(x, y) < 100 for x, y in cells) / len(cells)
 
 def print_pdf(pg, name, extra_css=''):
     """What the printer gets: the app's own print events, print media, a real PDF with the page's own @page rules and backgrounds."""
@@ -101,21 +105,21 @@ with sync_playwright() as p:
     # ---- 2. what is part of the content keeps its borders ----
     pg.evaluate(f"S.settings.theme = '{dark_rep}'; applyTheme()"); pg.evaluate(PAGES['list']); pg.wait_for_timeout(250)
     f, _ = print_pdf(pg, 'content_list')
-    subprocess.run(['pdftoppm', '-r', '100', '-png', '-f', '1', '-l', '1', f, f[:-4] + '_hi'], check=True)
-    im = Image.open(sorted(glob.glob(f[:-4] + '_hi*.png'))[0]).convert('L'); w, h = im.size; px = im.load()
+    subprocess.run(['pdftoppm', '-r', '100', '-gray', '-png', '-f', '1', '-l', '1', f, f[:-4] + '_hi'], check=True)
+    w, h, px = grey(sorted(glob.glob(f[:-4] + '_hi*.png'))[0])
     inner = range(int(w * 0.12), int(w * 0.88))
-    rows = [y for y in range(int(h * 0.05), int(h * 0.95)) if sum(px[x, y] < 100 for x in inner) > 0.6 * len(inner)]
+    rows = [y for y in range(int(h * 0.05), int(h * 0.95)) if sum(px(x, y) < 100 for x in inner) > 0.6 * len(inner)]
     assert rows, 'the rule under the list title (a border that belongs to the document) is still printed'
-    boxes = sum(1 for y in range(int(h * 0.1), int(h * 0.9), 2) if sum(px[x, y] < 100 for x in range(int(w * 0.08), int(w * 0.16))) >= 3)
+    boxes = sum(1 for y in range(int(h * 0.1), int(h * 0.9), 2) if sum(px(x, y) < 100 for x in range(int(w * 0.08), int(w * 0.16))) >= 3)
     assert boxes > 20, ('the tick boxes of the tasks keep their borders', boxes)
     pg.evaluate(PAGES['help']); pg.wait_for_timeout(300)
     f, _ = print_pdf(pg, 'content_help')
-    subprocess.run(['pdftoppm', '-r', '100', '-png', '-f', '1', '-l', '3', f, f[:-4] + '_hi'], check=True)
+    subprocess.run(['pdftoppm', '-r', '100', '-gray', '-png', '-f', '1', '-l', '3', f, f[:-4] + '_hi'], check=True)
     # (the guide's tables and contents box have a grey 0.5pt grid: at least one page must show a long thin horizontal line that is neither the frame nor text)
     lines = 0
     for png in glob.glob(f[:-4] + '_hi*.png'):
-        im = Image.open(png).convert('L'); w, h = im.size; px = im.load()
-        lines += sum(1 for y in range(int(h * 0.06), int(h * 0.94)) if sum(px[x, y] < 190 for x in range(int(w * 0.15), int(w * 0.85))) > 0.7 * int(w * 0.7))
+        w, h, px = grey(png)
+        lines += sum(1 for y in range(int(h * 0.06), int(h * 0.94)) if sum(px(x, y) < 190 for x in range(int(w * 0.15), int(w * 0.85))) > 0.7 * int(w * 0.7))
     assert lines >= 2, ('the guide keeps its rules and table borders', lines)
 
     # ---- 3. the screen is not affected: the colour scheme is only reset for print ----

@@ -1,7 +1,6 @@
 """Ambient background: layering, no input capture, motion states, settings, persistence, and real rendered contrast on every theme."""
-import io, itertools
+import itertools
 from lib import *
-from PIL import Image
 
 def lum(c):
     f = lambda x: (x / 255) / 12.92 if x / 255 <= 0.03928 else (((x / 255) + 0.055) / 1.055) ** 2.4
@@ -66,7 +65,7 @@ with sync_playwright() as p:
         bg, text = hexrgb(tv['bg']), hexrgb(tv['text']); t0 = ratio(text, bg)
         for style, shape in itertools.chain(((s, 'blobs') for s in ('accent', 'aurora', 'dusk', 'mist')), (('accent', s) for s in ('circles', 'flow'))):
             pg.evaluate(f"S.settings.bg={{on:true,animate:false,style:'{style}',shape:'{shape}',intensity:100,speed:100}}; bgApply(); document.body.classList.add('only-bg')")
-            img = Image.open(io.BytesIO(pg.screenshot())).convert('RGB'); px = list(img.resize((125, 90)).get_flattened_data() if hasattr(img, 'get_flattened_data') else img.resize((125, 90)).getdata())
+            px = pngio.shrink(pg.screenshot(), 125, 90)
             low = min(ratio(text, c) for c in px); worst = min(worst, low / min(4.5, t0 * 0.9))
             assert low >= min(4.5, t0 * 0.9) - 0.05, f'{th}/{style}/{shape}: worst rendered background gives text {low:.2f}:1 (theme itself {t0:.2f}:1)'
             pg.evaluate("document.body.classList.remove('only-bg')")

@@ -186,6 +186,7 @@ async function vaultReset() {
   logW('crypto', 'vault reset: the encrypted data on this device is being erased');
   try { await vRememberDel(); const keys = (await idb('readonly', s => s.getAllKeys())) || []; for (const k of keys) if (/^(snap|file):/.test(k)) await idb('readwrite', s => s.delete(k)); } catch (e) { /* nothing more to erase */ }
   try { for (const k of [VAULT_CFG, VAULT_ENC, KEY, PREMERGE, SYNC_KEY, SYNC_SEC]) localStorage.removeItem(k); } catch (e) { /* none */ }
+  if (typeof credWipeAll === 'function') await credWipeAll(); // and so were the saved logins
   if (typeof clWipeAll === 'function') clWipeAll(); // the cloud sign-ins were sealed with the key that is gone
   Vault.cfg = null; Vault.locked = false; Vault.key = null; Vault.keys.clear();
   if (typeof location !== 'undefined' && location.reload) location.reload();

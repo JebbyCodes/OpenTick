@@ -333,7 +333,7 @@ async function ciSync(id, o = {}) {
   const res = { ok: true, in: null, out: null, msg: '' }; let s = null;
   try {
     if (typeof Vault !== 'undefined' && Vault.locked) throw ciErr('locked', 'OpenTick is locked: unlock it first. Nothing is read or sent while it is locked.');
-    const B = CI_B[c0.kind]; if (c0.kind === 'google' || c0.kind === 'microsoft') { const P = CL_P[c0.kind === 'google' ? 'gcal' : 'mscal']; if (!CL.tok[c0.kind === 'google' ? 'gcal' : 'mscal']) throw ciErr('auth', `Not signed in to ${P.service}. Press Connect.`); } else { s = await ciSecret(id); if (!s) throw ciErr('locked', 'The saved address or login could not be read. Open this calendar and enter it again.'); }
+    const B = CI_B[c0.kind]; if (c0.kind === 'google' || c0.kind === 'microsoft') { await clReady(); const P = CL_P[c0.kind === 'google' ? 'gcal' : 'mscal']; if (!CL.tok[c0.kind === 'google' ? 'gcal' : 'mscal']) throw ciErr('auth', `Not signed in to ${P.service}. Press Connect.`); } else { s = await ciSecret(id); if (!s) throw ciErr('locked', 'The saved address or login could not be read. Open this calendar and enter it again.'); }
     const c = { ...c0 }, win = ciWindow(), force = !!o.force; if (!c.src) c.src = ciSrcOf(c.kind, s && s.url, c.user);
     if (c.read) { const r = await B.listOthers(c, s, win), a = ciApply(c.src, c.name, r.events, win, { force }); if (a.blocked) throw ciErr('safety', `Stopped: the calendar would take ${a.blocked} tasks off your list. If the calendar was really emptied, press Sync now and confirm.`); res.in = { ...a, unsupported: r.unsupported || 0 }; }
     if (c.write && B.put) { const r = await ciPush(B, c, s, win, { force }); if (r.blocked) throw ciErr('safety', `Stopped: it would remove ${r.blocked} events from the calendar. If that is right, press Sync now and confirm.`); res.out = r; if (r.failed) res.ok = false, res.msg = `${r.failed} event${r.failed === 1 ? '' : 's'} could not be saved: ${ciScrub(r.err, c, s)}`; else if (r.more) res.msg = `${r.more} more will follow on the next run.`; }
@@ -367,13 +367,13 @@ async function ciSignedIn(r) { // the sign-in came back (cloudbk.js oaDone)
 const ciCounts = r => { const a = []; if (r.in) a.push(`${r.in.added} in, ${r.in.updated} changed, ${r.in.removed} removed`); if (r.out) a.push(`${r.out.added} sent, ${r.out.updated} updated, ${r.out.removed} taken off`); return a.length ? ' ' + a.join('; ') + '.' : ''; };
 async function ciConnect(kind, read, write) {
   const pid = kind === 'google' ? 'gcal' : 'mscal', s = clSupport(pid); if (!s.ok) throw ciErr('cfg', s.why);
-  const { url } = await oaStart(pid, { scope: ciScope(kind, read, write), cal: { read: !!read, write: !!write } }), T = TAURI();
+  await clReady(); const { url } = await oaStart(pid, { scope: ciScope(kind, read, write), cal: { read: !!read, write: !!write } }), T = TAURI();
   if (T && T.core && T.core.invoke && typeof desktopApp === 'function' && desktopApp()) { try { await T.core.invoke('link_scheme', { on: true }); } catch (e) { /* an older shell */ } }
-  if (!T && typeof location !== 'undefined') { location.assign(url); return 'pending'; } openExternal(url); return 'pending';
+  if (!T && typeof location !== 'undefined') { await cloudDrain(); location.assign(url); return 'pending'; } openExternal(url); return 'pending';
 }
 async function ciRemove(id, dropTasks) {
   const c = ciCfg().cals.find(x => x.id === id); if (!c) return;
-  if (c.kind === 'google' || c.kind === 'microsoft') { const pid = c.kind === 'google' ? 'gcal' : 'mscal', P = CL_P[pid], t = CL.tok[pid]; delete CL.tok[pid]; CL.cfg[pid] = { ...clCfg(pid), on: false }; cloudSave();
+  if (c.kind === 'google' || c.kind === 'microsoft') { await clReady(); const pid = c.kind === 'google' ? 'gcal' : 'mscal', P = CL_P[pid], t = CL.tok[pid]; delete CL.tok[pid]; CL.cfg[pid] = { ...clCfg(pid), on: false }; cloudSave();
     if (t && P.revoke) { try { await httpx('POST', `${P.revoke}?token=${encodeURIComponent(t.refresh || t.access)}`, { 'Content-Type': 'application/x-www-form-urlencoded' }, ''); } catch (e) { logW('calendar', 'could not tell the service to revoke the access'); } } }
   await credDrop(ciCredId(id)); delete CI.sec[id];
   if (dropTasks && c.src) { const n = S.tasks.length; S.tasks = S.tasks.filter(t => !(t.cal && t.cal.s === c.src && t.status === 'open')); if (S.tasks.length !== n) save(); }

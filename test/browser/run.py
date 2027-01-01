@@ -64,6 +64,7 @@ DEPENDS = {
     'test_screenshots.py': ['scripts/screenshots/', 'build-app.mjs', 'package.json', 'src/'], 'test_help_about.py': ['package.json'],
     'test_update.py': ['package.json'], 'test_eink.py': ['build-app.mjs'], 'test_watch.py': ['build-app.mjs'],
     'test_landscape_mid.py': ['test/browser/test_landscape.py'], 'test_landscape_wide.py': ['test/browser/test_landscape.py'],  # they import it
+    'test_background.py': ['scripts/screenshots/pngio.py'], 'test_print_borders.py': ['scripts/screenshots/pngio.py'],  # they read pixels with it
 }
 # tests that talk to the network or the machine, or that must never be skipped
 NEVER_CACHE = {'test_sync_live.py'}

@@ -10,14 +10,15 @@ genuine screenshot of the app, at a desktop size and a phone size. The pictures:
     dashboard  tasks  notes  calendar  habits  boards  sections  packs  integrations     ->  desktop-<name>.png and mobile-<name>.png, plus manifest.json
 
 The capture stops with a message (exit code 1) if the app throws an error, logs a console error, tries to reach anything but this computer, or a picture comes out blank.
-Needs Playwright with Chromium and Pillow. --only NAME[,NAME] takes just those pictures; --keep-going is not offered: one bad picture means the set is not trusted."""
+Needs Playwright with Chromium. --only NAME[,NAME] takes just those pictures; --keep-going is not offered: one bad picture means the set is not trusted."""
 import argparse, functools, hashlib, http.server, json, sys, threading
 from datetime import datetime
 from pathlib import Path
-from PIL import Image
 from playwright.sync_api import sync_playwright
 
 HERE = Path(__file__).resolve().parent
+sys.path.append(str(HERE))            # (run with -I, Python does not look beside the script by itself)
+import pngio
 NOW = datetime(2026, 11, 18, 10, 24)   # a Wednesday, so the calendar has days before and after today
 KEY = 'opentick.v1'
 VIEWPORTS = {'desktop': dict(width=1440, height=900, dsf=1, mobile=False), 'mobile': dict(width=390, height=844, dsf=2, mobile=True)}
@@ -88,7 +89,7 @@ def make_seed(run, pack_text):
     return seed, version
 
 def check_not_blank(path, what):
-    c = Image.open(path).convert('RGB').resize((96, 60)).getcolors(1 << 16); colours = len(c) if c else 1 << 16
+    colours = len(set(pngio.shrink(path.read_bytes(), 96, 60)))
     if colours < 12: sys.exit(f'ERROR: {what} is blank or nearly blank ({colours} colours): the page did not draw.')
 
 def main():
@@ -117,8 +118,8 @@ def main():
                     if must and not any(e.is_visible() for e in pg.get_by_text(must).all()): sys.exit(f'ERROR: {vp}-{name}: the text {must!r} is not on screen, so the page is not the one expected.')
                     pg.evaluate("document.activeElement && document.activeElement.blur && document.activeElement.blur()"); pg.mouse.move(2, 2); pg.wait_for_timeout(150)   # nothing focused or hovered: no ring, no tooltip
                     path = out / f'{vp}-{name}.png'; settled_screenshot(pg, path); check_not_blank(path, path.name)
-                    im = Image.open(path).convert('RGB'); im.save(path, optimize=True)
-                    manifest['images'][path.name] = {'sha256': hashlib.sha256(path.read_bytes()).hexdigest(), 'size': list(im.size)}
+                    picture = pngio.repack(path.read_bytes()); path.write_bytes(picture)
+                    manifest['images'][path.name] = {'sha256': hashlib.sha256(picture).hexdigest(), 'size': list(pngio.size(picture))}
                     ctx.close()
             b.close()
     finally:

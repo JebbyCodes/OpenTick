@@ -65,7 +65,7 @@ and is never in your data, an export, a sync file or a backup.
 * **Capabilities are tested, not assumed.** *Save and test connection* writes, reads, lists and deletes one tiny file and records which of those the server allows. A server that cannot delete
   still works (retention says it cannot clean up); one that cannot list or read back is refused, with the reason.
 * **The login** (password, or the S3 secret key) is kept in the operating system's secure store where the device has one (Windows Credential Manager, macOS Keychain, Linux Secret
-  Service), otherwise in this device's storage (sealed when device encryption is on). It is never in your data, an export, a sync file, a backup, the log or a diagnostics report.
+  Service), otherwise in this device's storage, sealed with your device passphrase or with a key kept on the device (readable only on a page opened over plain http from another machine, where the browser offers no encryption). It is never in your data, an export, a sync file, a backup, the log or a diagnostics report.
 * **https is required**, except for a server on your own network (localhost, 192.168.x, 10.x, 172.16–31.x, `*.local`, a bare name such as `nas`).
 * Only files with OpenTick's backup name are ever listed or deleted there. Backups to a server are encrypted first (as for a cloud account) unless you confirm otherwise.
 

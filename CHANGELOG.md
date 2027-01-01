@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.12.1
+
+**Security**
+- **Saved logins are no longer stored as readable text.** Sync, backup-server, notification, calendar and cloud logins are now encrypted on your device, and ones saved by earlier versions are sealed the next time OpenTick starts, so you stay signed in. Exception: a page opened over plain http from another machine cannot encrypt them, and says so.
+- **Fixed:** turning device encryption on or off now applies to saved backup, notification and calendar logins too, and “start again on this device” erases them.
+- **Pasted formatted text is cleaned before it is read.** OpenTick now rebuilds clipboard HTML from a short list of allowed tags and attributes before the browser parses it. Ordinary pastes come out as before.
+- **Pillow is no longer used** by the screenshot tools and browser tests. It had an open advisory (GHSA-rr9w-vmjp-9cg9) with no patched release; the few things it did are now done with the standard library. It was never part of the app.
+
 ## 0.12.0
 
 **Added**

@@ -6,7 +6,7 @@ const fresh = () => { const A = makeApp(); A.__run("$('#modal'); $('#toast')"); 
 
 /* ---------- 1. date style ---------- */
 {
-  const A = fresh(), far = A.__run('ymd(addDays(new Date(), 40))'), p = far.split('-'), M = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][+p[1] - 1], yr = new Date().getFullYear() !== +p[0] ? ', ' + p[0] : '';
+  const A = fresh(), far = A.__run('ymd(addDays(new Date(), 40))'), p = far.split('-'), M = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][+p[1] - 1], yr = A.__run('new Date().getFullYear()') !== +p[0] ? ', ' + p[0] : ''; // the app's clock (fixed by the harness), not the machine's
   assert.equal(A.S.settings.dateFmt, 'mdy', 'today\'s way is the default'); assert.equal(A.fmtDate(far), `${M} ${+p[2]}${yr}`);
   A.prefSet('dateFmt', 'dmy'); assert.equal(A.fmtDate(far), `${+p[2]} ${M}${yr ? ' ' + p[0] : ''}`); A.prefSet('dateFmt', 'iso'); assert.equal(A.fmtDate(far), far, 'ISO always has the year');
   assert.equal(A.fmtDate(A.__run('todayStr()')), 'Today', 'the words for near days stay'); assert.equal(A.fmtDate(A.__run('ymd(addDays(new Date(), 1))')), 'Tomorrow');

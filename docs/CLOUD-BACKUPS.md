@@ -48,7 +48,13 @@ Refresh tokens are replaced whenever the service sends a new one (rotation), and
 
 ## Where the sign-in is kept
 
-On this device only (`opentick.cloud.v1` and `opentick.cloud.v1.sec`): sealed with the device passphrase when device encryption is on, like the sync logins. **Not** in your data, not in an export, not in the sync file, and nothing a pack can call reaches it (`test/cloudbk.mjs` §7). *Disconnect* revokes the access where the service has a revoke call (Google, Dropbox; Microsoft has none for a public client: remove the app at account.microsoft.com), and always deletes the tokens here. Backups already in your account are left alone.
+On this device only (`opentick.cloud.v1` and `opentick.cloud.v1.sec`), and never as readable text. The tokens (and a Google client secret, if you pasted one) are:
+
+1. sealed with the device passphrase when device encryption is on, like every other saved login;
+2. otherwise moved into the operating system's secure store, on the desktop apps and iOS;
+3. otherwise (the web, Android) sealed with AES-256-GCM using a key made on this device, kept in the browser's database as a key that cannot be exported. This protects the stored entry if it is copied on its own. It does **not** protect against code running inside OpenTick or somebody who has the whole browser profile: only the device passphrase does that.
+
+If none of these is possible (a browser that will not keep a database), the sign-in is remembered only until OpenTick is closed, and OpenTick says so. A readable entry left by 0.12.0 or earlier is sealed the next time OpenTick starts. **Not** in your data, not in an export, not in the sync file, and nothing a pack can call reaches it (`test/cloudbk.mjs` §7). *Disconnect* revokes the access where the service has a revoke call (Google, Dropbox; Microsoft has none for a public client: remove the app at account.microsoft.com), and always deletes the tokens here. Backups already in your account are left alone.
 
 ## Safe to interrupt
 

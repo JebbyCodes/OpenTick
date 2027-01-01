@@ -137,9 +137,73 @@ function clipOnCopy(e) {
 }
 
 /* ---------- paste ---------- */
+/* Pasted HTML is someone else's markup. Before the browser parses it, it is rebuilt from an allow list: known tags under their own names (any other tag becomes a
+   meaningless placeholder, so its words stay; names the parser treats specially keep their own), only the few attributes the Markdown needs, addresses only of the web or e-mail, and nothing that runs, styles or embeds. */
+const CLIP_TAGS = new Map(('p div br li h1 h2 h3 h4 h5 h6 strong b em i cite a blockquote table thead tbody tfoot tr td th caption colgroup col del s strike code u pre ul ol dl dt dd '
+  + 'section article header footer main aside nav figure figcaption details summary hr address span sup sub mark small big input img abbr kbd samp var q ins button noscript template select option label center html body font nobr tt form fieldset legend listing menu dir dialog hgroup search marquee ruby rb rt rp optgroup datalist').split(' ').map(t => [t, t]));
+CLIP_TAGS.set('image', 'img'); // (the parser reads <image> as <img>)
+const CLIP_GONE = '<!---->'; // stands where something was taken out, so that the words on both sides of it stay two pieces as before
+const CLIP_RAW = new Map(['script', 'style', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes', 'svg', 'math'].map(t => [t, t])); // gone together with what is inside
+const clipEsc = v => String(v).replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); // (not "&": what was written as an entity stays one, for the parser to read)
+function clipAttrs(tag, a) {
+  let out = '';
+  const has = n => a.has(n), val = n => a.get(n) || '', put = (n, v) => { out += ' ' + n + '="' + clipEsc(v) + '"'; };
+  if (has('data-bk')) out += ' data-bk';
+  if (has('hidden')) out += ' hidden';
+  const sty = val('style'), css = (/font-weight:\s*(normal|400)/i.test(sty) ? 'font-weight:normal;' : /font-weight:\s*(bold|[6-9]00)/i.test(sty) ? 'font-weight:bold;' : '')
+    + (/font-style:\s*italic/i.test(sty) ? 'font-style:italic;' : '') + (/line-through/i.test(sty) ? 'text-decoration:line-through;' : '');
+  if (css) out += ' style="' + css + '"';
+  if (tag === 'a') { const href = val('href').trim(); if (/^(https?:|mailto:)/i.test(href)) put('href', href); }
+  if (tag === 'img') { const src = val('src'); if (/^https?:/i.test(src)) put('src', src); if (has('alt')) put('alt', val('alt')); }
+  if (tag === 'ol' && /^\s*\d{1,9}\s*$/.test(val('start'))) put('start', val('start'));
+  if (tag === 'input') { if (val('type').toLowerCase() === 'checkbox') out += ' type="checkbox"'; if (has('checked')) out += ' checked'; }
+  if (tag === 'code' && has('class')) put('class', val('class')); // (the language of a code block)
+  if (tag === 'pre' && has('data-lang')) put('data-lang', val('data-lang'));
+  return out;
+}
+// one pass, no backtracking over the whole input: hostile markup cannot make it slow
+function clipScrub(html) {
+  const src = String(html), out = [];
+  const open = /<(\/?)([a-zA-Z][^\s/>]*)/y, gap = /[\s/]*/y, name = /[^\s/>][^\s/>=]*/y, eq = /\s*=\s*/y, value = /"([^"]*)"|'([^']*)'|([^\s"'>][^\s>]*)/y;
+  const at = (re, i) => { re.lastIndex = i; return re.exec(src); };
+  let i = 0;
+  while (i < src.length) {
+    const lt = src.indexOf('<', i);
+    out.push(clipEsc(src.slice(i, lt < 0 ? src.length : lt)));
+    if (lt < 0) break;
+    if (src.startsWith('<!--', lt)) { const end = /--!?>/g; end.lastIndex = lt + 2; const m = end.exec(src); i = m ? end.lastIndex : src.length; out.push(CLIP_GONE); continue; } // (from lt + 2: "<!-->" is a whole comment)
+    if (src[lt + 1] === '!' || src[lt + 1] === '?') { const gt = src.indexOf('>', lt); i = gt < 0 ? src.length : gt + 1; out.push(CLIP_GONE); continue; }
+    const m = at(open, lt);
+    if (!m) { if (src[lt + 1] === '/') { const gt = src.indexOf('>', lt); i = gt < 0 ? src.length : gt + 1; } else { out.push('&lt;'); i = lt + 1; } continue; }
+    const closing = m[1] === '/', tag = m[2].toLowerCase(), attrs = new Map();
+    let j = open.lastIndex, ended = false;
+    for (;;) {
+      at(gap, j); j = gap.lastIndex;
+      if (j >= src.length) break;
+      if (src[j] === '>') { j++; ended = true; break; }
+      const n = at(name, j); if (!n) break; j = name.lastIndex;
+      let v = '';
+      if (at(eq, j)) { j = eq.lastIndex; const q = at(value, j); if (q) { v = q[1] ?? q[2] ?? q[3]; j = value.lastIndex; } else if (src[j] !== '>') break; } // (an unclosed quote runs to the end: the browser drops the tag)
+      const key = n[0].toLowerCase(); if (!attrs.has(key)) attrs.set(key, v);
+    }
+    if (!ended) break;
+    i = j;
+    const raw = CLIP_RAW.get(tag);
+    if (raw) {
+      out.push(CLIP_GONE);
+      if (closing || (/^(svg|math)$/.test(raw) && src[j - 2] === '/')) continue;
+      const end = new RegExp('</' + raw + '(?=[\\s/>])', 'gi'); end.lastIndex = j; const e = end.exec(src), gt = e ? src.indexOf('>', e.index) : -1;
+      i = gt < 0 ? src.length : gt + 1; continue;
+    }
+    if (/^(head|meta|link|base|embed|source|track|param|keygen|area|wbr)$/.test(tag)) { out.push(CLIP_GONE); continue; } // the tag goes (these hold nothing); what is inside a head is handled by itself
+    const safe = CLIP_TAGS.get(tag) || 'ot-x'; // (a name of no meaning: its end tag cannot close a real span by mistake)
+    out.push(closing ? '</' + safe + '>' : '<' + safe + clipAttrs(safe, attrs) + '>');
+  }
+  return out.join('');
+}
 function clipFromHtml(html, plain) { // Markdown for pasted HTML, or null when the plain text is the better paste
   if (!html || /data-ot-md/.test(html) || /white-space:\s*pre/i.test(html) || !CLIP_HAS.test(html) || typeof DOMParser === 'undefined') return null;
-  const body = new DOMParser().parseFromString(html, 'text/html').body; if (!body) return null;
+  const body = new DOMParser().parseFromString(clipScrub(html), 'text/html').body; if (!body) return null;
   const mdText = clipMd(body); if (!mdText) return null;
   const marks = s => (s.match(/\*\*|\[[^\]]*\]\([^)]*\)|^#{1,6} |^[-*+] |^\d+\. |^> |~~|`/gm) || []).length, gaps = s => (s.match(/\n[ \t]*\n/g) || []).length;
   const pl = String(plain || '').replace(/\r\n?/g, '\n');

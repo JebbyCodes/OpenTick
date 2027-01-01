@@ -89,6 +89,23 @@ await step('copying a table: a backslash in front of a pipe does not split the c
   assert.equal(A.ev(`mdCells(${q(row)})`).length, 3);
 });
 
+await step('pasting: the HTML is rebuilt from an allow list before the browser parses it', () => {
+  const scrub = html => A.ev(`clipScrub(${q(html)})`);
+  for (const hostile of [
+    '<script>alert(1)</script>', '<SCRIPT >alert(1)</SCRIPT >', '<img src=x onerror=alert(1)>', '<p onclick="alert(1)">t</p>', '<a href="javascript:alert(1)">t</a>', '<a href="&#106;avascript:alert(1)">t</a>',
+    '<a href="data:text/html,x">t</a>', '<iframe src="http://evil.example/"></iframe>', '<object data="http://evil.example/x"></object>', '<embed src="http://evil.example/x">', '<form action="http://evil.example/"><button formaction="http://evil.example/">b</button></form>',
+    '<div style="background:url(http://evil.example/x)">t</div>', '<svg><a xlink:href="javascript:1"><script>1</script></a></svg>', '<style>@import "http://evil.example/a.css";</style>', '<base href="http://evil.example/">', '<meta http-equiv="refresh" content="0;url=http://evil.example/">',
+  ]) assert.doesNotMatch(scrub(hostile), /<(script|iframe|object|embed|svg|style|base|meta)\b|\son\w+=|javascript:|data:|evil\.example|action=/i, hostile + ' -> ' + scrub(hostile));
+  // what Markdown is made from survives
+  assert.equal(scrub('<p>a &amp; <b>b</b> <a href="https://x.example/?a=1&amp;b=2" onclick="x()">l</a></p>'), '<p>a &amp; <b>b</b> <a href="https://x.example/?a=1&amp;b=2">l</a></p>');
+  assert.equal(scrub('<span style="font-size:11pt;font-weight:700">x</span><o:p></o:p>'), '<span style="font-weight:bold;">x</span><ot-x></ot-x>');
+  assert.equal(scrub('<pre><code class="language-js">a < b</code></pre>'), '<pre><code class="language-js">a &lt; b</code></pre>');
+  assert.equal(scrub('one<!-- c -->two<!-->three'), 'one<!---->two<!---->three');
+  for (const big of ['<a '.repeat(2e5), '<a x="'.repeat(1e5), '<!--'.repeat(2e5), '<script>'.repeat(5e4), '<a b' + ' '.repeat(5e5), '<p ' + 'x='.repeat(3e5), '<'.repeat(3e5)]) {
+    const t0 = Date.now(); scrub(big); assert.ok(Date.now() - t0 < 3000, `hostile input took ${Date.now() - t0} ms: ${big.slice(0, 40)}`);
+  }
+});
+
 await step('the app bridge: an app name never reaches inherited members of the paired apps', async () => {
   const B = makeApp({ store: {} });
   B.__run('brCfg().on = true');
@@ -104,7 +121,8 @@ await step('cloud sign-ins: tokens in the secure store are never copied back out
     T.core = { async invoke(cmd, a) { if (cmd === 'secret_probe') return 'os'; if (cmd === 'secret_set') { if (T.failSet) throw new Error('keyring locked'); m.set(a.name, a.value); return null; } if (cmd === 'secret_get') return m.get(a.name) ?? null; m.delete(a.name); return null; } };
     return T;
   };
-  const boot = async T => { const store = {}, B = makeApp({ store, indexedDB: fakeIndexedDB() }); B.win.__TAURI__ = T; await B.secretInit(); return { B, store }; };
+  const boot = async T => { const store = {}, indexedDB = fakeIndexedDB(), B = makeApp({ store, indexedDB }); B.win.__TAURI__ = T; await B.secretInit(); return { B, store, indexedDB }; };
+  const reread = async f => { const C = makeApp({ store: f.store, indexedDB: f.indexedDB }); await C.clReady(); return C.ev('CL.tok.gdrive && CL.tok.gdrive.refresh'); }; // (what a restart reads from storage)
   const save = async (B, refresh) => { B.__run(`CL.cfg = CL.cfg || {}; CL.tok.gdrive = { access: 'a', refresh: ${q(refresh)}, exp: 1 }; CL.secOk = true; cloudSave();`); await B.cloudDrain(); };
   const T = fakeOs(), { B, store } = await boot(T);
   await save(B, 'REFRESH-ONE');
@@ -115,11 +133,15 @@ await step('cloud sign-ins: tokens in the secure store are never copied back out
   T.failSet = false; await save(B, 'REFRESH-THREE');
   assert.match(T.m.get('opentick.cloud.tokens'), /REFRESH-THREE/, 'the next save puts them in');
   const U = fakeOs(); U.failSet = true; const first = await boot(U); await save(first.B, 'REFRESH-NEW');
-  assert.match(first.store['opentick.cloud.v1.sec'], /REFRESH-NEW/, 'never in the store: stays where it was, so the sign-in is not lost');
+  assert.ok(!JSON.stringify(first.store).includes('REFRESH-'), 'never in the store: not readable there either');
+  assert.equal(await reread(first), 'REFRESH-NEW', 'and it stays where it was (sealed), so the sign-in is not lost');
   const now = (C, refresh) => C.__run(`CL.cfg = CL.cfg || {}; CL.tok.gdrive = { access: 'a', refresh: ${q(refresh)}, exp: 1 }; CL.secOk = true; cloudSave();`); // without waiting for the queue
   const V = fakeOs(), quit = await boot(V); now(quit.B, 'REFRESH-QUIT');
-  assert.match(quit.store['opentick.cloud.v1.sec'], /REFRESH-QUIT/, 'a new sign-in is on disk at once: closing the app before the store answers does not lose it');
+  assert.ok(!JSON.stringify(quit.store).includes('REFRESH-'), 'not even for a moment is it written readable');
   await quit.B.cloudDrain(); assert.equal(quit.store['opentick.cloud.v1.sec'], '{"os":1}');
+  const H = fakeOs(), hang = await boot(H), answer = H.core.invoke; H.core.invoke = (c, a) => c === 'secret_set' ? new Promise(() => {}) : answer(c, a); now(hang.B, 'REFRESH-HANG');
+  for (let i = 0; i < 200 && !hang.store['opentick.cloud.v1.sec']; i++) await new Promise(r => setTimeout(r, 5));
+  assert.equal(await reread(hang), 'REFRESH-HANG', 'a store that never answers: the new sign-in is already on disk, sealed');
   const W = fakeOs(); W.failSet = true; const out = await boot(W); now(out.B, 'REFRESH-GONE');
   out.B.__run(`delete CL.tok.gdrive; cloudSave();`); await out.B.cloudDrain();
   assert.ok(!JSON.stringify(out.store).includes('REFRESH-'), 'signed out while a write was waiting: nothing brings the tokens back');
